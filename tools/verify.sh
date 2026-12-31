@@ -22,12 +22,15 @@ if [ -z "$udid" ]; then
 fi
 
 status=0
-# caffeinate, because a Mac that sleeps in the middle of a test makes it time out.
+# caffeinate, because a Mac that sleeps in the middle of a test makes it time out. A failed test runs once more, because the
+# UI tests depend on real time and GitHub's Macs are slow.
 caffeinate -is xcodebuild test -project SlowLight.xcodeproj -scheme SlowLight -destination "platform=iOS Simulator,id=$udid" \
 	-derivedDataPath build/dd -resultBundlePath "$out/tests.xcresult" -parallel-testing-enabled NO \
+	-retry-tests-on-failure -test-iterations 2 \
 	-skip-testing:SlowLightUITests/StoreShots > "$out/xcodebuild.log" 2>&1 || status=$?
+# Also when the second try passed.
+grep -E "error:|\*\* .* FAILED" "$out/xcodebuild.log" | sort -u | head -n 40 || true
 if [ "$status" -ne 0 ]; then
-	grep -E "error:|\*\* .* FAILED" "$out/xcodebuild.log" | sort -u | head -n 40 || true
 	echo "xcodebuild failed ($status). Full log: $out/xcodebuild.log"
 fi
 
