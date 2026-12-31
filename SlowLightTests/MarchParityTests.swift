@@ -198,8 +198,7 @@ extension GPUTests {
         private func compareRecession(
             _ plan: MarchPlan, march: [MarchSample], depth: DepthImages, slot: Renderer.Slot, _ test: HistoryCase
         ) throws {
-            let history = plan.history
-            let truth = parallelMap(DepthGrid.count) { Recession.measure($0, history, march: march, depth: depth) }
+            let truth = recessionAll(plan, march, depth)
             let shader = UnsafeRawBufferPointer(start: slot.recession.contents(), count: DepthGrid.count * 4)
                 .bindMemory(to: Float.self).map(Double.init)
             func agreement(_ indices: [Int]) -> Double {

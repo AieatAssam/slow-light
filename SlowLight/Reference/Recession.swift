@@ -12,8 +12,11 @@ enum Recession {
     static let extraHistory = 0.25
     /// Faster is something else that was there before.
     static let fastest = 4.0
-    /// Between the two older slices. A step from one thing to another gives two different speeds.
+    /// Between the two older slices. A step from one thing to another gives two different speeds. The nearer to this, the
+    /// less a texel counts.
     static let disagreement = 0.3
+    /// Texels. How far a surface lends its speed to an outline, which has no speed of its own.
+    static let spread = 3
     /// Nothing below the first, all of it above the second: noise in the depth looks like slow movement.
     static let deadZone = (0.12, 0.24)
 
@@ -26,31 +29,51 @@ enum Recession {
         return (near, far)
     }
 
-    /// `depth` holds a picture for each row of `history`, and `march` what was found at each texel.
-    static func measure(_ index: Int, _ history: [MarchPlan.Row], march: [MarchSample], depth: DepthImages) -> Double {
-        guard case .hit = march[index].outcome else { return 0 }
+    /// The mean of the texels around, or nil where too few have a speed. `depth` holds a picture for each row of `history`,
+    /// and `march` what was found at each texel.
+    static func mean(at index: Int, _ history: [MarchPlan.Row], march: [MarchSample], depth: DepthImages) -> Double? {
+        guard case .hit = march[index].outcome else { return nil }
         let x = index % depth.width, y = index / depth.width
-        var sum = 0.0, count = 0.0, around = 0.0
+        var sum = 0.0, weight = 0.0, count = 0.0, around = 0.0
         for ny in max(0, y - 1)...min(depth.height - 1, y + 1) {
             for nx in max(0, x - 1)...min(depth.width - 1, x + 1) {
                 let n = ny * depth.width + nx
                 around += 1
                 guard case .hit(let k) = march[n].outcome, Marcher.isOneSurface(march[n].distance, march[index].distance),
-                      let speed = speed(at: n, k, march[n].distance, history, depth) else { continue }
-                sum += speed
+                      let (speed, trust) = speed(at: n, k, march[n].distance, history, depth) else { continue }
+                sum += speed * trust
+                weight += trust
                 count += 1
             }
         }
         // At creases and outlines a few find a step of centimetres and take it for a speed.
-        guard count > 0.75 * around else { return 0 }
-        let mean = sum / count
+        return count > 0.75 * around ? sum / weight : nil
+    }
+
+    /// What the picture is coloured by. `means` holds the above for each texel.
+    static func value(at index: Int, means: [Double?], march: [MarchSample]) -> Double {
+        guard case .hit = march[index].outcome else { return 0 }
+        var mean = means[index] ?? 0
+        if means[index] == nil {
+            let x = index % DepthGrid.width, y = index / DepthGrid.width
+            var sum = 0.0, count = 0.0
+            for ny in max(0, y - spread)...min(DepthGrid.height - 1, y + spread) {
+                for nx in max(0, x - spread)...min(DepthGrid.width - 1, x + spread) {
+                    let n = ny * DepthGrid.width + nx
+                    guard let near = means[n], Marcher.isOneSurface(march[n].distance, march[index].distance) else { continue }
+                    sum += near
+                    count += 1
+                }
+            }
+            if count > 0 { mean = sum / count }
+        }
         let t = simd_clamp((abs(mean) - deadZone.0) / (deadZone.1 - deadZone.0), 0, 1)
         return mean * t * t * (3 - 2 * t)
     }
 
     private static func speed(
         at index: Int, _ k: Int, _ distance: Double, _ history: [MarchPlan.Row], _ depth: DepthImages
-    ) -> Double? {
+    ) -> (speed: Double, trust: Double)? {
         guard let (near, far) = earlier(than: k, in: history) else { return nil }
         let point = history[0].slice.intrinsics.ray(DepthGrid.uv(index)) * distance
         /// How far behind the surface that slice j saw there the point lies.
@@ -64,8 +87,8 @@ enum Recession {
         guard let now = behind(k), let recent = behind(near), let older = behind(far) else { return nil }
         let short = (recent - now) / (history[near].age - history[k].age)
         let long = (older - now) / (history[far].age - history[k].age)
-        let speed = (short + long) / 2
-        return abs(short - long) < disagreement && abs(speed) < fastest ? speed : nil
+        let speed = (short + long) / 2, trust = 1 - abs(short - long) / disagreement
+        return trust > 0 && abs(speed) < fastest ? (speed, trust) : nil
     }
 }
 

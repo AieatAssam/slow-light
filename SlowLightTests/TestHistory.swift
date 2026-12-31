@@ -56,6 +56,12 @@ func marchAll(_ plan: MarchPlan, _ depth: DepthImages) -> [MarchSample] {
     parallelMap(DepthGrid.count) { Marcher.march(plan, uv: DepthGrid.uv($0), depth: depth) }
 }
 
+func recessionAll(_ plan: MarchPlan, _ march: [MarchSample], _ depth: DepthImages) -> [Double] {
+    let history = plan.history
+    let means = parallelMap(DepthGrid.count) { Recession.mean(at: $0, history, march: march, depth: depth) }
+    return parallelMap(DepthGrid.count) { Recession.value(at: $0, means: means, march: march) }
+}
+
 func parallelMap<T: Sendable>(_ count: Int, _ body: @Sendable (Int) -> T) -> [T] {
     let chunks = 64
     return [T](unsafeUninitializedCapacity: count) { buffer, initialised in
@@ -78,4 +84,9 @@ struct Generator: RandomNumberGenerator {
         z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
         return z ^ (z >> 31)
     }
+}
+
+func gaussian(_ random: inout Generator) -> Float {
+    let radius = (-2 * log(Float.random(in: Float.leastNormalMagnitude..<1, using: &random))).squareRoot()
+    return radius * cos(2 * .pi * Float.random(in: 0..<1, using: &random))
 }

@@ -350,15 +350,25 @@ turns them on.
   and the `recession` kernel matches it. The seen point `p` is looked up in the first slices at least 0.09 s and 0.19 s older than the one seen.
   With `behind(j) = |p from camera j| - depth there`, each gives `v = (behind(older) - behind(seen)) / dt`, and the mean counts when the two
   agree within 0.3 m/s and it is under 4 m/s. A step from one thing to another gives two different speeds and is dropped. Poses are used, so
-  the phone's own movement drops out. The mean of the 3x3 texels on the same surface is taken if over three quarters of them have a speed.
+  the phone's own movement drops out. The mean of the 3x3 texels on the same surface is taken if over three quarters of them have a speed,
+  and the better a texel's two speeds agree, the more it counts. `recession_mean` does this much and `recession` the rest.
   Then speeds under 0.12 m/s become 0, rising smoothly to all of it at 0.24 m/s: in that order, or noise would get through.
   - Depth is read between the four nearest texels, unlike in the march, and against the same reading in the slice that is seen. The floor
     changes by 6 cm from one texel to the next at 4 m, which a drifting phone would otherwise turn into 0.3 m/s.
   - Things near the end of the march are compared with slices beyond it, so `MarchPlan.older` holds up to 0.25 s more, only for these effects.
     `rows` still ends at N, and the march and the composite use nothing else. Which rows to compare is worked out on the CPU, into `SliceRow`.
     At 1 m/s the ring has only one slice to spare, so nothing beyond about 4.8 m has a speed there.
-  - Swept, horizon, unknown and clamped depth have no speed, and neither has a ring one texel wide around everything.
+  - A texel at an outline has no speed of its own. It takes the mean of those within 3 texels on the same surface, or a moving ball would keep
+    a ring of its old colour. Swept, horizon, unknown and clamped depth have none.
   - It is the speed of the surface along the ray. A slanted or round surface that slides sideways has some of it too.
+
+- **Red shift and headlight:** `beta = v / c` of the layer, within 0.9, and `f = sqrt((1 - beta) / (1 + beta))` is what becomes of a frequency.
+  Both work in linear light (gamma 2.2), and a pixel without a speed skips them, so what stands still keeps its colour to the byte.
+  - Red shift changes the hue and keeps the luminance. Each of 600, 540 and 460 nm shows what the colour held at `f` times its wavelength,
+    on straight lines between the three. Half of that and half of the colour tinted as white would be: a moved spectrum alone turns warm
+    things black. `f` stays in 0.77...1.3, and no pixel gets more than 2.5 times as bright to keep its luminance.
+  - Headlight multiplies the light by `f^3`, within 0.35...2.5, from the `f` before that limit.
+  - The demo room has a grey ball that swings along the line of sight. Nothing else in it moves away or closer.
 
 ## 10. Q3: orientation
 
@@ -543,7 +553,8 @@ That is 54 combinations. Each scripted run is reused for all three speeds, so on
 
 The recession is compared in the same runs, on the shader's own march: within 0.02 m/s on at least 99% of all texels, and of those with a speed.
 `RecessionTests` has worlds with known speeds, moving phones and noise. The demo room frozen at t = 5 and seen by the moving phones of
-`PanningTests` has a speed at 55 of 49,152 texels while panning, 10 while drifting and 0 at rest, mostly at creases in the figure.
+`PanningTests` has a speed at 23 of 49,152 texels while panning, 13 while drifting and 0 at rest, mostly at creases in the figure.
+`DopplerTests` compares moving walls with the formulas, and still ones, exact and with 1 cm of noise in the depth, with no effects.
 
 **Other GPU tests**
 - `layout_echo`: every struct field written in Swift comes back from the shader; `MemoryLayout` strides are 112, 80, 32, 8.

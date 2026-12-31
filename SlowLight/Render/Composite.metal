@@ -1,10 +1,16 @@
 #include "Shared.metal.h"
 
 constant float guideSharpness = 0.01;
+/// Of the frequency. Further, and the deepest red and blue would leave what a screen can show.
+constant float2 shiftRange = float2(0.77, 1.3);
+constant float2 headlightRange = float2(0.35, 2.5);
+constant float brightestShift = 2.5;
 
 struct Seen {
     float3 colour;
     float distance;
+    /// Metres per second away from the phone.
+    float recession;
 };
 
 struct ViewVertex {
@@ -75,13 +81,18 @@ struct History {
 struct Layer {
     constant FrameUniforms &frame;
     const device MarchTexel *march;
+    const device float *recession;
     History history;
+
+    /// The recession is measured only for them.
+    bool isShifted() const { return frame.flags & (FrameFlagRedShift | FrameFlagHeadlight); }
 };
 
 struct Candidate {
     MarchTexel texel;
     float2 uv;
     float weight;
+    float recession;
 };
 
 /// One smooth surface: interpolate the distance, never the slice index, and fade between the two slices around it.
@@ -89,13 +100,14 @@ static bool blendAlongSurface(thread const Candidate (&candidates)[4], uint near
                               thread const Layer &layer, thread Seen &seen) {
     constant FrameUniforms &frame = layer.frame;
     thread const History &history = layer.history;
-    float low = INFINITY, high = 0, distance = 0;
+    float low = INFINITY, high = 0, distance = 0, recession = 0;
     for (uint i = 0; i < 4; i++) {
         MarchTexel t = candidates[i].texel;
         if (t.outcome == OutcomeNoData || t.outcome == OutcomeSwept) { return false; }
         low = min(low, t.distance);
         high = max(high, t.distance);
         distance += candidates[i].weight * t.distance;
+        recession += candidates[i].weight * candidates[i].recession;
     }
     if (!isOneSurface(low, high)) { return false; }
 
@@ -108,11 +120,11 @@ static bool blendAlongSurface(thread const Candidate (&candidates)[4], uint near
     float depthNewer = history.depth(j - 1, uvNewer), depthOlder = history.depth(j, uvOlder);
     if (depthNewer <= 0 || depthOlder <= 0 || abs(depthNewer - depthOlder) >= history.rows[j].eps) {
         uint k = candidates[nearest].texel.k;
-        seen = { history.colour(k, history.uvInSlice(k, ray, distance)), distance };
+        seen = { history.colour(k, history.uvInSlice(k, ray, distance)), distance, recession };
         return true;
     }
     float fraction = saturate((age - newer) / (older - newer));
-    seen = { mix(history.colour(j - 1, uvNewer), history.colour(j, uvOlder), fraction), distance };
+    seen = { mix(history.colour(j - 1, uvNewer), history.colour(j, uvOlder), fraction), distance, recession };
     return true;
 }
 
@@ -135,6 +147,39 @@ static float3 lightByPulse(float3 colour, float3 light, constant FrameUniforms &
     return colour + light * float3(1.0, 0.88, 0.66) * (0.3 + 1.1 * colour);
 }
 
+/// The light that `colour`, in linear light, holds at a wavelength in nanometres. Straight lines between the three that a
+/// screen shows, and none 80 nm beyond them.
+static float spectrum(float3 colour, float wavelength) {
+    if (wavelength >= 600) { return colour.r * max(0.0, 1 - (wavelength - 600) / 80); }
+    if (wavelength >= 540) { return mix(colour.g, colour.r, (wavelength - 540) / 60); }
+    if (wavelength >= 460) { return mix(colour.b, colour.g, (wavelength - 460) / 80); }
+    return colour.b * max(0.0, 1 - (460 - wavelength) / 80);
+}
+
+/// Half the spectrum moved, half the colour tinted as white would be, because moving alone turns warm things black. As
+/// bright as before: that is the headlight's part.
+static float3 shiftHue(float3 colour, float factor) {
+    const float3 wavelengths = float3(600, 540, 460), luminance = float3(0.2126, 0.7152, 0.0722);
+    float3 shifted;
+    for (uint i = 0; i < 3; i++) {
+        float emitted = wavelengths[i] * factor;
+        shifted[i] = (spectrum(colour, emitted) + colour[i] * spectrum(float3(1), emitted)) / 2;
+    }
+    return shifted * min(dot(colour, luminance) / max(dot(shifted, luminance), 1e-4), brightestShift);
+}
+
+/// The Doppler effect for a light as slow as the layer's.
+static float3 shiftLight(float3 colour, float recession, constant FrameUniforms &frame) {
+    // The way to linear light and back is not exact, and what stands still must keep its colour.
+    if (recession == 0) { return colour; }
+    float beta = clamp(recession / frame.speed, -0.9, 0.9);
+    float factor = sqrt((1 - beta) / (1 + beta));
+    float3 light = pow(colour, 2.2);
+    if (frame.flags & FrameFlagRedShift) { light = shiftHue(light, clamp(factor, shiftRange.x, shiftRange.y)); }
+    if (frame.flags & FrameFlagHeadlight) { light *= clamp(factor * factor * factor, headlightRange.x, headlightRange.y); }
+    return saturate(pow(light, 1 / 2.2));
+}
+
 struct Appearance {
     float3 colour;
     float distance;
@@ -155,13 +200,17 @@ static Appearance appearance(float2 uv, float3 ray, thread const Layer &layer) {
         int2 step = int2(i & 1, i >> 1);
         int2 texel = clamp(corner + step, int2(0), size - 1);
         float2 side = select(1 - f, f, step == 1);
-        candidates[i] = { layer.march[texel.y * size.x + texel.x], (float2(texel) + 0.5) / float2(size), side.x * side.y };
+        uint index = texel.y * size.x + texel.x;
+        candidates[i] = {
+            layer.march[index], (float2(texel) + 0.5) / float2(size), side.x * side.y,
+            layer.isShifted() ? layer.recession[index] : 0,
+        };
         if (candidates[i].texel.outcome != OutcomeNoData) { resolved += candidates[i].weight; }
         if (candidates[i].weight > candidates[nearest].weight) { nearest = i; }
     }
     if (resolved <= 0) { return { 0, 0, 0 }; }
 
-    Seen seen = { 0, 0 };
+    Seen seen = { 0, 0, 0 };
     if (!blendAlongSurface(candidates, nearest, ray, layer, seen)) {
         // An edge: one candidate wins, judged by whether its own past slice looks the same here as at its texel.
         float best = -1;
@@ -172,16 +221,17 @@ static Appearance appearance(float2 uv, float3 ray, thread const Layer &layer) {
             float3 here = history.colour(k, history.uvInSlice(k, ray, c.texel.distance));
             float3 there = history.colour(k, history.uvInSlice(k, cameraRay(c.uv, layer.frame.nowIntrinsics), c.texel.distance));
             float score = c.weight * exp(-length_squared(here - there) / guideSharpness);
-            if (score > best) { best = score; seen = { here, c.texel.distance }; }
+            if (score > best) { best = score; seen = { here, c.texel.distance, c.recession }; }
         }
     }
-    return { saturate(seen.colour), seen.distance, resolved };
+    return { shiftLight(saturate(seen.colour), seen.recession, layer.frame), seen.distance, resolved };
 }
 
 fragment float4 composite_fragment(ViewVertex in [[stage_in]],
                                    constant FrameUniforms *frames [[buffer(0)]],
                                    constant SliceRow *rows [[buffer(1)]],
                                    const device MarchTexel *march [[buffer(2)]],
+                                   const device float *recession [[buffer(3)]],
                                    texture2d_array<float> luma [[texture(0)]],
                                    texture2d_array<float> chroma [[texture(1)]],
                                    texture2d_array<float, access::read> radialDepth [[texture(2)]]) {
@@ -196,13 +246,15 @@ fragment float4 composite_fragment(ViewVertex in [[stage_in]],
         return float4(showsDelay ? tintByDelay(colour, 0, frame) : colour, 1);
     }
 
-    Appearance seen = appearance(uv, ray, { frame, march, history });
+    Appearance seen = appearance(uv, ray, { frame, march, recession, history });
     float3 colour = seen.colour, resolved = seen.resolved, light = pulseLight(seen.distance, frame);
     if (frame.layerCount == 3) {
         uint texels = radialDepth.get_width() * radialDepth.get_height();
         for (uint i = 1; i < 3; i++) {
-            Appearance other = appearance(
-                uv, ray, { frames[i], march + i * texels, { rows + frames[i].firstRow, luma, chroma, radialDepth } });
+            Appearance other = appearance(uv, ray, {
+                frames[i], march + i * texels, recession + i * texels,
+                { rows + frames[i].firstRow, luma, chroma, radialDepth },
+            });
             uint channel = 2 - i;
             colour[channel] = other.colour[channel];
             resolved[channel] = other.resolved;

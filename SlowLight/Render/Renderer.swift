@@ -39,16 +39,23 @@ struct CompositeStyle: Equatable, Sendable {
 
     static let targetFormat = MTLPixelFormat.bgra8Unorm
 
-    private let ingestColour, ingestDepth, march, recession: any MTLComputePipelineState
+    private let ingestColour, ingestDepth, march, recessionMean, recession: any MTLComputePipelineState
     private let composite: any MTLRenderPipelineState
     private let slots: [Slot]
+    /// Between the two recession kernels. The queue takes the layers and slots one after another.
+    private let means: any MTLBuffer
 
     init(device: any MTLDevice) throws {
         let library = try device.makeAppLibrary()
         ingestColour = try device.makeComputePipeline("ingest_colour", in: library)
         ingestDepth = try device.makeComputePipeline("ingest_depth", in: library)
         march = try device.makeComputePipeline("march", in: library)
+        recessionMean = try device.makeComputePipeline("recession_mean", in: library)
         recession = try device.makeComputePipeline("recession", in: library)
+        guard let means = device.makeBuffer(length: Self.recessionLength, options: .storageModePrivate) else {
+            throw RenderError.outOfResources
+        }
+        self.means = means
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.vertexFunction = library.makeFunction(name: "composite_vertex")
         descriptor.fragmentFunction = library.makeFunction(name: "composite_fragment")
@@ -102,7 +109,9 @@ struct CompositeStyle: Equatable, Sendable {
                 rows[k].earlier = UInt32(near)
                 rows[k].earliest = UInt32(far)
             }
-            encoder.setBuffer(slot.recession, offset: index * Self.recessionLength, index: 3)
+            encoder.setBuffer(means, offset: 0, index: 3)
+            encoder.dispatch(recessionMean, width: DepthGrid.width, height: DepthGrid.height)
+            encoder.setBuffer(slot.recession, offset: index * Self.recessionLength, index: 4)
             encoder.dispatch(recession, width: DepthGrid.width, height: DepthGrid.height)
         }
         encoder.endEncoding()
@@ -129,6 +138,8 @@ struct CompositeStyle: Equatable, Sendable {
                 var uniforms = FrameUniforms(layer)
                 uniforms.firstRow = UInt32(index * Self.rowsPerLayer)
                 uniforms.layerCount = UInt32(plan.layers.count)
+                if plan.effects.contains(.redShift) { uniforms.flags |= FrameFlagRedShift.rawValue }
+                if plan.effects.contains(.headlight) { uniforms.flags |= FrameFlagHeadlight.rawValue }
                 if let pulseAge = style.pulseAge { uniforms.pulseAge = Float(pulseAge) }
                 uniforms.pulseWidth = Float(
                     CompositeStyle.pulseWidth(speed: layer.speed, reduceMotion: style.reduceMotion))
@@ -147,6 +158,7 @@ struct CompositeStyle: Equatable, Sendable {
         encoder.setRenderPipelineState(composite)
         encoder.setFragmentBytes(&layers, length: layers.count * MemoryLayout<FrameUniforms>.stride, index: 0)
         encoder.setFragmentBuffer(slots[slot].march, offset: 0, index: 2)
+        encoder.setFragmentBuffer(slots[slot].recession, offset: 0, index: 3)
         encoder.setFragmentTextures([ring.luma, ring.chroma, ring.radialDepth], range: 0..<3)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()

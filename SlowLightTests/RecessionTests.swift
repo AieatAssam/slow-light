@@ -22,13 +22,8 @@ private typealias World = @Sendable (SIMD3<Double>, SIMD3<Double>, Double) -> Do
                 slice.map { $0 + noise * gaussian(&random) }
             })
         }
-        let march = marchAll(plan, depth), history = plan.history
-        return (march, parallelMap(DepthGrid.count) { [depth] in Recession.measure($0, history, march: march, depth: depth) })
-    }
-
-    private func gaussian(_ random: inout Generator) -> Float {
-        let radius = (-2 * log(Float.random(in: Float.leastNormalMagnitude..<1, using: &random))).squareRoot()
-        return radius * cos(2 * .pi * Float.random(in: 0..<1, using: &random))
+        let march = marchAll(plan, depth)
+        return (march, recessionAll(plan, march, depth))
     }
 
     /// Along the ray of a texel, a flat wall moves faster the further it lies from the middle.
