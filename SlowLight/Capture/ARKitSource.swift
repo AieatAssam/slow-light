@@ -7,12 +7,10 @@ import Metal
 @MainActor final class ARKitSource: NSObject, FrameSource {
     enum Failure: LocalizedError {
         case unsupported
-        case textureCache(CVReturn)
 
         var errorDescription: String? {
             switch self {
-            case .unsupported: "This iPhone has no depth camera."
-            case .textureCache(let code): "The camera picture could not reach the graphics chip (\(code))."
+            case .unsupported: "This device has no depth camera."
             }
         }
     }
@@ -24,6 +22,7 @@ import Metal
     private let session = ARSession()
     private let cache: CVMetalTextureCache
     private let depthKind: ARConfiguration.FrameSemantics
+    private let zoom: Double
     private let device = ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera
     private var decimator = FrameDecimator()
     private var exposure = ExposureLock()
@@ -32,11 +31,12 @@ import Metal
     private var stillness = Stillness()
     private var sink: (@MainActor (SourceEvent) -> Void)?
 
-    init(device: any MTLDevice, smoothedDepth: Bool) throws {
+    init(device: any MTLDevice, smoothedDepth: Bool, zoom: Double = 1) throws {
         var cache: CVMetalTextureCache?
         let code = CVMetalTextureCacheCreate(nil, nil, device, nil, &cache)
-        guard let cache else { throw Failure.textureCache(code) }
+        guard let cache else { throw CVMetalTextureCache.Failure(code: code) }
         self.cache = cache
+        self.zoom = zoom
         depthKind = smoothedDepth && ARWorldTrackingConfiguration.supportsFrameSemantics(.smoothedSceneDepth)
             ? .smoothedSceneDepth : .sceneDepth
         super.init()
@@ -69,20 +69,9 @@ import Metal
 
     func keepExposure(_ isKept: Bool) { exposureIsKept = isKept }
 
-    /// False when the phone refuses.
-    private func setAdjusting(_ adjusting: Bool) -> Bool {
-        guard let device, (try? device.lockForConfiguration()) != nil else { return false }
-        defer { device.unlockForConfiguration() }
-        let exposure: AVCaptureDevice.ExposureMode = adjusting ? .continuousAutoExposure : .locked
-        let balance: AVCaptureDevice.WhiteBalanceMode = adjusting ? .continuousAutoWhiteBalance : .locked
-        if device.isExposureModeSupported(exposure) { device.exposureMode = exposure }
-        if device.isWhiteBalanceModeSupported(balance) { device.whiteBalanceMode = balance }
-        return true
-    }
-
     private func adjustExposureAgain() {
         exposure = ExposureLock()
-        _ = setAdjusting(true)
+        _ = device?.setAdjusting(true)
     }
 
     private func holdExposure(at time: Double, _ tracking: Tracking) {
@@ -90,9 +79,9 @@ import Metal
         let isAdjusting = device.isAdjustingExposure || device.isAdjustingWhiteBalance
         switch exposure.next(at: time, tracking, isAdjusting: isAdjusting, mayMeasureAgain: !exposureIsKept) {
         case .none: break
-        case .lock where setAdjusting(false): sink?(.exposureLocked)
+        case .lock where device.setAdjusting(false): sink?(.exposureLocked)
         case .lock: exposure = ExposureLock()
-        case .measureAgain: _ = setAdjusting(true)
+        case .measureAgain: _ = device.setAdjusting(true)
         }
     }
 
@@ -108,29 +97,18 @@ import Metal
         guard let depth = depthKind == .smoothedSceneDepth ? frame.smoothedSceneDepth : frame.sceneDepth, let confidence = depth.confidenceMap else { return nil }
         let image = frame.capturedImage
         let wrapped = [
-            try wrap(image, .r8Unorm, plane: 0), try wrap(image, .rg8Unorm, plane: 1),
-            try wrap(depth.depthMap, .r32Float), try wrap(confidence, .r8Uint),
+            try cache.wrap(image, .r8Unorm, plane: 0), try cache.wrap(image, .rg8Unorm, plane: 1),
+            try cache.wrap(depth.depthMap, .r32Float), try cache.wrap(confidence, .r8Uint),
         ]
         let textures = wrapped.compactMap(CVMetalTextureGetTexture)
-        guard textures.count == wrapped.count else { throw Failure.textureCache(kCVReturnError) }
+        guard textures.count == wrapped.count else { throw CVMetalTextureCache.Failure(code: kCVReturnError) }
         let size = frame.camera.imageResolution
         return CapturedFrame(
             timestamp: frame.timestamp, pose: pose,
             intrinsics: NormalizedIntrinsics(
-                pixelMatrix: frame.camera.intrinsics, width: size.width, height: size.height),
+                pixelMatrix: frame.camera.intrinsics, width: size.width, height: size.height).zoomed(zoom),
             luma: textures[0], chroma: textures[1], planarDepth: textures[2], confidence: textures[3],
-            keepAlive: wrapped)
-    }
-
-    private func wrap(_ buffer: CVPixelBuffer, _ format: MTLPixelFormat, plane: Int = 0) throws -> CVMetalTexture {
-        let planar = CVPixelBufferIsPlanar(buffer)
-        var texture: CVMetalTexture?
-        let code = CVMetalTextureCacheCreateTextureFromImage(
-            nil, cache, buffer, nil, format,
-            planar ? CVPixelBufferGetWidthOfPlane(buffer, plane) : CVPixelBufferGetWidth(buffer),
-            planar ? CVPixelBufferGetHeightOfPlane(buffer, plane) : CVPixelBufferGetHeight(buffer), plane, &texture)
-        guard let texture else { throw Failure.textureCache(code) }
-        return texture
+            zoom: zoom, keepAlive: wrapped)
     }
 }
 

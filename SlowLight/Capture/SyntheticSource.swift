@@ -1,5 +1,6 @@
 import Metal
 import simd
+import UIKit
 
 /// Delivers the same kinds of texture as ARKit.
 @MainActor final class SyntheticSource: FrameSource {
@@ -16,6 +17,7 @@ import simd
     private let colour, depth: any MTLComputePipelineState
     private let targets: [Target]
     private var next = 0
+    private var turn = Viewpoint.Turn.quarter
 
     init(queue: any MTLCommandQueue, clock: any FrameClock, scene: SyntheticScene, camera: CameraPath) throws {
         let device = queue.device
@@ -50,10 +52,12 @@ import simd
         clock.stop()
     }
 
+    func turn(to orientation: UIInterfaceOrientation) { turn = Viewpoint.Turn(orientation) }
+
     private func render(at time: Double) throws -> CapturedFrame {
         let target = targets[next]
         next = (next + 1) % targets.count
-        let pose = camera.pose(at: time)
+        let pose = camera.pose(at: time, turn: turn)
         let things = scene.groups(time)
         let primitives = things.flatMap(\.self)
         var first = 0
@@ -79,6 +83,6 @@ import simd
         commands.commit()
         return CapturedFrame(
             timestamp: time, pose: pose, intrinsics: Self.intrinsics, luma: target.luma, chroma: target.chroma,
-            planarDepth: target.planarDepth, confidence: target.confidence, keepAlive: [])
+            planarDepth: target.planarDepth, confidence: target.confidence, mounting: .drawn(turn), keepAlive: [])
     }
 }

@@ -210,6 +210,21 @@ indirect enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double, f
   y = world right, z = towards the viewer. The room is asymmetric (red ball left, dark floor), so a wrong rotation is visible.
   The black TV gives no depth and the window gives low confidence, so repair always runs and some texels stay unknown.
 
+### The cameras
+
+| Choice | Source | Depth |
+|---|---|---|
+| 1x | `ARKitSource` | LiDAR |
+| 2x | `ARKitSource(zoom: 2)`: ingest reads the middle half of the picture and the depth, with `intrinsics.zoomed(2)` | LiDAR |
+| Front | `FrontCameraSource`: AVFoundation's TrueDepth camera, 30 fps, with depth filtering on | TrueDepth |
+
+Apple pairs LiDAR depth only with the wide camera, and ARKit's world tracking uses only that camera, so telephoto and ultra wide are not offered.
+ARKit's face tracking also gives the front camera, but on an M1 iPad Pro its depth comes only 15 times a second and with holes. The front camera has
+no world tracking. `Attitudes` takes the device's turn from CoreMotion at the picture's own time, and the pose has no position, so moving the device
+sideways smears near things. TrueDepth reports 10 m where it cannot measure, which counts as the furthest depth.
+Depth of any size is read at the nearest texel, because a mean across an outline is the depth of nothing. Changing camera starts the source and the
+history again, so it is off during a recording and a countdown. A camera that fails leads back to 1x.
+
 ## 5. History ring
 
 ```swift
@@ -227,6 +242,9 @@ indirect enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double, f
 | luma | r8Unorm | 960x720 | 105 MB |
 | chroma | rg8Unorm | 480x360 | 53 MB |
 | radialDepth | r16Float | 256x192 | 15 MB |
+
+iPads with 8 GB store colour at 1920x1440 and 960x720, 630 MB in all, because their screens show the difference. An M1 iPad Pro
+holds 30 fps with it and the app takes about 940 MB.
 
 `half` colour writes the top-left quarter of the layer. Reads multiply uv by the slice's own scale, then clamp half a texel inside, so
 mixed-scale history is valid and nothing is reallocated. Slices are written only by GPU commands on the one queue; Metal's hazard
@@ -415,14 +433,16 @@ turns them on.
 
 ```swift
 struct DisplayTransform: Equatable, Sendable {      // upright view uv -> sensor uv, aspect fill
-    init(viewAspect: Double, sensorAspect: Double)  // width / height; sensorAspect 4/3
+    init(viewAspect: Double, sensorAspect: Double, _ viewpoint: Viewpoint)  // width / height; sensorAspect 4/3
     func sensorUV(fromView: SIMD2<Double>) -> SIMD2<Double>
     var matrix: simd_float2x2 { get }; var offset: SIMD2<Float> { get }
 }
 ```
-The sensor image is turned 90 degrees clockwise to be upright: `u = y_view, v = 1 - x_view`, then a centred crop to fill.
+A `Viewpoint` is a number of quarter turns and whether the picture is mirrored. `SensorMounting` gives it for the interface orientation. In portrait
+the sensor image is turned 90 degrees clockwise to be upright: `u = y_view, v = 1 - x_view`, then a centred crop to fill.
 The marcher, ring and all poses stay in sensor landscape and never see the view. Screen and recording use the same type with
-different aspects. It is recomputed from `drawableSize` on every frame, so any screen shape works. SwiftUI is ordinary portrait.
+different aspects. It is recomputed from `drawableSize` on every frame, so any window works. iPhones stay in portrait.
+The drawn room's camera rolls with the screen instead. A frozen picture is drawn again when the window changes.
 Recorded pixels are already upright, so the file has an identity transform.
 
 ## 11. Q4: recording
@@ -440,10 +460,10 @@ struct PhotosSaver: Sendable { var save: @Sendable (URL) async throws -> Void; v
 enum RecordingState: Equatable { case idle, starting, cancelling, recording(since: Date), finishing, saving(URL),
                                       unsaved(URL, UnsavedReason), saved, failed(String) }   // reason: photosDenied, photosFailed
 ```
-- The engine draws a second composite, 1920 high and as wide as the screen's shape makes it (884 on an iPhone 17), into a buffer from a `CVPixelBufferPool` with an allocation threshold of 6.
+- The engine draws a second composite, 1920 along its longer side and the shape of the screen (884 wide on an iPhone 17), into a buffer from a `CVPixelBufferPool` with an allocation threshold of 6.
   The command buffer's completion handler yields it to a `.bufferingOldest(4)` stream.
 - **Nothing waits.** Pool at its threshold, stream full, or writer input not ready: that video frame is dropped and counted.
-- **Shape:** the height is fixed and the width follows the view, taken once when a recording starts. 9:16 is only for an engine without a view.
+- **Shape:** size and orientation follow the view, taken once when a recording starts. Turning an iPad afterwards does not turn the clip. 9:16 is only for an engine without a view.
 - H.264, not HEVC. In the simulator the HEVC encoder took 14 to 42 of 60 frames and H.264 took all 60, so the format that ships is
   the one the tests cover, and it opens anywhere a clip is shared.
 - PTS is `timestamp - first timestamp`. Non-increasing timestamps are skipped, so dropped frames leave a longer frame, not a speed-up.
@@ -668,7 +688,8 @@ the mover. Sums of three pictures of 720x960 at c = 2, a person 0.8 m away who w
 | all but the late depth | 105,501 | 1,913 | 8,929 | 10,095 |
 
 No pixel went dark. The price is the smeared outline: a mixture in front of the wall is now passed over, so the mover gets thinner by it.
-At c = 20 light passes metres in a frame, and an undisturbed mover still leaves 22,411 pixels, of 24,109.
+A comb about one or two depth texels wide stays on the outline of what moves slowly, as on the ball of the demo room, with the fix as
+without it. At c = 20 light passes metres in a frame, and an undisturbed mover still leaves 22,411 pixels, of 24,109.
 The slices are not made equally bright. The iPad goes on adapting its tones after the exposure is locked, by up to 29 of 255 levels in a
 second when somebody comes close, and older parts of the picture then differ from newer ones. `DumpReplayTests` replays a recording
 from a folder outside the repository and tells the two apart.

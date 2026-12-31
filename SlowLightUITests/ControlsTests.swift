@@ -14,7 +14,7 @@ import XCTest
         keepScreenshot("running")
         XCTAssertEqual(speed(app).value as? String, "2 metres per second, a brisk walk")
 
-        drag(app, from: 0.24, to: 0)
+        drag(app, from: 0.24, to: -0.03)
         XCTAssertTrue(hasValue("1 metre per second, a slow walk", speed(app)))
         XCTAssertTrue(countdown.waitForNonExistence(timeout: 8))
         keepScreenshot("speed-1")
@@ -42,7 +42,7 @@ import XCTest
         XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
         let pulse = app.buttons["Pulse"]
         // Slow light leaves time to look: ten seconds out and back.
-        drag(app, from: 0.24, to: 0)
+        drag(app, from: 0.24, to: -0.03)
         XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
         XCTAssertEqual(pulse.value as? String, "Ready")
         pulse.tap()
@@ -69,7 +69,7 @@ import XCTest
         keepScreenshot("frozen-1")
         Thread.sleep(forTimeInterval: 2)
         keepScreenshot("frozen-2-seconds-later")
-        drag(app, from: 0.24, to: 0)
+        drag(app, from: 0.24, to: -0.03)
         XCTAssertTrue(hasValue("1 metre per second, a slow walk", speed(app)))
         XCTAssertFalse(countdown.exists)
         keepScreenshot("frozen-slower")

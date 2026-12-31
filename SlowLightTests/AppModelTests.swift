@@ -21,6 +21,7 @@ import UIKit
     var second = Duration.milliseconds(60)
     var cameraFailure: (any Error)?
     private(set) var cameraStarts = 0
+    private(set) var chosen: [CameraChoice] = []
     /// What the clips and photos given to Photos held, in order.
     private(set) var saved: [Data] = []
     private(set) var keepsScreenOn = false
@@ -33,8 +34,10 @@ import UIKit
     func makeModel() throws -> AppModel {
         var services = SystemServices.phone
         services.hasDepthCamera = { true }
+        services.hasFrontDepthCamera = { true }
         services.cameraPermission = { .granted }
-        services.makeCamera = { [self] _, _ in
+        services.makeCamera = { [self] _, choice, _ in
+            chosen.append(choice)
             cameraStarts += 1
             if let cameraFailure { throw cameraFailure }
             return camera
@@ -58,7 +61,9 @@ import UIKit
         services.clips = clips
         services.photoFolder = photos
         services.second = second
-        return try AppModel(services: services, recorder: recorder)
+        let model = try AppModel(services: services, recorder: recorder)
+        camera.isDrawing = { [weak model] in model?.isDrawing ?? false }
+        return model
     }
 
     private func save(_ clip: URL) async throws {
@@ -97,6 +102,7 @@ import UIKit
     private let source: SyntheticSource
     private var sink: (@MainActor (SourceEvent) -> Void)?
     private(set) var keepsExposure = false
+    var isDrawing: @MainActor () -> Bool = { false }
 
     func keepExposure(_ isKept: Bool) { keepsExposure = isKept }
 
@@ -121,6 +127,8 @@ import UIKit
         for time in times {
             clock.play([time])
             try await Task.sleep(for: .milliseconds(33))
+            // A slow Mac would drop frames.
+            _ = try await eventually { !self.isDrawing() }
         }
     }
 }

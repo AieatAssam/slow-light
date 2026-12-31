@@ -6,7 +6,7 @@ Live iPhone camera that shows the room as if light travelled at about 2 m/s. Eac
 
 - Free. No ads, purchases, accounts, analytics or network calls.
 - Swift 6, SwiftUI, ARKit, Metal. No third-party dependencies.
-- iOS 17+, portrait, iPhone with LiDAR (Pro models). Other iPhones get Demo mode (section 7).
+- iOS 17+, iPhone or iPad with LiDAR (Pro models). iPhones are held upright, iPads any way round. Others get Demo mode (section 7).
 - Everything stays on device. Camera permission at launch, Photos add-only permission on first save.
 - Describe it as "finite light delay". Three light effects can be added to the delay: red shift, headlight and split colours. They are off at launch, simplified and exaggerated. The app does not model aberration, length contraction or time dilation, so never call it a relativity simulator.
 
@@ -54,10 +54,10 @@ fps 30, dmax 5 m. Expected values come from running the algorithm above.
 
 1. **Capture.** `ARWorldTrackingConfiguration` with `.sceneDepth`, gated by `supportsFrameSemantics`. Ingest at 30 fps. Compare `.smoothedSceneDepth` on device: less flicker, but it may smear moving edges.
 2. **Copy, then release.** Blit into our own textures and drop the `ARFrame` at once. Holding frames stalls ARKit.
-3. **History ring.** Colour 960x720 as two texture arrays (Y `r8Unorm`, CbCr `rg8Unorm`). Radial depth 256x192 `r16Float`. Also timestamp, pose and intrinsics per slice.
+3. **History ring.** Colour 960x720, or 1920x1440 on iPads with 8 GB, as two texture arrays (Y `r8Unorm`, CbCr `rg8Unorm`). Radial depth 256x192 `r16Float`. Also timestamp, pose and intrinsics per slice.
 4. **March.** Compute shader at depth resolution, about 7.5M steps per frame at worst. Output: slice index and source UV. Use real timestamps, not an assumed `dt`.
 5. **Composite.** Full-resolution shader samples colour history at the marched slice. Upsample the index edge-aware; never average indices across an object boundary. Crossfade neighbouring slices on continuous surfaces to hide depth banding.
-6. **Display.** `MTKView`, rotated from sensor landscape to portrait.
+6. **Display.** `MTKView`, turned from sensor landscape to the screen's orientation, and mirrored for the front camera.
 
 | c | Slices | Colour | Depth |
 |---|---|---|---|

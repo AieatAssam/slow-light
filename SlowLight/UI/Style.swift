@@ -5,6 +5,11 @@ extension Color {
     static let active = Color(red: 1, green: 0.74, blue: 0.3)
 }
 
+enum Layout {
+    /// On an iPad, wider lines and buttons would be harder to read and to reach.
+    static let widest = 560.0
+}
+
 struct Dimmed: ShapeStyle {
     func resolve(in environment: EnvironmentValues) -> Color {
         environment.colorSchemeContrast == .increased ? .white : .white.opacity(0.8)
@@ -25,6 +30,7 @@ extension View {
     func cover() -> some View {
         multilineTextAlignment(.center)
             .padding(32)
+            .frame(maxWidth: Layout.widest)
             .frame(maxWidth: .infinity)
             .scrollsWhenTall()
             .background(.black)
@@ -46,6 +52,7 @@ extension View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .background(Shade(opacity: 0.65), in: .rect(cornerRadius: 18))
+            .frame(maxWidth: Layout.widest)
             .padding(.horizontal, 16)
     }
 }

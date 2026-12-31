@@ -5,9 +5,11 @@
 
 ## Common questions
 
-**Which iPhones show the live camera effect?** iPhone Pro and Pro Max models with a LiDAR sensor, from the iPhone 12 Pro onwards, with iOS 17 or later. The effect needs to know how far away everything is, and LiDAR measures that.
+**Which devices show the live camera effect?** Those with a LiDAR sensor and iOS 17 or later: iPhone Pro and Pro Max models from the iPhone 12 Pro onwards, and iPad Pro models from 2020 onwards. The effect needs to know how far away everything is, and LiDAR measures that.
 
-**What do I get on other iPhones?** Demo mode. Tap **Try the demo** on the first screen. It shows the same effect in a drawn room with moving objects, without the camera. Two clocks in the room run in step, and the far one looks late.
+**What do I get on other devices?** Demo mode. Tap **Try the demo** on the first screen. It shows the same effect in a drawn room with moving objects, without the camera. Two clocks in the room run in step, and the far one looks late.
+
+**Why is there no telephoto or ultra wide lens?** The LiDAR sensor measures only what the main camera sees. **2×** shows the middle of that camera's picture twice as large.
 
 **My room looks normal.** A still room looks the same however late its light arrives. Wave from about 4 metres away, or tap **Pulse** to watch a flash cross the room. **Try this** lists seven more things to do.
 

@@ -3,6 +3,7 @@ import Foundation
 import Metal
 import os
 import simd
+import UIKit
 
 /// Keeps what the camera delivered, so that tests on a Mac can play it again. Only with `-dump <seconds>`.
 ///
@@ -45,6 +46,7 @@ import simd
 
     func stop() { source.stop() }
     func keepExposure(_ isKept: Bool) { source.keepExposure(isKept) }
+    func turn(to orientation: UIInterfaceOrientation) { source.turn(to: orientation) }
 
     private func keep(_ frame: CapturedFrame) {
         guard !isDone, isLocked else { return }

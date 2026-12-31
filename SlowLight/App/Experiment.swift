@@ -20,7 +20,7 @@ struct Experiment: Equatable, Identifiable {
             inDemo: "Watch the figure wave by the far wall. You see every wave 2 seconds late."),
         Experiment(
             title: "Step out of the picture", symbol: "figure.walk.departure", speed: .finite(1),
-            instruction: "Prop up the phone and stand 4 metres in front of it. Walk out of the picture and round to the screen, "
+            instruction: "Prop it up and stand 4 metres in front of it. Walk out of the picture and round to the screen, "
                 + "which shows you leave 4 seconds after you did.",
             inDemo: "Watch the clock on the far wall. It is 5 metres away and shows the time of 5 seconds ago."),
         Experiment(

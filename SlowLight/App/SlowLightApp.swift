@@ -21,7 +21,7 @@ struct SlowLightApp: App {
                     .overlay(alignment: .leading) { if Self.services.showsStats { StatsLine(model: model) } }
                 #endif
             } else {
-                Text(Self.hostsUnitTests ? "Running tests" : "Slow Light cannot use the graphics chip on this iPhone.")
+                Text(Self.hostsUnitTests ? "Running tests" : "Slow Light cannot use the graphics chip on this \(Device.name).")
             }
         }
     }

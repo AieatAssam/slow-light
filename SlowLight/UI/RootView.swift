@@ -33,6 +33,12 @@ struct RootView: View {
                 } else {
                     fullMessage
                     if showsPicture, controlsShown {
+                        if panel == nil, !model.cameras.isEmpty {
+                            CameraPicker(model: model)
+                                .simultaneousGesture(TapGesture().onEnded { touches += 1 })
+                                .padding(.bottom, 10)
+                                .transition(.opacity)
+                        }
                         controls.transition(.opacity)
                             // At the largest text half the screen shows one line of the list.
                             .layoutPriority(panel == .experiments ? 1 : 0)
@@ -197,7 +203,7 @@ struct RootView: View {
             if model.isFrozen {
                 Text(model.frozenWords).caption().accessibilityIdentifier("frozen")
             } else if model.readout.notice == .holdSteady {
-                Text("Hold steady while your iPhone finds its place").caption()
+                Text("Hold steady while your \(Device.name) finds its place").caption()
             } else if case .filling(let remaining) = model.screen {
                 Text("Light from 5 m arrives in \(remaining, format: .number.precision(.fractionLength(1))) s")
                     .monospacedDigit()
@@ -221,6 +227,9 @@ struct RootView: View {
     }
 
     private var barBackground: some View {
-        Rectangle().fill(Shade(opacity: 0.6)).background(.ultraThinMaterial).ignoresSafeArea()
+        // Across the whole width of a phone, and a card on an iPad.
+        Rectangle().fill(Shade(opacity: 0.6)).background(.ultraThinMaterial)
+            .clipShape(.rect(topLeadingRadius: Device.isPad ? 18 : 0, topTrailingRadius: Device.isPad ? 18 : 0))
+            .ignoresSafeArea()
     }
 }

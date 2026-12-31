@@ -63,6 +63,7 @@ struct ExperimentCard: View {
         }
         .padding(.leading, 14)
         .background(Shade(opacity: 0.65), in: .rect(cornerRadius: 18))
+        .frame(maxWidth: Layout.widest)
         .padding(.horizontal, 16)
     }
 }

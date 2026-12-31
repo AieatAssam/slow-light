@@ -15,7 +15,7 @@
 
 Preconditions: the build is current.
 
-- **Tint and key.** Run `drive.sh test ControlsTests/testTheDelayMapHasALegendInSeconds`. In `delay-map.png` the near clock is orange, the far wall is blue, and the key ends at 2.5 s. At the real speed the key says there is no delay.
+- **Tint and key.** Run `drive.sh test ControlsTests/testTheDelayMapHasALegendInSeconds`. In `delay-map.png` the near clock is orange, the far wall is blue, and the key goes from "now" to "2.5 s late". At the real speed the key says there is no delay.
 
 ## Gotchas
 

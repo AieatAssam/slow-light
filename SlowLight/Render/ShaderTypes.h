@@ -58,6 +58,7 @@ typedef struct {
     simd_float4 intrinsics;
     float dmax;
     uint32_t layer, colourWidth, colourHeight;
+    float zoom;
 } IngestUniforms;
 
 typedef struct {

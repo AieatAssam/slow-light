@@ -284,6 +284,8 @@ extension GPUTests {
         for time in times {
             clock.play([time])
             try await Task.sleep(for: .milliseconds(33))
+            // A slow Mac would drop frames.
+            _ = try await eventually { !self.engine.isDrawing }
         }
     }
 

@@ -23,7 +23,8 @@ The pictures below show Demo mode. After a visual change, run `tools/store_shots
 
 - **iPhone with Dynamic Island (medium display):** `screenshots/iphone-6.3`, 1206 × 2622. Required.
 - **iPhone with Dynamic Island (large display):** `screenshots/iphone-6.9`, 1320 × 2868. Optional, if you add that size in Media Manager.
-- **iPad and Apple Watch:** leave empty. The app is made for iPhone and has no Watch app.
+- **iPad (13-inch):** required, because the app fills the iPad's screen. Not taken yet.
+- **Apple Watch:** leave empty. The app has no Watch app.
 - **iPhone Duo:** leave empty for now, because the app hasn't been tested on it. From April 2027 Apple [requires these screenshots](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/) for any app built with the iOS 27.1 SDK or later. In portrait they are 1398 × 2034 for the outer display and 2007 × 2853 for the inner one.
 
 ## Header and search results images
@@ -31,15 +32,15 @@ Optional. Leave them empty for the first version.
 
 ## Promotional text (170 characters; can change any time without review)
 ```text
-Wave from 4 metres away and see it two seconds later. Now freeze it and slow the light down. Live on iPhone Pro with LiDAR. Demo mode on every other iPhone. Free, no ads.
+Wave from 4 metres away and see it two seconds later. Now freeze it and slow the light down. Live on iPhone Pro and iPad Pro with LiDAR. Demo mode elsewhere. Free, no ads.
 ```
 
 ## Description (4,000 characters)
 ```text
 Slow Light shows your room as if light travelled at 2 metres a second. Wave from 4 metres away, and the wave appears on screen two seconds later.
 
-WHICH IPHONES
-The live camera effect needs an iPhone Pro or Pro Max with a LiDAR sensor (iPhone 12 Pro or later). Every other iPhone gets Demo mode: the same effect in a drawn room, without the camera.
+WHICH DEVICES
+The live camera effect needs a LiDAR sensor: an iPhone Pro or Pro Max (iPhone 12 Pro or later) or an iPad Pro (2020 or later). Every other device gets Demo mode: the same effect in a drawn room, without the camera.
 
 HOW IT WORKS
 Light takes time to reach you, and light from further away takes longer. The app measures how far away everything is and shows each part of the picture late by that much. A hand close to the iPhone lags a little. Someone across the room lags by seconds.
@@ -101,7 +102,7 @@ Not asked for the first version. For updates, list what changed in plain words.
 ```text
 Slow Light shows the live camera view with a finite light delay: the further away something is, the later it appears. It needs no account, sign-in, purchase or internet connection, and it collects no data.
 
-The live camera effect needs an iPhone with a LiDAR sensor (iPhone 12 Pro or a later Pro model). On any other device, please use Demo mode. It runs the same effect in a drawn room and does not use the camera.
+The live camera effect needs a LiDAR sensor (iPhone 12 Pro or a later Pro model, or iPad Pro from 2020 on). The buttons 1×, 2× and Front choose the camera. The front camera's depth sensor is used only to measure distance, not to recognise faces. On any other device, please use Demo mode. It runs the same effect in a drawn room and does not use the camera.
 
 To reach Demo mode:
 - On a device without LiDAR, the app opens on a screen titled "This iPhone has no depth camera". Tap "Try the demo".
@@ -121,7 +122,7 @@ Choose **Manually release this version** for the first one, so you decide the mo
 ## TestFlight test information
 Beta description:
 ```text
-Slow Light shows your camera view with a finite light delay, so things further away appear later. The live view needs an iPhone Pro with LiDAR. Other iPhones get Demo mode. It works offline and collects no data.
+Slow Light shows your camera view with a finite light delay, so things further away appear later. The live view needs an iPhone Pro or iPad Pro with LiDAR. Other devices get Demo mode. It works offline and collects no data.
 ```
 What to test:
 ```text

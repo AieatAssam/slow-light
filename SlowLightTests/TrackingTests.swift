@@ -77,7 +77,7 @@ import Testing
     /// At 0.19 m/s the edges are doubled, see section 14 of DESIGN.md. At 0.1 they are not.
     @Test(arguments: [(0.1, false), (0.19, true)]) func aDriftThatDoublesEdgesIsTooFast(metresPerSecond: Double, isTooFast: Bool) throws {
         let path = CameraPath.drift(metresPerSecond: metresPerSecond, centredAt: 0)
-        let plan = try #require(MarchPlan(newestFirst: slices(at: timestamps(152, now: 5), pose: path.pose), speed: .finite(2)))
+        let plan = try #require(MarchPlan(newestFirst: slices(at: timestamps(152, now: 5), pose: { path.pose(at: $0) }), speed: .finite(2)))
         var gate = TrackingGate()
         gate.compare(plan.rows[0].slice.pose, withOldest: plan.rows.last!.slice.pose, at: 5)
         #expect(gate.notice(at: 5) == (isTooFast ? .moveSlower : nil))
@@ -89,7 +89,7 @@ import Testing
         let path = CameraPath.both(
             .pan(degreesPerSecond: 10, facingForwardAt: 0), .drift(metresPerSecond: 0.1, centredAt: 0))
         let times = timestamps(152, now: 5).map { $0 + .random(in: -0.004...0.004, using: &random) }
-        let plan = try #require(MarchPlan(newestFirst: slices(at: times, pose: path.pose), speed: .finite(speed)))
+        let plan = try #require(MarchPlan(newestFirst: slices(at: times, pose: { path.pose(at: $0) }), speed: .finite(speed)))
         var gate = TrackingGate()
         gate.compare(plan.rows[0].slice.pose, withOldest: plan.rows.last!.slice.pose, at: 5)
         #expect(gate.notice(at: 5) == (isTooFast ? .moveSlower : nil))

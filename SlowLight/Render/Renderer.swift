@@ -84,10 +84,10 @@ struct CompositeStyle: Equatable, Sendable {
         _ frame: CapturedFrame, into slice: SliceRecord, ring: HistoryRing, _ commands: any MTLCommandBuffer
     ) throws {
         let scale = slice.colourScale == .full ? 1 : 2
-        let width = HistoryRing.colourWidth / scale, height = HistoryRing.colourHeight / scale
+        let width = ring.colourWidth / scale, height = ring.colourHeight / scale
         var uniforms = IngestUniforms(
             intrinsics: SIMD4<Float>(frame.intrinsics), dmax: Float(MarchPlan.dmax), layer: UInt32(slice.layer),
-            colourWidth: UInt32(width), colourHeight: UInt32(height))
+            colourWidth: UInt32(width), colourHeight: UInt32(height), zoom: Float(frame.zoom))
         guard let encoder = commands.makeComputeCommandEncoder() else { throw RenderError.outOfResources }
         encoder.setBytes(&uniforms, length: MemoryLayout<IngestUniforms>.stride, index: 0)
         encoder.setTextures([frame.luma, frame.chroma, ring.luma, ring.chroma], range: 0..<4)
@@ -141,7 +141,7 @@ struct CompositeStyle: Equatable, Sendable {
     /// A delayed `moment` must have been marched in `slot`.
     func encodeComposite(
         _ moment: Moment, _ style: CompositeStyle = CompositeStyle(), ring: HistoryRing, slot: Int,
-        to target: any MTLTexture, _ commands: any MTLCommandBuffer
+        viewpoint: Viewpoint = Viewpoint(), to target: any MTLTexture, _ commands: any MTLCommandBuffer
     ) throws {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
@@ -150,7 +150,7 @@ struct CompositeStyle: Equatable, Sendable {
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { throw RenderError.outOfResources }
         let transform = DisplayTransform(
             viewAspect: Double(target.width) / Double(target.height),
-            sensorAspect: Double(HistoryRing.colourWidth) / Double(HistoryRing.colourHeight))
+            sensorAspect: HistoryRing.aspect, viewpoint)
         var layers: [FrameUniforms]
         switch moment {
         case .delayed(let plan):
