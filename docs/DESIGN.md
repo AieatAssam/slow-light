@@ -131,8 +131,8 @@ have been covered. What fails is unknown, and dark. Without movement `sees` is a
 where nothing is, or lays it beside the colour, and even with perfect depth the colour of a pixel there is partly the nearer thing's.
 Behind something that moves, the swept rule shows just those slices, one after another, so each left a copy of the outline on the
 wall. `DepthRepair.besideOutlines` marks every texel that has something nearer, on another surface, within 3 texels. The march
-passes over the marked ones, and a slice from a moment before or after, which had a clear view, fills in. That is real picture, some
-frames early or late, and not invented. Beside something that stands still no slice has a clear view, so the march is done again with
+passes over the marked ones, and a slice from a moment before or after, which had a clear view, fills in. That is real picture and not
+invented, but of another moment: some frames off as a rule, and more where the view stays blocked for long. Beside something that stands still no slice has a clear view, so the march is done again with
 all samples, and the still room is as before. The nearer thing itself is never marked, or a finger would disappear.
 Only depth decides. Confidence does not, because the front camera has none.
 
@@ -670,8 +670,8 @@ The recession is compared in the same runs, on the shader's own march: within 0.
   a blocked consumer drops frames while the display path still completes.
 
 **Something that moves, seen by a real sensor (`GhostingTests`)**. The drawn room's depth is exact and lies right on the colour, so it hid
-most of the ghosting that a LiDAR shows. `SensorFlaws` spoils it, one fault at a time, by the amounts measured in a recording from an M1
-iPad Pro. The truth is worked out from where the mover was, not by the marcher. A ghost pixel is wrong and more than one depth texel from
+most of the ghosting that a LiDAR shows. `SensorFlaws` spoils it, one fault at a time, by what a recording from an M1 iPad Pro shows,
+rounded up to whole texels and in the worst direction. The truth is worked out from where the mover was, not by the marcher. A ghost pixel is wrong and more than one depth texel from
 the mover. Sums of three pictures of 720x960 at c = 2, a person 0.8 m away who walks at 1 m/s, before a wall at 1.8 m:
 
 | Fault | Ghost, before | Ghost, now | Mover lost, before | Mover lost, now |
@@ -691,7 +691,7 @@ No pixel went dark. The price is the smeared outline: a mixture in front of the 
 A comb about one or two depth texels wide stays on the outline of what moves slowly, as on the ball of the demo room, with the fix as
 without it. At c = 20 light passes metres in a frame, and an undisturbed mover still leaves 22,411 pixels, of 24,109.
 The slices are not made equally bright. The iPad goes on adapting its tones after the exposure is locked, by up to 29 of 255 levels in a
-second when somebody comes close, and older parts of the picture then differ from newer ones. `DumpReplayTests` replays a recording
+second when somebody comes close, and older parts of the picture then differ from newer ones. At a zoom of 2, 3 texels are 1.5 of the sensor's, about as the rows with 2 texels. `DumpReplayTests` replays a recording
 from a folder outside the repository and tells the two apart.
 
 **Moving phone, still room (`PanningTests`)**, at c = 2, pan 10 degrees/s, drift 0.1 m/s and both, four moments each, 720x960.
@@ -716,7 +716,7 @@ object's distance, so they are fetched with its parallax. The line of rug above 
 of place, and it is 26 to 27 in all four pictures. Over a plain background nobody sees this, over a pattern it is a thin wrong line.
 Only finer depth would cure it.
 
-**How fast a drift may be.** The same measure at c = 2 for a drift alone, worst of four moments. The gates hold up to 0.104 m/s, which is 0.26 m
+**How fast a drift may be.** Measured before outlines were marked, and not again. The same measure at c = 2 for a drift alone, worst of four moments. The gates hold up to 0.104 m/s, which is 0.26 m
 over the history. No notice limit from 0.27 m up keeps every drift below it inside the gates, so the limit is 0.27 m, the lowest that leaves
 0.1 m/s alone. At 0.26 m the notice came at 0.1 m/s in the running app, because a dropped frame makes the oldest slice older. There is no test
 of a drift just under the limit: near edges miss the gate there by 0.3 points.

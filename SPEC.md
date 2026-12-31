@@ -23,8 +23,8 @@ for k in 0...N:
     r = c * k * dt
     d = min(depth(k), dmax)           // RADIAL depth at this pixel, k frames ago
     if d <= r + 1e-6:
-        before = min(depth(k - 1), dmax)
-        same = k == 0 or abs(d - before) < 0.05 + 0.04 * min(d, before)
+        before = min(depth(max(k - 1, 0)), dmax)
+        same = abs(d - before) < 0.05 + 0.04 * min(d, before)
         // a surface seen ahead may be noisy; something else that was not there a slice ago is not
         if r - d > (eps if same else c * dt): return k - 1  // object swept past; its light is not on this ray
         return k                      // true hit
