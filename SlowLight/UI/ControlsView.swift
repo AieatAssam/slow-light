@@ -23,15 +23,19 @@ struct ControlsView: View {
     private var pulse: some View {
         let isOff = model.speed == .real
         return Button(action: model.firePulse) {
-            Label("Pulse", systemImage: "dot.radiowaves.left.and.right")
-                .font(.headline)
-                .foregroundStyle(.black)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .background(model.readout.pulseReach != nil ? Color.active : .white, in: .capsule)
+            ViewThatFits(in: .horizontal) {
+                Label("Pulse", systemImage: "dot.radiowaves.left.and.right").padding(.horizontal, 16)
+                Text("Pulse").minimumScaleFactor(0.7).padding(.horizontal, 12)
+            }
+            .font(.headline)
+            .lineLimit(1)
+            .foregroundStyle(isOff ? .white.opacity(0.5) : .black)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(
+                isOff ? .white.opacity(0.12) : model.readout.pulseReach != nil ? Color.active : .white, in: .capsule)
         }
         .buttonStyle(.plain)
         .disabled(isOff)
-        .opacity(isOff ? 0.35 : 1)
         .accessibilityLabel("Pulse")
         .accessibilityValue(model.readout.pulseReach != nil ? "Crossing the room" : "Ready")
         .accessibilityHint(

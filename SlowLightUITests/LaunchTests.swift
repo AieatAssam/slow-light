@@ -5,6 +5,7 @@ import XCTest
         app.buttons["Try the demo"].tap()
         let countdown = app.staticTexts["countdown"]
         XCTAssertTrue(countdown.waitForExistence(timeout: 2))
+        keepScreenshot("filling")
         XCTAssertTrue(countdown.waitForNonExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Try the demo"].exists)
     }
@@ -90,5 +91,34 @@ import XCTest
         XCTAssertTrue(app.staticTexts["Paused to let your phone cool down"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Pulse"].exists)
         keepScreenshot("too-hot")
+    }
+
+    func testEverythingCanBeReachedAtTheLargestText() {
+        let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        let app = launch(largest + [
+            "-capability", "lidar", "-camera", "granted", "-cameraFeed", "drawn", "-fresh", "YES", "-controls", "pinned",
+            "-photos", "denied",
+        ])
+        let start = app.buttons["Start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        keepScreenshot("largest-text-first-run")
+        for _ in 0..<4 where !start.isHittable { app.swipeUp() }
+        start.tap()
+        for name in ["Pulse", "Delay map", "Record", "Demo"] {
+            XCTAssertTrue(app.buttons[name].waitForExistence(timeout: 3) && app.buttons[name].isHittable, name)
+        }
+        app.buttons["Delay map"].tap()
+        Thread.sleep(forTimeInterval: 2.5)
+        keepScreenshot("largest-text-controls")
+        app.buttons["Record"].tap()
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        app.buttons["Stop recording"].tap()
+        let delete = app.buttons["Delete the clip"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 8))
+        keepScreenshot("largest-text-photos-denied")
+        for _ in 0..<6 where !delete.isHittable { app.staticTexts["Your clip is not in Photos yet"].swipeUp() }
+        delete.tap()
+        XCTAssertTrue(app.buttons["Record"].waitForExistence(timeout: 3))
     }
 }

@@ -21,7 +21,7 @@ AppModel (reducers, settings) ──RenderSettings──▶ Engine ──EngineR
 | In-flight slots, ARKit buffer lifetime | `Engine` | nothing |
 | Tracking rule | `TrackingGate`, private to `Engine` | `EngineReadout.notice` |
 | App stage, pauses, recording state, speed, delay map | `AppModel` | read-only observation |
-| Active pulse | `Engine` | `readout.pulseActive` |
+| Active pulse | `Engine` | `readout.pulseReach` |
 | `ARSession`, exposure lock | `ARKitSource` | `SourceEvent` |
 | `AVAssetWriter` | `actor VideoRecorder` | `RecordingInlet`, result |
 
@@ -35,9 +35,10 @@ Capture/    FrameSource, CapturedFrame, FrameClock, FrameDecimator, ARKitSource,
 History/    HistoryRing, SliceRecord, TrackingGate
 Reference/  SpeedOfLight, Camera (conventions, NormalizedIntrinsics), MarchPlan, Marcher, DepthRepair
 Render/     ShaderTypes.h, Engine, Renderer, DisplayTransform, Synthetic.metal, Ingest.metal, March.metal,
-            Composite.metal, Pulse.metal (inline function used by Composite), Shared.metal.h
-Record/     VideoRecorder, PhotosSaver
-UI/         RootView, LiveView (MTKView), ControlsView, SpeedSlider, DelayLegend, FirstRunCard, BlockedView, PauseView
+            Composite.metal (delay, delay map tint and pulse), VideoOutput, Shared.metal.h
+Record/     VideoRecorder, PhotosSaver, ClipFolder
+UI/         RootView, LiveView (MTKView), ControlsView, SpeedSlider, DelayLegend, FirstRunCard, BlockedView, PauseView,
+            UnsavedClipPanel, Style
 ```
 `Reference/` imports only Foundation and simd. `UI/` sees only `AppModel`. Only `Render/`, `History/`, `Capture/` import Metal.
 
@@ -196,13 +197,13 @@ tracking orders an overwrite after earlier frames' reads. c = 1 uses 151 slices,
 
 ```swift
 struct RenderSettings: Equatable, Sendable { var speed: SpeedOfLight; var delayMap: Bool; var reduceMotion: Bool; var colourScale: ColourScale }
-struct EngineReadout: Equatable, Sendable { var span: Double; var notice: EngineNotice?; var pulseActive: Bool }
+struct EngineReadout: Equatable, Sendable { var span: Double; var notice: EngineNotice?; var pulseReach: Double? }   // metres
 enum EngineNotice: Sendable { case holdSteady, moveSlower }
 
 @MainActor final class Engine {
     init(queue: any MTLCommandQueue) throws   // AppModel makes one queue, for the engine and SyntheticSource
     var settings: RenderSettings
-    var onReadout: (@MainActor (EngineReadout) -> Void)?       // called only when the value rounded to 0.1 s changes
+    var onReadout: (@MainActor (EngineReadout) -> Void)?       // called only when a value rounded to a tenth changes
     var onSourceEvent: (@MainActor (SourceEvent) -> Void)?     // interruption and failure only
     func attach(_ view: MTKView)                               // isPaused = true; the engine calls draw, and a private delegate paints,
                                                                // because MTKView renews its drawable only inside its own draw
@@ -215,7 +216,7 @@ enum EngineNotice: Sendable { case holdSteady, moveSlower }
 @MainActor final class Renderer {                              // stateless apart from pipelines and 3 frame buffers
     func encodeIngest(_ f: CapturedFrame, into s: SliceRecord, ring: HistoryRing, _ cb: any MTLCommandBuffer)
     func encodeMarch(_ plan: MarchPlan, ring: HistoryRing, slot: Int, _ cb: any MTLCommandBuffer) -> any MTLBuffer
-    func encodeComposite(_ plan: MarchPlan, ring: HistoryRing, slot: Int, to target: any MTLTexture, _ cb: any MTLCommandBuffer)
+    func encodeComposite(_ moment: Moment, _ style: CompositeStyle, ring: HistoryRing, slot: Int, to target: any MTLTexture, _ cb: any MTLCommandBuffer)
 }
 ```
 
@@ -265,7 +266,8 @@ check in every kernel. The same probe confirmed there: compute writes to private
 arrays, blit readback of `r16Float`, and GPU writes into a BGRA `CVPixelBuffer` through `CVMetalTextureCache`.
 Turn fast math off for the app's Metal build; the comparisons near equality matter.
 
-`Real` skips the march. The composite reads slice 0 at the pixel's own uv.
+`Real` skips the march (`Moment.newest`). The composite reads slice 0 at the pixel's own uv, from a one-row table.
+The delay map's palette is one inline function in `ShaderTypes.h`, used by the shader and by the SwiftUI legend.
 
 ## 8. Q1: the filling state
 
@@ -300,10 +302,13 @@ colour *= smoothstep(0, 0.5, sum of bilinear weights of resolved candidates)   /
 - The guide is each candidate's **own past slice**, not the current image, because the edges on screen belong to past slices.
 - Source uv is computed here, per output pixel, from ray, distance and slice pose. This replaces the spec's stored source uv: a
   depth-resolution uv would make colour blocky.
-- **Delay map:** tint by `D / c` or the winner's age, over `0...dmax/c`; the legend uses the same number. `Real` shows a flat 0 s.
-- **Pulse:** lit by `exp(-((pulseAge - 2*D/c) / width)^2)`, width 0.06 s, added to luma. `noData` is not lit.
+- **Delay map:** tint by `D / c`, over `0...dmax/c`; the legend uses the same number. `Real` shows a flat 0 s. It is not the age of the
+  slice shown. Where something crossed in front, a swept pixel shows a newer stand-in slice, and its age drew stripes over an even wall.
+- **Pulse:** lit by `exp(-((pulseAge - 2*D/c) / width)^2)`, a warm light. The width is `max(0.06, 0.24/c)` s, a band about 0.12 m deep:
+  0.06 s was a hairline at 1 m/s. `noData` is not lit.
   `t0` is the newest slice's timestamp at the press, so it is on the frame clock. It ends at `2*dmax/c + 3*width`. A speed change, clear or
-  stop cancels it. The button is disabled at `Real`. Reduce Motion: a wide (0.25 s), dim tint with no brightness spike.
+  stop cancels it. The button is disabled at `Real`. Reduce Motion: 2.5 times as wide, a dim tint with no brightness spike.
+  While it runs a line says how far away the flash lights things, because near the phone there is often nothing in view.
 
 ## 10. Q3: orientation
 
@@ -324,40 +329,42 @@ Recorded pixels are already upright, so the file has an identity transform.
 ```swift
 struct VideoFrame: @unchecked Sendable { let pixelBuffer: CVPixelBuffer; let timestamp: Double }
 struct RecordingInlet: Sendable { let frames: AsyncStream<VideoFrame>.Continuation }
-struct RecordingResult: Sendable { let url: URL; let framesWritten: Int; let duration: Double }
+struct RecordingResult: Sendable { let url: URL; let framesWritten, framesDropped: Int; let duration: Double }
 actor VideoRecorder {
-    func start(size: CGSize) throws -> RecordingInlet       // HEVC .mov, no audio, one consumer loop
+    func start(writing: URL, size: CGSize, onFailure:) throws -> RecordingInlet    // HEVC .mov, no audio, one consumer loop
     func finish() async throws -> RecordingResult           // drains the stream, then finishWriting
 }
 struct PhotosSaver: Sendable { var save: @Sendable (URL) async throws -> Void }    // add-only permission inside
 
-enum RecordingState: Equatable { case idle, starting, recording(startedAt: Double), finishing, saving(URL),
-                                      needsPhotosAccess(URL), saved, failed(String) }
+enum RecordingState: Equatable { case idle, starting, cancelling, recording(since: Date), finishing, saving(URL),
+                                      unsaved(URL, UnsavedReason), saved, failed(String) }   // reason: photosDenied, photosFailed
 ```
 - The engine draws a second composite (1080x1920) into a buffer from a `CVPixelBufferPool` with an allocation threshold of 6.
   The command buffer's completion handler yields it to a `.bufferingOldest(4)` stream.
 - **Nothing waits.** Pool at its threshold, stream full, or writer input not ready: that video frame is dropped and counted.
 - PTS is `timestamp - first timestamp`. Non-increasing timestamps are skipped, so dropped frames leave a longer frame, not a speed-up.
 - The video holds what the screen shows, including delay-map tint and pulse, without controls or legend.
-- Denied Photos access keeps the file and offers Settings or the share sheet. A recording with no frames is `failed`, not an empty file.
+- Denied Photos access keeps the file and offers Settings, the share sheet or deleting it. iOS ends an app when its Photos access changes in
+  Settings, so finished clips wait in Application Support (`ClipFolder`) and the next launch tries to save them again (`foundClip`).
+- A recording with no frames is `failed`, not an empty file.
 - Backgrounding, interruption, `.critical` and leaving a source all send `stop`; the clip so far is saved under a background task.
   Clearing history during recording is not a stop; the video shows the refill.
 
 ## 12. Q5: app state
 
 ```swift
-struct AppState: Equatable { var stage: Stage; var pauses: Set<PauseReason>; var thermal: ProcessInfo.ThermalState }  // colourScale derives from thermal
-enum Stage: Equatable { case launching, askingCamera, blocked(BlockReason), live(SourceKind, firstRun: Bool) }
+struct AppState: Equatable { var stage: Stage; var pauses: Set<PauseReason>; var thermal: ProcessInfo.ThermalState; var firstRunSeen: Bool }  // colourScale and the card are derived
+enum Stage: Equatable { case launching, askingCamera, blocked(BlockReason), live(SourceKind) }
 enum BlockReason: Equatable { case unsupported, cameraDenied, failed(String) }
 enum SourceKind: Equatable { case camera, demo }
 enum PauseReason: Hashable { case thermal, interrupted, background }
 
-enum AppEvent: Equatable { case launched(Capability, CameraPermission, firstRunSeen: Bool), cameraAnswered(granted: Bool),
-    choseDemo, choseCamera, dismissedFirstRun, thermalChanged(ProcessInfo.ThermalState),
+enum AppEvent: Equatable { case launched(CameraAccess, firstRunSeen: Bool), cameraAnswered(granted: Bool),
+    choseDemo, choseCamera(CameraAccess), dismissedFirstRun, thermalChanged(ProcessInfo.ThermalState),
     interrupted, interruptionEnded, enteredBackground, enteredForeground(CameraPermission), sourceFailed(String) }
 enum AppEffect: Equatable { case askCamera, run(SourceKind), stop, stopRecording, saveFirstRunSeen }
 func reduce(_ s: inout AppState, _ e: AppEvent) -> [AppEffect]
-enum RecordingEvent { case toggle, stop, started(at: Double), finished(RecordingResult), photosDenied, savedToPhotos, failed(String), dismissed }
+enum RecordingEvent { case toggle, stop, started(at: Date), finished(URL), foundClip(URL), photosDenied, savedToPhotos, failed(String), dismissed }
 enum RecordingEffect { case start, finish, save(URL), deleteFile(URL) }
 func reduce(_ s: inout RecordingState, _ e: RecordingEvent) -> [RecordingEffect]
 
@@ -372,7 +379,7 @@ func screen(_ s: AppState, _ r: EngineReadout, _ speed: SpeedOfLight) -> Screen 
 ```
 ```
 launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(demo)
-    ├ undecided ─▶ askingCamera ─ granted ─▶ live(camera, firstRun) ─ dismissed ─▶ live(camera)
+    ├ undecided ─▶ askingCamera ─ granted ─▶ live(camera)                          
     └ denied ────▶ blocked(cameraDenied) ◀── denied           live(demo) ⇄ live(camera)   choseCamera re-checks capability, permission
 ```
 - **An interruption does not stop the source**: a paused `ARSession` might never report that the interruption ended. The engine clears
@@ -380,14 +387,19 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
   the next run is a new session that reports its own interruptions.
 - Otherwise the engine runs only when `stage` is `live` and `pauses` is empty. Pauses are a set because heat and a phone call can overlap;
   ending one must not cancel the other. Any first pause gives `[stopRecording, stop]`; the last one leaving gives `run`.
+  An interruption gives `stopRecording` alone. Changing between camera and demo gives `[stopRecording, run]`.
 - `.critical` inserts `thermal`; it leaves only at `.fair` or cooler. `.serious` is not a state: it sets `colourScale = .half`.
 - Paused thermal says "Paused to let your phone cool down." Display order: thermal, interrupted, background.
 - Demo is a button on both blocked screens, on the first-run card and in the live controls. `choseDemo` never produces `askCamera`.
 - First run is a card over the live view, so history fills behind it. Demo does not mark it as seen.
 - `SystemServices` (capability, permission, thermal, first-run flag) is a struct of closures. In DEBUG, `LaunchOptions` replaces them:
-  `-source demo -capability none|lidar -camera denied -thermal critical -controls pinned`.
-- **Controls:** fade after 3 s and return on tap; they never fade while VoiceOver is on. The slider maps x in 0...0.9 to `20^(x/0.9)` m/s and the last
-  tenth to `Real`; VoiceOver steps through 1, 2, 3, 5, 10, 20, Real with spoken values. The canvas label is "Live view. Things 5 metres away
+  `-source demo -capability none|lidar -camera denied -cameraFeed drawn -thermal critical -photos denied -controls pinned -fresh YES`.
+  `-cameraFeed drawn` lets the drawn room stand in for camera pictures, so that the simulator can reach the live camera screens.
+- **Layout:** one bar: the slider, then a wide white Pulse button beside three small ones. The alternative, a round Pulse button in the
+  middle like a shutter, looked like a record button, had no word on it and made the bar taller. Bar text stops growing at the first
+  accessibility size and has the large content viewer; everything else grows and scrolls. Black launch screen: the app is always dark.
+- **Controls:** fade after 3 s and return on tap; they never fade while VoiceOver or Switch Control is on, while a recording runs or is saved, or during a drag.
+  The slider maps x in 0...0.9 to `20^(x/0.9)` m/s, stays at 20 until 0.97, and is `Real` from there; VoiceOver steps through 1, 2, 3, 5, 10, 20, Real with spoken values. The canvas label is "Live view. Things 5 metres away
   appear 2.5 seconds late". The countdown is announced once at the start and once at the end.
 
 ## 13. Q6: motion rule
