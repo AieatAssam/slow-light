@@ -32,7 +32,11 @@ struct RootView: View {
                         .layoutPriority(1)
                 } else {
                     fullMessage
-                    if showsPicture, controlsShown { controls.transition(.opacity) }
+                    if showsPicture, controlsShown {
+                        controls.transition(.opacity)
+                            // At the largest text half the screen shows one line of the list.
+                            .layoutPriority(panel == .experiments ? 1 : 0)
+                    }
                 }
             }
         }
@@ -139,28 +143,31 @@ struct RootView: View {
             FirstRunCard(start: { model.send(.dismissedFirstRun) }, startDemo: { model.send(.choseDemo) })
         case .filling, .running:
             VStack(spacing: 10) {
-                if showsDemoCaption { demoCaption.layoutPriority(1) }
+                if let experiment = model.experiment, panel == nil, model.timer.countdown == nil {
+                    ExperimentCard(words: model.words(for: experiment), close: model.closeExperiment).layoutPriority(1)
+                }
+                if showsDemoCaption { demoCaption.layoutPriority(1).allowsHitTesting(false) }
                 Spacer(minLength: 0)
                 Group {
                     notice
                     if model.delayMap { DelayLegend(speed: model.speed) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
+                .allowsHitTesting(false)
             }
             .padding(.vertical, 12)
             // With nothing to say the stack is as narrow as nothing, and so would the number be.
             .frame(maxWidth: .infinity)
             .overlay {
-                if let countdown = model.timer.countdown { CountdownNumber(seconds: countdown.seconds) }
+                if let countdown = model.timer.countdown { CountdownNumber(seconds: countdown.seconds).allowsHitTesting(false) }
             }
-            .allowsHitTesting(false)
         }
     }
 
     /// One thing is explained at a time, and the rest of the room is for the picture.
     private var showsDemoCaption: Bool {
         model.state.stage == .live(.demo) && controlsShown && panel == nil && !model.delayMap && !model.isFrozen
-            && model.timer.countdown == nil
+            && model.timer.countdown == nil && model.experiment == nil
     }
 
     /// Left out where it does not fit, because half a sentence helps nobody.

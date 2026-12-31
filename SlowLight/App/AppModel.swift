@@ -13,6 +13,8 @@ import UIKit
     var speed = SpeedOfLight.standard { didSet { engine.settings.speed = speed } }
     var delayMap = false { didSet { engine.settings.delayMap = delayMap } }
     var effects = LightEffects() { didSet { engine.settings.effects = effects } }
+    /// The one whose instruction is on the screen.
+    private(set) var experiment: Experiment?
     var reduceMotion = false { didSet { engine.settings.reduceMotion = reduceMotion } }
 
     @ObservationIgnored private let services: SystemServices
@@ -144,6 +146,22 @@ import UIKit
         engine.setFrozen(!isFrozen)
         if isFrozen { announce(frozenWords) }
     }
+
+    /// Lets go of a held moment, because its instruction is about what happens next.
+    func choose(_ new: Experiment) {
+        if isFrozen { toggleFreeze() }
+        speed = new.speed
+        effects = new.effects
+        delayMap = new.delayMap
+        experiment = new
+        announce(words(for: new))
+    }
+
+    func words(for experiment: Experiment) -> String {
+        state.stage == .live(.demo) ? experiment.inDemo : experiment.instruction
+    }
+
+    func closeExperiment() { experiment = nil }
 
     /// The history can be too short for a slower light than it was held at.
     var frozenWords: String {

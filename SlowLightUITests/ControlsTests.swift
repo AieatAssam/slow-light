@@ -233,6 +233,27 @@ import XCTest
         XCTAssertTrue(app.buttons["Photo"].waitForExistence(timeout: 2))
     }
 
+    func testAnExperimentSetsTheSceneAndItsInstructionStaysUntilDismissed() {
+        let app = launch("-source", "demo", "-capability", "lidar", "-fresh", "YES")
+        XCTAssertTrue(app.buttons["Try this"].waitForExistence(timeout: 5))
+        app.buttons["Try this"].tap()
+        XCTAssertTrue(app.buttons["Red in retreat"].waitForExistence(timeout: 2))
+        // Longer than the controls stay up otherwise.
+        Thread.sleep(forTimeInterval: 4)
+        keepScreenshot("experiments")
+        let red = app.buttons["Red in retreat"]
+        for _ in 0..<4 where !red.isHittable { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
+        red.tap()
+        let words = app.staticTexts["experiment"], close = app.buttons["Close the instruction"]
+        XCTAssertTrue(words.waitForExistence(timeout: 2))
+        XCTAssertEqual(app.buttons["Effects"].value as? String, "Red shift")
+        XCTAssertTrue(app.buttons["Pulse"].waitForNonExistence(timeout: 8))
+        keepScreenshot("experiment")
+        XCTAssertTrue(words.exists)
+        close.tap()
+        XCTAssertTrue(words.waitForNonExistence(timeout: 2))
+    }
+
     func testTheSelfTimerCountsDownAndCanBeCancelled() {
         let app = launch("-source", "demo", "-fresh", "YES", "-photos", "denied")
         let timer = app.buttons["Self-timer"], number = app.staticTexts["timer"]

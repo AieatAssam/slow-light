@@ -31,7 +31,7 @@ Derived, never stored: filling, countdown, N, eps, colour quality (from thermal 
 ## 1. Modules
 
 ```
-App/        SlowLightApp, AppModel, AppReducer, RecordingReducer, PhotoTaker, SelfTimer, SystemServices
+App/        SlowLightApp, AppModel, AppReducer, RecordingReducer, PhotoTaker, SelfTimer, Experiment, SystemServices
 Capture/    FrameSource, CapturedFrame, FrameClock, FrameDecimator, ARKitSource, ExposureLock, Stillness, SyntheticSource, SyntheticScene
 History/    HistoryRing, SliceRecord, TrackingGate
 Reference/  SpeedOfLight, LightEffects (and LayeredPlan), Camera (conventions, NormalizedIntrinsics), MarchPlan, Marcher, DepthRepair,
@@ -39,7 +39,7 @@ Reference/  SpeedOfLight, LightEffects (and LayeredPlan), Camera (conventions, N
 Render/     ShaderTypes.h, Engine, Renderer, DisplayTransform, Synthetic.metal, Ingest.metal, March.metal, Recession.metal,
             Composite.metal (delay, delay map tint and pulse), VideoOutput, Shared.metal.h
 Record/     VideoRecorder, PhotoWriter, PhotosSaver, ClipFolder
-UI/         RootView, LiveView (MTKView), ControlsView, SpeedSlider, EffectsPanel, CountdownNumber, DelayLegend, DemoCaption, FirstRunCard, BlockedView, PauseView,
+UI/         RootView, LiveView (MTKView), ControlsView, SpeedSlider, EffectsPanel, ExperimentViews, CountdownNumber, DelayLegend, DemoCaption, FirstRunCard, BlockedView, PauseView,
             UnsavedPanel, Style
 ```
 `Reference/` imports only Foundation and simd. `UI/` sees only `AppModel`. Only `Render/`, `History/`, `Capture/` import Metal.
@@ -525,6 +525,11 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
   the demo caption makes room, as it does for the delay map's key and a held moment. It scrolls where it does not fit. At `Real` the three light effects cannot do anything, so their switches rest
   and a line says why, but what was chosen is kept and comes back with a slower speed. Delay map works at every speed. Nothing is kept
   between launches. **Effects** in the bar is amber while any is on, and VoiceOver reads their names.
+- **Things to try:** `Experiment.all` holds a title, a symbol, settings and two texts: one for the camera and one for the demo room, which has
+  nobody to ask. Choosing one sets the speed, the effects and the delay map, lets go of a held moment and shows the text over the picture
+  until it is closed. What it set stays. The subject faces the back of the phone and cannot see the screen, so each text says who watches.
+  Someone who is as fast as the flash is never lit by it, so "Race the light" sends a walker and a runner off 2 m ahead of a light at 3 m/s.
+  The list keeps to 290 points, except at accessibility text sizes, where it takes all the room there is.
 - **Self-timer:** `ShotTimer` waits 3 or 10 s before a photo or the start of a recording, because the subject stands 4 m from the phone. The
   number is large on the picture and VoiceOver hears the start and the last three. The button that was pressed becomes **Cancel**, and the
   other shot and Freeze rest. What ends a recording (`stopRecording`: another source, an interruption, heat, the background) cancels it

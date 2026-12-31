@@ -15,7 +15,7 @@ import XCTest
             }
             print("AUDIT \(screen): \(issue.compactDescription): \(element.label)")
             return switch issue.auditType {
-            case .contrast: self.contrast(of: element) >= 4.5
+            case .contrast: self.isScrolledAway(element, in: app) || self.contrast(of: element) >= 4.5
             case .dynamicType: self.isBarLabel(element.label)
             default: false
             }
@@ -38,7 +38,14 @@ import XCTest
 
     /// Four buttons in a row stop growing at the first accessibility size, and show their names large when held.
     private func isBarLabel(_ label: String) -> Bool {
-        ["Pulse", "Photo", "Effects", "Record", "Freeze", "Unfreeze", "Self-timer", "Cancel", "Camera", "Demo"].contains(label) || label.wholeMatch(of: /\d:\d\d|(3|10) s/) != nil
+        ["Pulse", "Photo", "Effects", "Record", "Freeze", "Unfreeze", "Try this", "Self-timer", "Timer", "Cancel", "Camera", "Demo"].contains(label) || label.wholeMatch(of: /\d:\d\d|(3|10) s/) != nil
+    }
+
+    /// What a list cuts off has no pixels to measure. Audit both ends of a list.
+    private func isScrolledAway(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        let list = app.scrollViews.firstMatch
+        guard list.exists, list.staticTexts[element.label].exists || list.buttons[element.label].exists else { return false }
+        return element.frame.maxY > list.frame.maxY + 1 || element.frame.minY < list.frame.minY - 1
     }
 
     /// The audit misjudges small text on a translucent bar, so its contrast findings are measured again: WCAG's ratio
@@ -124,6 +131,42 @@ import XCTest
         XCTAssertTrue(hasValue("1", large.switches["Split colours"]))
         keepScreenshot("largest-text-effects-end")
         XCTAssertTrue(large.buttons["Done"].isHittable && speed(large).isHittable)
+    }
+
+    func testTheExperiments() throws {
+        let app = launch(demo)
+        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        app.buttons["Try this"].tap()
+        XCTAssertTrue(app.buttons["Late by 2 seconds"].waitForExistence(timeout: 2))
+        try audit(app, "experiments")
+        for _ in 0..<3 { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(app.buttons["Freeze a jump"].isHittable)
+        keepScreenshot("experiments-end")
+        try audit(app, "experiments-end")
+        for _ in 0..<3 { app.scrollViews.firstMatch.swipeDown() }
+        app.buttons["Late by 2 seconds"].tap()
+        XCTAssertTrue(app.staticTexts["experiment"].waitForExistence(timeout: 2))
+        try audit(app, "experiment")
+
+        let large = launch(demo + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(large.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        large.buttons["Try this"].tap()
+        let last = large.buttons["Freeze a jump"]
+        XCTAssertTrue(last.waitForExistence(timeout: 2))
+        keepScreenshot("largest-text-experiments")
+        for _ in 0..<12 where !last.isHittable { large.scrollViews.firstMatch.swipeUp(velocity: .slow) }
+        last.tap()
+        let close = large.buttons["Close the instruction"]
+        XCTAssertTrue(close.waitForExistence(timeout: 2) && close.isHittable)
+        XCTAssertLessThanOrEqual(large.scrollViews.firstMatch.frame.maxY, speed(large).frame.minY)
+        XCTAssertGreaterThan(large.scrollViews.firstMatch.frame.height, 100)
+        keepScreenshot("largest-text-experiment")
+        large.buttons["Freeze"].tap()
+        XCTAssertTrue(large.staticTexts["frozen"].waitForExistence(timeout: 2))
+        XCTAssertLessThanOrEqual(large.staticTexts["frozen"].frame.maxY, speed(large).frame.minY)
+        keepScreenshot("largest-text-experiment-frozen")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 2))
     }
 
     func testTheFrozenPicture() throws {

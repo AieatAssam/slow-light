@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// What stands in the place of the buttons.
-enum ControlPanel { case effects }
+enum ControlPanel { case effects, experiments }
 
 struct ControlsView: View {
     @Bindable var model: AppModel
@@ -14,6 +14,13 @@ struct ControlsView: View {
             SpeedSlider(speed: $model.speed, isDragging: isDragging)
             switch panel {
             case .effects: EffectsPanel(model: model) { panel = nil }
+            case .experiments:
+                ExperimentsPanel(words: model.words) {
+                    model.choose($0)
+                    panel = nil
+                } close: {
+                    panel = nil
+                }
             case nil: buttons
             }
         }
@@ -35,6 +42,7 @@ struct ControlsView: View {
             }
             HStack(spacing: 4) {
                 effects
+                experiments
                 timer
                 source
             }
@@ -107,7 +115,15 @@ struct ControlsView: View {
             + LightEffects.choices.filter { model.effects.contains($0.effect) }.map(\.title)
         return BarButton(title: "Effects", symbol: "wand.and.stars", isActive: !on.isEmpty) { panel = .effects }
             .accessibilityValue(on.isEmpty ? "None on" : on.formatted())
+            // A panel would hide the button that cancels.
+            .disabled(model.timer.countdown != nil)
             .accessibilityHint("Shows what slow light does to colours and brightness")
+    }
+
+    private var experiments: some View {
+        BarButton(title: "Try this", symbol: "lightbulb", isActive: false) { panel = .experiments }
+            .disabled(model.timer.countdown != nil)
+            .accessibilityHint("Lists experiments with slow light")
     }
 
     @ViewBuilder private var record: some View {
