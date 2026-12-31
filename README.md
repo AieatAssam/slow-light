@@ -68,7 +68,7 @@ Every push to `main` builds and publishes a release. Versions are `vYYYY.M.D.N`,
 
 ## Licence
 
-[Apache License 2.0](LICENSE).
+Copyright 2026 AieatAssam. Free to use, change and share under the [Apache License 2.0](LICENSE).
 
 ## Credits
 
