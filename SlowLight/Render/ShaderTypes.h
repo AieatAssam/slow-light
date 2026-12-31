@@ -1,0 +1,40 @@
+#ifndef ShaderTypes_h
+#define ShaderTypes_h
+
+#include <simd/simd.h>
+
+typedef enum {
+    ShapeBox = 0,
+    ShapeCapsule = 1,
+} ShapeKind;
+
+typedef enum {
+    SurfacePlain = 0,
+    SurfaceUnlit = 1,
+    SurfaceWall = 2,
+    SurfaceWood = 3,
+    SurfaceRug = 4,
+    SurfaceWindow = 5,      // low confidence depth, as glass gives
+    SurfaceBlackGlass = 6,  // no depth at all
+    SurfaceArt = 7,
+    SurfaceBooks = 8,
+    SurfaceKnit = 9,
+} SurfaceKind;
+
+typedef struct {
+    simd_float4 a;       // box: centre, yaw. capsule: one end, radius
+    simd_float4 b;       // box: half size. capsule: other end
+    simd_float4 colour;  // linear rgb; already encoded rgb for SurfaceUnlit
+    uint32_t shape;
+    uint32_t surface;
+    uint32_t pad[2];
+} ScenePrimitive;
+
+typedef struct {
+    simd_float4x4 worldFromCamera;
+    simd_float4 intrinsics;  // fu fv cu cv
+    uint32_t primitiveCount;
+    uint32_t pad[3];
+} SceneUniforms;
+
+#endif
