@@ -2,9 +2,24 @@ import SwiftUI
 
 @main
 struct SlowLightApp: App {
+    /// Unit tests run inside this app and need the GPU and the memory for themselves.
+    private static let hostsUnitTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
+    #if DEBUG
+    private static let services = SystemServices.fromLaunchArguments()
+    #else
+    private static let services = SystemServices.phone
+    #endif
+
+    @State private var model = hostsUnitTests ? nil : try? AppModel(services: services)
+
     var body: some Scene {
         WindowGroup {
-            Color.black.ignoresSafeArea()
+            if let model {
+                RootView(model: model)
+            } else {
+                Text(Self.hostsUnitTests ? "Running tests" : "Slow Light cannot use the graphics chip on this iPhone.")
+            }
         }
     }
 }

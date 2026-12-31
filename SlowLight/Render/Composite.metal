@@ -1,0 +1,149 @@
+#include "Shared.metal.h"
+
+constant float guideSharpness = 0.01;
+
+struct ViewVertex {
+    float4 position [[position]];
+    float2 uv;
+};
+
+vertex ViewVertex composite_vertex(uint id [[vertex_id]]) {
+    float2 corner = float2((id << 1) & 2, id & 2);
+    return { float4(corner.x * 2 - 1, 1 - corner.y * 2, 0, 1), corner };
+}
+
+struct History {
+    constant SliceRow *rows;
+    texture2d_array<float> luma;
+    texture2d_array<float> chroma;
+    texture2d_array<float, access::read> radialDepth;
+
+    /// Where slice k saw the point `distance` along the current ray.
+    float2 uvInSlice(uint k, float3 ray, float distance) const {
+        constant SliceRow &row = rows[k];
+        float3 point = (row.sliceFromNow * float4(ray * distance, 1)).xyz;
+        float2 uv = row.intrinsics.zw + row.intrinsics.xy * float2(point.x, -point.y) / max(-point.z, 1e-4);
+        return saturate(uv);
+    }
+
+    float3 colour(uint k, float2 uv) const {
+        constexpr sampler linear(filter::linear, address::clamp_to_edge);
+        constant SliceRow &row = rows[k];
+        float2 lumaTexel = 0.5 / float2(luma.get_width(), luma.get_height());
+        float2 chromaTexel = 0.5 / float2(chroma.get_width(), chroma.get_height());
+        // A half scale slice fills a quarter of the layer; the rest holds an older picture.
+        float2 inLayer = uv * row.colourScale;
+        float y = luma.sample(linear, clamp(inLayer, lumaTexel, row.colourScale - lumaTexel), row.layer).r;
+        float2 c = chroma.sample(linear, clamp(inLayer, chromaTexel, row.colourScale - chromaTexel), row.layer).rg;
+        return rgbFromYCC(float3(y, c));
+    }
+
+    float depth(uint k, float2 uv) const {
+        uint2 size = uint2(radialDepth.get_width(), radialDepth.get_height());
+        return radialDepth.read(min(uint2(uv * float2(size)), size - 1), rows[k].layer).r;
+    }
+
+    /// Whether something nearer than `distance` is close enough to `uv` to stain its colour.
+    bool isStained(uint k, float2 uv, float distance) const {
+        int2 size = int2(radialDepth.get_width(), radialDepth.get_height());
+        int2 middle = int2(uv * float2(size));
+        for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+                float d = radialDepth.read(uint2(clamp(middle + int2(x, y), int2(0), size - 1)), rows[k].layer).r;
+                if (d > 0 && d < distance - rows[k].eps) { return true; }
+            }
+        }
+        return false;
+    }
+
+    /// A swept pixel shows the slice before the mover crossed it, when the mover's edge may already touch this pixel.
+    uint sliceToShow(MarchTexel texel, float3 ray) const {
+        if (texel.outcome != OutcomeSwept) { return texel.k; }
+        for (uint back = 0; back < 3 && back <= texel.k; back++) {
+            uint k = texel.k - back;
+            if (!isStained(k, uvInSlice(k, ray, texel.distance), texel.distance)) { return k; }
+        }
+        return texel.k;
+    }
+};
+
+struct Candidate {
+    MarchTexel texel;
+    float2 uv;
+    float weight;
+};
+
+/// One smooth surface: interpolate the distance, never the slice index, and fade between the two slices around it.
+static bool blendAlongSurface(thread const Candidate (&candidates)[4], uint nearest, float3 ray,
+                              constant FrameUniforms &frame, thread const History &history, thread float3 &colour) {
+    float low = INFINITY, high = 0, distance = 0;
+    for (uint i = 0; i < 4; i++) {
+        MarchTexel t = candidates[i].texel;
+        if (t.outcome == OutcomeNoData || t.outcome == OutcomeSwept) { return false; }
+        low = min(low, t.distance);
+        high = max(high, t.distance);
+        distance += candidates[i].weight * t.distance;
+    }
+    if (high - low >= 0.05 + 0.04 * low) { return false; }
+
+    float age = distance / frame.speed;
+    uint j = max(uint(candidates[nearest].texel.k), 1u);
+    while (j > 1 && history.rows[j - 1].age > age) { j--; }
+    while (j + 1 < frame.rowCount && history.rows[j].age < age) { j++; }
+    float newer = history.rows[j - 1].age, older = history.rows[j].age;
+    float2 uvNewer = history.uvInSlice(j - 1, ray, distance), uvOlder = history.uvInSlice(j, ray, distance);
+    float depthNewer = history.depth(j - 1, uvNewer), depthOlder = history.depth(j, uvOlder);
+    if (depthNewer <= 0 || depthOlder <= 0 || abs(depthNewer - depthOlder) >= history.rows[j].eps) {
+        uint k = candidates[nearest].texel.k;
+        colour = history.colour(k, history.uvInSlice(k, ray, distance));
+        return true;
+    }
+    colour = mix(history.colour(j - 1, uvNewer), history.colour(j, uvOlder), saturate((age - newer) / (older - newer)));
+    return true;
+}
+
+fragment float4 composite_fragment(ViewVertex in [[stage_in]],
+                                   constant FrameUniforms &frame [[buffer(0)]],
+                                   constant SliceRow *rows [[buffer(1)]],
+                                   const device MarchTexel *march [[buffer(2)]],
+                                   texture2d_array<float> luma [[texture(0)]],
+                                   texture2d_array<float> chroma [[texture(1)]],
+                                   texture2d_array<float, access::read> radialDepth [[texture(2)]]) {
+    History history = { rows, luma, chroma, radialDepth };
+    float2x2 sensorFromView = float2x2(frame.sensorFromView.xy, frame.sensorFromView.zw);
+    float2 uv = sensorFromView * in.uv + frame.sensorOffset;
+    float3 ray = cameraRay(uv, frame.nowIntrinsics);
+
+    int2 size = int2(radialDepth.get_width(), radialDepth.get_height());
+    float2 at = uv * float2(size) - 0.5;
+    int2 corner = int2(floor(at));
+    float2 f = at - float2(corner);
+    Candidate candidates[4];
+    float resolved = 0;
+    uint nearest = 0;
+    for (uint i = 0; i < 4; i++) {
+        int2 step = int2(i & 1, i >> 1);
+        int2 texel = clamp(corner + step, int2(0), size - 1);
+        float2 side = select(1 - f, f, step == 1);
+        candidates[i] = { march[texel.y * size.x + texel.x], (float2(texel) + 0.5) / float2(size), side.x * side.y };
+        if (candidates[i].texel.outcome != OutcomeNoData) { resolved += candidates[i].weight; }
+        if (candidates[i].weight > candidates[nearest].weight) { nearest = i; }
+    }
+    if (resolved <= 0) { return float4(0, 0, 0, 1); }
+
+    float3 colour = 0;
+    if (!blendAlongSurface(candidates, nearest, ray, frame, history, colour)) {
+        // An edge: one candidate wins, judged by whether its own past slice looks the same here as at its texel.
+        float best = -1;
+        for (uint i = 0; i < 4; i++) {
+            Candidate c = candidates[i];
+            if (c.texel.outcome == OutcomeNoData) { continue; }
+            uint k = history.sliceToShow(c.texel, ray);
+            float3 here = history.colour(k, history.uvInSlice(k, ray, c.texel.distance));
+            float3 there = history.colour(k, history.uvInSlice(k, cameraRay(c.uv, frame.nowIntrinsics), c.texel.distance));
+            float score = c.weight * exp(-length_squared(here - there) / guideSharpness);
+            if (score > best) { best = score; colour = here; }
+        }
+    }
+    return float4(saturate(colour) * smoothstep(0.0, 0.5, resolved), 1);
+}

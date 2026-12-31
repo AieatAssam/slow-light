@@ -153,8 +153,9 @@ extension ARKitSource: @MainActor ARSessionDelegate {}      // delegateQueue = n
 @MainActor final class SyntheticSource: FrameSource {
     init(queue: any MTLCommandQueue, clock: any FrameClock, scene: SyntheticScene, camera: CameraPath)
 }
-struct SyntheticScene: Sendable { func primitives(at time: Double) -> [ScenePrimitive] }    // .room, .flatWall, .sweep
-enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double), drift(metresPerSecond: Double) }
+struct SyntheticScene: Sendable { let groups: @Sendable (Double) -> [[ScenePrimitive]] }     // .room; tests build their own
+enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double, facingForwardAt: Double),
+                            drift(metresPerSecond: Double, centredAt: Double) }    // a pan starting at t = 0 would leave the room
 ```
 
 - **ARKit callback:** the decimator runs first. For accepted frames it makes `CVMetalTexture`s from `capturedImage`, `depthMap` and
@@ -163,10 +164,11 @@ enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double), drift(met
   `if t < due - 0.25*p {reject}; due = (t - due > 0.25*p) ? t + p : due + p`, with `p = 1/30`.
 - **ExposureLock:** when tracking is normal and the device has not been adjusting exposure or white balance for 0.5 s, lock both and
   emit `.exposureLocked`; the engine clears history once so no slice predates the lock. Repeated after each interruption.
-- **Synthetic:** primitives (planes, spheres, boxes) are ray traced by a kernel into planar depth, confidence, Y and CbCr, on the
+- **Synthetic:** primitives (boxes, capsules) come in groups with a bounding sphere, so most rays skip most of the room. Without that the
+  room took longer than a frame on a busy Mac and the engine dropped frames. They are ray traced by a kernel into planar depth, confidence, Y and CbCr, on the
   engine's queue, from a pool of 3 texture sets. Its camera is rolled as a portrait phone's sensor is: camera x = world down,
   y = world right, z = towards the viewer. The room is asymmetric (red ball left, dark floor), so a wrong rotation is visible.
-  It includes a patch of zero depth and one of low confidence, so repair always runs.
+  The black TV gives no depth and the window gives low confidence, so repair always runs and some texels stay unknown.
 
 ## 5. History ring
 
@@ -202,7 +204,8 @@ enum EngineNotice: Sendable { case holdSteady, moveSlower }
     var settings: RenderSettings
     var onReadout: (@MainActor (EngineReadout) -> Void)?       // called only when the value rounded to 0.1 s changes
     var onSourceEvent: (@MainActor (SourceEvent) -> Void)?     // interruption and failure only
-    func attach(_ view: MTKView)                               // isPaused = true; the engine calls draw
+    func attach(_ view: MTKView)                               // isPaused = true; the engine calls draw, and a private delegate paints,
+                                                               // because MTKView renews its drawable only inside its own draw
     func run(_ source: any FrameSource) throws                 // replaces any current source, clears history
     func stop()                                                // stops source, clears history and pulse
     func firePulse()
@@ -212,7 +215,7 @@ enum EngineNotice: Sendable { case holdSteady, moveSlower }
 @MainActor final class Renderer {                              // stateless apart from pipelines and 3 frame buffers
     func encodeIngest(_ f: CapturedFrame, into s: SliceRecord, ring: HistoryRing, _ cb: any MTLCommandBuffer)
     func encodeMarch(_ plan: MarchPlan, ring: HistoryRing, slot: Int, _ cb: any MTLCommandBuffer) -> any MTLBuffer
-    func encodeComposite(_ input: CompositeInput, to target: any MTLTexture, _ cb: any MTLCommandBuffer)
+    func encodeComposite(_ plan: MarchPlan, ring: HistoryRing, slot: Int, to target: any MTLTexture, _ cb: any MTLCommandBuffer)
 }
 ```
 
@@ -229,7 +232,7 @@ ingest → `MarchPlan` → march → composite to drawable → if recording, com
 
 ## 7. GPU layout and shaders
 
-`ShaderTypes.h` is the bridging header and is included by every `.metal` file, so there is one definition.
+`ShaderTypes.h` is the bridging header of the app and the unit tests, and is included by every `.metal` file, so there is one definition.
 ```c
 typedef struct { simd_float4x4 sliceFromNow;      // 0
                  simd_float4 intrinsics;          // 64  fu fv cu cv
@@ -250,7 +253,7 @@ The two composites differ in view transform, so each passes its own `FrameUnifor
 
 | Entry point | Kind | Inputs → output |
 |---|---|---|
-| `synthetic_scene` | kernel | primitives → Y, CbCr, planar depth, confidence |
+| `synthetic_colour`, `synthetic_depth` | kernel | primitives → Y and CbCr; planar depth and confidence |
 | `ingest_colour` | kernel | source Y, CbCr, linear sampler → ring layer at the slice's scale |
 | `ingest_depth` | kernel | planar, confidence → repaired radial depth layer |
 | `march` | kernel | rows, radialDepth → `MarchTexel` buffer |
@@ -291,6 +294,9 @@ else:
     colour = `here` of the best candidate           // one winner, no mixing
 colour *= smoothstep(0, 0.5, sum of bilinear weights of resolved candidates)   // soft fade to dark
 ```
+- A **swept** candidate shows slice k-1, where the mover's edge may already touch this pixel and leave specks of its colour. When a depth
+  texel within one of the pixel in that slice is nearer than the candidate by over eps, use the slice before crossing it more clearly:
+  k-2, then k-3. The march result is not changed.
 - The guide is each candidate's **own past slice**, not the current image, because the edges on screen belong to past slices.
 - Source uv is computed here, per output pixel, from ray, distance and slice pose. This replaces the spec's stored source uv: a
   depth-resolution uv would make colour blocky.
@@ -342,7 +348,7 @@ enum RecordingState: Equatable { case idle, starting, recording(startedAt: Doubl
 ```swift
 struct AppState: Equatable { var stage: Stage; var pauses: Set<PauseReason>; var thermal: ProcessInfo.ThermalState }  // colourScale derives from thermal
 enum Stage: Equatable { case launching, askingCamera, blocked(BlockReason), live(SourceKind, firstRun: Bool) }
-enum BlockReason: Equatable { case unsupported, cameraDenied, cameraFailed(String) }
+enum BlockReason: Equatable { case unsupported, cameraDenied, failed(String) }
 enum SourceKind: Equatable { case camera, demo }
 enum PauseReason: Hashable { case thermal, interrupted, background }
 
@@ -369,14 +375,17 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
     ├ undecided ─▶ askingCamera ─ granted ─▶ live(camera, firstRun) ─ dismissed ─▶ live(camera)
     └ denied ────▶ blocked(cameraDenied) ◀── denied           live(demo) ⇄ live(camera)   choseCamera re-checks capability, permission
 ```
-- The engine runs only when `stage` is `live` and `pauses` is empty. Pauses are a set because heat and a phone call can overlap;
+- **An interruption does not stop the source**: a paused `ARSession` might never report that the interruption ended. The engine clears
+  history at both ends of it and the screen covers the picture. Going to the background, or leaving the camera, drops the pause, because
+  the next run is a new session that reports its own interruptions.
+- Otherwise the engine runs only when `stage` is `live` and `pauses` is empty. Pauses are a set because heat and a phone call can overlap;
   ending one must not cancel the other. Any first pause gives `[stopRecording, stop]`; the last one leaving gives `run`.
 - `.critical` inserts `thermal`; it leaves only at `.fair` or cooler. `.serious` is not a state: it sets `colourScale = .half`.
 - Paused thermal says "Paused to let your phone cool down." Display order: thermal, interrupted, background.
 - Demo is a button on both blocked screens, on the first-run card and in the live controls. `choseDemo` never produces `askCamera`.
 - First run is a card over the live view, so history fills behind it. Demo does not mark it as seen.
 - `SystemServices` (capability, permission, thermal, first-run flag) is a struct of closures. In DEBUG, `LaunchOptions` replaces them:
-  `-source demo -capability none -camera denied -thermal critical -controls pinned`.
+  `-source demo -capability none|lidar -camera denied -thermal critical -controls pinned`.
 - **Controls:** fade after 3 s and return on tap; they never fade while VoiceOver is on. The slider maps x in 0...0.9 to `20^(x/0.9)` m/s and the last
   tenth to `Real`; VoiceOver steps through 1, 2, 3, 5, 10, 20, Real with spoken values. The canvas label is "Live view. Things 5 metres away
   appear 2.5 seconds late". The countdown is announced once at the start and once at the end.
@@ -417,7 +426,8 @@ also restarts. `.moveSlower` is a hint only, when now differs from the oldest ma
    agreement for the whole image, for moving pixels and for pixels the CPU calls swept, separately; each must be >= 99%.
    Each speed must total at least 200 swept pixels over its cases.
 5. **Negative control:** a test-only marcher without the swept branch must disagree in kind and distance on the pixels the real one calls swept
-   (count asserted above zero). `|dk|` is not used here.
+   (count asserted above zero): kind never agrees, distance on under 5%. `|dk|` is not used here. Distance alone cannot reach 0% at c = 20,
+   because a dropped frame there makes `c*gap` larger than some ghosts are far from the truth. Still camera only.
 
 | Axis | Values |
 |---|---|
