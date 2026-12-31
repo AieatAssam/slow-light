@@ -94,9 +94,9 @@ static float3 asBrightAsDue(float3 colour, uint k, float2 uv, float distance, th
     if (due < k + 2) { return colour; }
     float shown = 0, wanted = 0;
     uint count = 0;
-    for (uint i = 0; i < 24; i++) {
-        float angle = (float(i % 8) + float(i / 8) / 3) * M_PI_F / 4;
-        float2 beside = uv + ringRadii[i / 8] * float2(cos(angle), sin(angle)) * float2(1, 4.0 / 3);
+    for (uint i = 0; i < 12; i++) {
+        float angle = (float(i % 4) + float(i / 4) / 3) * M_PI_F / 2;
+        float2 beside = uv + ringRadii[i / 4] * float2(cos(angle), sin(angle)) * float2(1, 4.0 / 3);
         if (any(beside < 0) || any(beside > 1)) { continue; }
         float3 ray = cameraRay(beside, layer.frame.nowIntrinsics);
         float2 inShown = history.uvInSlice(k, ray, distance), inDue = history.uvInSlice(due, ray, distance);
