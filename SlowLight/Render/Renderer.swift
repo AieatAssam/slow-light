@@ -1,6 +1,24 @@
 import Metal
 import simd
 
+/// Which moment a picture shows: every pixel its own, or the newest slice everywhere.
+enum Moment {
+    case delayed(MarchPlan)
+    case newest(SliceRecord)
+}
+
+struct CompositeStyle: Equatable, Sendable {
+    var delayMap = false
+    var reduceMotion = false
+    /// Seconds since the flash left the phone.
+    var pulseAge: Double?
+
+    /// Seconds. A band about 0.12 m deep, but never so brief that it falls between two frames.
+    static func pulseWidth(speed: Double, reduceMotion: Bool) -> Double {
+        max(0.06, 0.24 / speed) * (reduceMotion ? 2.5 : 1)
+    }
+}
+
 /// Pipelines plus one set of CPU-written buffers per frame in flight.
 @MainActor final class Renderer {
     static let framesInFlight = 3
@@ -72,9 +90,10 @@ import simd
         return slot.march
     }
 
-    /// Draws the frame last marched in `slot`, upright and cropped to fill `target`.
+    /// Draws `moment` upright and cropped to fill `target`. A delayed one must have been marched in `slot`.
     func encodeComposite(
-        _ plan: MarchPlan, ring: HistoryRing, slot: Int, to target: any MTLTexture, _ commands: any MTLCommandBuffer
+        _ moment: Moment, _ style: CompositeStyle = CompositeStyle(), ring: HistoryRing, slot: Int,
+        to target: any MTLTexture, _ commands: any MTLCommandBuffer
     ) throws {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
@@ -84,12 +103,24 @@ import simd
         let transform = DisplayTransform(
             viewAspect: Double(target.width) / Double(target.height),
             sensorAspect: Double(HistoryRing.colourWidth) / Double(HistoryRing.colourHeight))
-        var uniforms = FrameUniforms(plan)
+        var uniforms: FrameUniforms
+        switch moment {
+        case .delayed(let plan):
+            uniforms = FrameUniforms(plan)
+            encoder.setFragmentBuffer(slots[slot].table, offset: Self.rowsOffset, index: 1)
+            if let pulseAge = style.pulseAge { uniforms.pulseAge = Float(pulseAge) }
+            uniforms.pulseWidth = Float(CompositeStyle.pulseWidth(speed: plan.speed, reduceMotion: style.reduceMotion))
+        case .newest(let slice):
+            uniforms = FrameUniforms(newest: slice)
+            var row = SliceRow(newest: slice)
+            encoder.setFragmentBytes(&row, length: MemoryLayout<SliceRow>.stride, index: 1)
+        }
+        if style.delayMap { uniforms.flags |= FrameFlagDelayMap.rawValue }
+        if style.reduceMotion { uniforms.flags |= FrameFlagReduceMotion.rawValue }
         uniforms.sensorFromView = SIMD4(lowHalf: transform.matrix.columns.0, highHalf: transform.matrix.columns.1)
         uniforms.sensorOffset = transform.offset
         encoder.setRenderPipelineState(composite)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
-        encoder.setFragmentBuffer(slots[slot].table, offset: Self.rowsOffset, index: 1)
         encoder.setFragmentBuffer(slots[slot].march, offset: 0, index: 2)
         encoder.setFragmentTextures([ring.luma, ring.chroma, ring.radialDepth], range: 0..<3)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -105,9 +136,22 @@ extension FrameUniforms {
             speed: Float(plan.speed), pulseAge: -1, pulseWidth: 0, legendSeconds: Float(MarchPlan.dmax / plan.speed),
             pad: (0, 0, 0))
     }
+
+    init(newest slice: SliceRecord) {
+        self.init(
+            nowIntrinsics: SIMD4<Float>(slice.intrinsics), sensorFromView: SIMD4(1, 0, 0, 1), sensorOffset: .zero,
+            rowCount: 1, flags: FrameFlagReal.rawValue, dmax: Float(MarchPlan.dmax), speed: 0, pulseAge: -1,
+            pulseWidth: 0, legendSeconds: 0, pad: (0, 0, 0))
+    }
 }
 
 extension SliceRow {
+    init(newest slice: SliceRecord) {
+        self.init(
+            sliceFromNow: matrix_identity_float4x4, intrinsics: SIMD4<Float>(slice.intrinsics), age: 0, reach: 0, eps: 0,
+            colourScale: slice.colourScale.rawValue, layer: UInt32(slice.layer), pad: (0, 0, 0))
+    }
+
     init(_ row: MarchPlan.Row) {
         self.init(
             sliceFromNow: simd_float4x4(row.sliceFromNow), intrinsics: SIMD4<Float>(row.slice.intrinsics),

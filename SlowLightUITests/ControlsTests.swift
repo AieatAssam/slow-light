@@ -1,0 +1,128 @@
+import XCTest
+
+@MainActor final class ControlsTests: AppTestCase {
+    private func launchDemo(_ arguments: String...) -> XCUIApplication {
+        let app = launch(["-source", "demo", "-capability", "lidar", "-controls", "pinned", "-fresh", "YES"] + arguments)
+        XCTAssertTrue(app.buttons["Pulse"].waitForExistence(timeout: 5))
+        return app
+    }
+
+    private func speed(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["speed"].firstMatch
+    }
+
+    /// `position` is a fraction of the slider's track.
+    private func drag(_ app: XCUIApplication, from: Double, to: Double) {
+        let slider = speed(app)
+        func point(_ x: Double) -> XCUICoordinate { slider.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.75)) }
+        point(from).press(forDuration: 0.1, thenDragTo: point(to), withVelocity: .slow, thenHoldForDuration: 0.1)
+    }
+
+    func testTheSpeedReachesBothEndsAndRealStopsThePulse() {
+        let app = launchDemo()
+        let countdown = app.staticTexts["countdown"]
+        XCTAssertTrue(countdown.waitForNonExistence(timeout: 8))
+        keepScreenshot("running")
+        XCTAssertEqual(speed(app).value as? String, "2 metres per second")
+
+        drag(app, from: 0.24, to: 0)
+        XCTAssertTrue(hasValue("1 metres per second", speed(app)))
+        XCTAssertTrue(countdown.waitForNonExistence(timeout: 8))
+        keepScreenshot("speed-1")
+        drag(app, from: 0.05, to: 0.88)
+        // A slow drag stops short by a varying amount, so nudge the thumb from where it is.
+        for _ in 0..<8 {
+            guard let value = speed(app).value as? String, let c = Double(value.prefix { $0 != " " }), c < 20 else { break }
+            let thumb = 0.05 + 0.9 * 0.9 * log(c) / log(20)
+            drag(app, from: thumb, to: thumb + 0.05)
+        }
+        XCTAssertTrue(hasValue("20 metres per second", speed(app)), "\(speed(app).value ?? "")")
+        keepScreenshot("speed-20")
+        drag(app, from: 0.92, to: 1.05)
+        XCTAssertTrue(hasValue("Real, no delay", speed(app)))
+        XCTAssertFalse(app.buttons["Pulse"].isEnabled)
+        keepScreenshot("speed-real")
+    }
+
+    func testThePulseCrossesTheRoomAndEnds() {
+        let app = launchDemo()
+        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        let pulse = app.buttons["Pulse"]
+        // Slow light leaves time to look: ten seconds out and back.
+        drag(app, from: 0.24, to: 0)
+        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        XCTAssertEqual(pulse.value as? String, "Ready")
+        pulse.tap()
+        XCTAssertTrue(hasValue("Crossing the room", pulse))
+        Thread.sleep(forTimeInterval: 4.7)
+        for moment in 1...3 {
+            keepScreenshot("pulse-\(moment)")
+            XCTAssertEqual(pulse.value as? String, "Crossing the room")
+            Thread.sleep(forTimeInterval: 1)
+        }
+        XCTAssertTrue(hasValue("Ready", pulse, timeout: 12))
+    }
+
+    func testTheDelayMapHasALegendInSeconds() {
+        let app = launchDemo()
+        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        let legend = app.descendants(matching: .any)["legend"].firstMatch
+        XCTAssertFalse(legend.exists)
+        app.buttons["Delay map"].tap()
+        XCTAssertTrue(legend.waitForExistence(timeout: 2))
+        XCTAssertEqual(legend.value as? String, "Yellow is no delay, blue is 2.5 seconds late")
+        XCTAssertEqual(app.buttons["Delay map"].value as? String, "On")
+        keepScreenshot("delay-map")
+        drag(app, from: 0.24, to: 1.05)
+        XCTAssertTrue(hasValue("No delay", legend))
+        app.buttons["Delay map"].tap()
+        XCTAssertTrue(legend.waitForNonExistence(timeout: 2))
+    }
+
+    func testTheControlsFadeAndATapBringsThemBack() {
+        let app = launch("-source", "demo")
+        let pulse = app.buttons["Pulse"]
+        XCTAssertTrue(pulse.waitForExistence(timeout: 5))
+        XCTAssertTrue(pulse.waitForNonExistence(timeout: 6))
+        keepScreenshot("controls-faded")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
+        XCTAssertTrue(pulse.waitForExistence(timeout: 2))
+        XCTAssertTrue(pulse.waitForNonExistence(timeout: 6))
+    }
+
+    func testAClipIsRecordedAndSavedToPhotos() {
+        XCUIApplication().resetAuthorizationStatus(for: .photos)
+        let app = launch("-source", "demo", "-fresh", "YES")
+        app.buttons["Record"].tap()
+        let stop = app.buttons["Stop recording"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        // Longer than the controls stay up otherwise.
+        Thread.sleep(forTimeInterval: 5)
+        XCTAssertTrue(stop.isHittable)
+        keepScreenshot("recording")
+        stop.tap()
+        answerSystemQuestion("Allow")
+        XCTAssertTrue(app.staticTexts["Saved to Photos"].waitForExistence(timeout: 10))
+        keepScreenshot("saved")
+        XCTAssertTrue(app.buttons["Record"].exists)
+    }
+
+    func testAClipPhotosRefusedIsKeptAcrossALaunch() {
+        let app = launchDemo("-photos", "denied")
+        app.buttons["Record"].tap()
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        app.buttons["Stop recording"].tap()
+        let notSaved = app.staticTexts["Your clip is not in Photos yet"]
+        XCTAssertTrue(notSaved.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Open Settings"].exists)
+        XCTAssertTrue(app.buttons["Share the clip"].exists)
+        keepScreenshot("photos-denied")
+        // iOS ends the app when its Photos access changes.
+        app.terminate()
+        let again = launch("-source", "demo", "-controls", "pinned", "-photos", "denied")
+        XCTAssertTrue(notSaved.waitForExistence(timeout: 5))
+        again.buttons["Delete the clip"].tap()
+        XCTAssertTrue(again.buttons["Record"].waitForExistence(timeout: 2))
+    }
+}

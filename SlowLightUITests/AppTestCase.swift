@@ -1,0 +1,32 @@
+import XCTest
+
+@MainActor class AppTestCase: XCTestCase {
+    override func setUp() async throws { continueAfterFailure = false }
+
+    func launch(_ arguments: String...) -> XCUIApplication { launch(arguments) }
+
+    func launch(_ arguments: [String]) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = arguments
+        app.launch()
+        return app
+    }
+
+    func keepScreenshot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func answerSystemQuestion(_ button: String) {
+        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        alert.buttons[button].firstMatch.tap()
+    }
+
+    func hasValue(_ value: String, _ element: XCUIElement, timeout: Double = 3) -> Bool {
+        let expected = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: element)
+        return XCTWaiter().wait(for: [expected], timeout: timeout) == .completed
+    }
+}

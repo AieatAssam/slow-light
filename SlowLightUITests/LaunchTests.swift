@@ -1,42 +1,31 @@
 import XCTest
 
-@MainActor final class LaunchTests: XCTestCase {
-    private func launch(_ arguments: String...) -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchArguments = arguments
-        app.launch()
-        return app
-    }
-
-    private func keepScreenshot(_ name: String) {
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
-    }
-
+@MainActor final class LaunchTests: AppTestCase {
     private func startDemo(in app: XCUIApplication) {
         app.buttons["Try the demo"].tap()
         let countdown = app.staticTexts["countdown"]
         XCTAssertTrue(countdown.waitForExistence(timeout: 2))
+        keepScreenshot("filling")
         XCTAssertTrue(countdown.waitForNonExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Try the demo"].exists)
     }
 
     func testAnIPhoneWithoutDepthCameraOffersTheDemo() {
-        let app = launch()
+        let app = launch("-controls", "pinned")
         XCTAssertTrue(app.staticTexts["This iPhone has no depth camera"].waitForExistence(timeout: 5))
         keepScreenshot("unsupported")
         startDemo(in: app)
-        keepScreenshot("demo")
+        XCTAssertFalse(app.buttons["Camera"].exists)
     }
 
     func testARefusedCameraOffersSettingsAndTheDemo() {
-        let app = launch("-capability", "lidar", "-camera", "denied")
+        let app = launch("-capability", "lidar", "-camera", "denied", "-controls", "pinned")
         XCTAssertTrue(app.staticTexts["Slow Light needs the camera"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Open Settings"].exists)
-        keepScreenshot("denied")
+        keepScreenshot("camera-denied")
         startDemo(in: app)
+        app.buttons["Camera"].tap()
+        XCTAssertTrue(app.staticTexts["Slow Light needs the camera"].waitForExistence(timeout: 2))
     }
 
     private func answerCameraQuestion(_ button: String) -> XCUIApplication {
@@ -44,9 +33,7 @@ import XCTest
         app.resetAuthorizationStatus(for: .camera)
         app.launchArguments = ["-capability", "lidar"]
         app.launch()
-        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
-        XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        alert.buttons[button].firstMatch.tap()
+        answerSystemQuestion(button)
         return app
     }
 
@@ -69,5 +56,69 @@ import XCTest
         app.activate()
         XCTAssertTrue(countdown.waitForExistence(timeout: 2))
         XCTAssertTrue(countdown.waitForNonExistence(timeout: 8))
+    }
+
+    func testTheInstructionsAreShownOnce() {
+        let camera = ["-capability", "lidar", "-camera", "granted", "-cameraFeed", "drawn"]
+        let app = launch(camera + ["-fresh", "YES"])
+        let card = app.staticTexts["Prop up your phone."]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        for line in ["Stand 4 metres away.", "Wave.", "You will see it two seconds later."] {
+            XCTAssertTrue(app.staticTexts[line].exists, line)
+        }
+        XCTAssertFalse(app.buttons["Pulse"].exists)
+        Thread.sleep(forTimeInterval: 3)
+        keepScreenshot("first-run")
+
+        // The demo has its own words, and does not use the instructions up.
+        app.buttons["Try the demo"].tap()
+        XCTAssertTrue(app.buttons["Camera"].waitForExistence(timeout: 2))
+        XCTAssertFalse(card.exists)
+        app.buttons["Camera"].tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 2))
+
+        app.buttons["Start"].tap()
+        XCTAssertTrue(app.buttons["Demo"].waitForExistence(timeout: 2))
+        XCTAssertFalse(card.exists)
+        app.terminate()
+        let again = launch(camera)
+        XCTAssertTrue(again.buttons["Pulse"].waitForExistence(timeout: 5))
+        XCTAssertFalse(card.exists)
+    }
+
+    func testAHotPhonePausesAndSaysWhy() {
+        let app = launch("-source", "demo", "-thermal", "critical")
+        XCTAssertTrue(app.staticTexts["Paused to let your phone cool down"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Pulse"].exists)
+        keepScreenshot("too-hot")
+    }
+
+    func testEverythingCanBeReachedAtTheLargestText() {
+        let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        let app = launch(largest + [
+            "-capability", "lidar", "-camera", "granted", "-cameraFeed", "drawn", "-fresh", "YES", "-controls", "pinned",
+            "-photos", "denied",
+        ])
+        let start = app.buttons["Start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        keepScreenshot("largest-text-first-run")
+        for _ in 0..<4 where !start.isHittable { app.swipeUp() }
+        start.tap()
+        for name in ["Pulse", "Delay map", "Record", "Demo"] {
+            XCTAssertTrue(app.buttons[name].waitForExistence(timeout: 3) && app.buttons[name].isHittable, name)
+        }
+        app.buttons["Delay map"].tap()
+        Thread.sleep(forTimeInterval: 2.5)
+        keepScreenshot("largest-text-controls")
+        app.buttons["Record"].tap()
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        app.buttons["Stop recording"].tap()
+        let delete = app.buttons["Delete the clip"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 8))
+        keepScreenshot("largest-text-photos-denied")
+        for _ in 0..<6 where !delete.isHittable { app.staticTexts["Your clip is not in Photos yet"].swipeUp() }
+        delete.tap()
+        XCTAssertTrue(app.buttons["Record"].waitForExistence(timeout: 3))
     }
 }

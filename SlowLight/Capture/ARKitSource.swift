@@ -1,4 +1,5 @@
 import ARKit
+import AVFoundation
 import CoreVideo
 import Metal
 
@@ -21,7 +22,9 @@ import Metal
 
     private let session = ARSession()
     private let cache: CVMetalTextureCache
+    private let device = ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera
     private var decimator = FrameDecimator()
+    private var exposure = ExposureLock()
     private var sink: (@MainActor (SourceEvent) -> Void)?
 
     init(device: any MTLDevice) throws {
@@ -39,6 +42,7 @@ import Metal
         guard Self.isSupported else { throw Failure.unsupported }
         self.sink = sink
         decimator = FrameDecimator()
+        adjustExposureAgain()
         let configuration = ARWorldTrackingConfiguration()
         configuration.frameSemantics = .sceneDepth
         configuration.isLightEstimationEnabled = false
@@ -47,8 +51,37 @@ import Metal
 
     func stop() {
         session.pause()
+        adjustExposureAgain()
         sink = nil
         CVMetalTextureCacheFlush(cache, 0)
+    }
+
+    /// Holds exposure and white balance, or lets the camera adjust both again. False when the phone refuses.
+    private func setAdjusting(_ adjusting: Bool) -> Bool {
+        guard let device, (try? device.lockForConfiguration()) != nil else { return false }
+        defer { device.unlockForConfiguration() }
+        let exposure: AVCaptureDevice.ExposureMode = adjusting ? .continuousAutoExposure : .locked
+        let balance: AVCaptureDevice.WhiteBalanceMode = adjusting ? .continuousAutoWhiteBalance : .locked
+        if device.isExposureModeSupported(exposure) { device.exposureMode = exposure }
+        if device.isWhiteBalanceModeSupported(balance) { device.whiteBalanceMode = balance }
+        return true
+    }
+
+    private func adjustExposureAgain() {
+        exposure = ExposureLock()
+        _ = setAdjusting(true)
+    }
+
+    private func lockExposureOnceSettled(_ frame: ARFrame) {
+        guard let device else { return }
+        let isAdjusting = device.isAdjustingExposure || device.isAdjustingWhiteBalance
+        let trackingNormal = if case .normal = frame.camera.trackingState { true } else { false }
+        guard exposure.shouldLock(at: frame.timestamp, trackingNormal: trackingNormal, isAdjusting: isAdjusting) else { return }
+        if setAdjusting(false) {
+            sink?(.exposureLocked)
+        } else {
+            exposure = ExposureLock()
+        }
     }
 
     /// Wraps the camera's buffers without copying. ARKit stalls if the `ARFrame` itself is kept.
@@ -90,6 +123,7 @@ extension ARKitSource: @MainActor ARSessionDelegate {
         default: break
         }
         guard let sink, decimator.accepts(frame.timestamp) else { return }
+        lockExposureOnceSettled(frame)
         do {
             if let captured = try capture(frame) { sink(.frame(captured)) }
         } catch {
@@ -106,6 +140,7 @@ extension ARKitSource: @MainActor ARSessionDelegate {
     }
 
     func sessionInterruptionEnded(_ session: ARSession) {
+        adjustExposureAgain()
         sink?(.interruptionEnded)
     }
 }

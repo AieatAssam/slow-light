@@ -15,6 +15,8 @@ struct CapturedFrame {
 
 enum SourceEvent {
     case frame(CapturedFrame)
+    /// Slices from before this differ in brightness from those after it.
+    case exposureLocked
     case interrupted
     case interruptionEnded
     case failed(String)

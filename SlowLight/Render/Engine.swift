@@ -3,17 +3,24 @@ import OSLog
 
 struct RenderSettings: Equatable, Sendable {
     var speed = SpeedOfLight.finite(2)
+    var delayMap = false
+    var reduceMotion = false
+    var colourScale = ColourScale.full
 }
 
 struct EngineReadout: Equatable, Sendable {
     /// Seconds of history held.
     var span = 0.0
+    /// How far away the flash can be seen now, to 0.1 m. Nil without one.
+    var pulseReach: Double?
 }
 
 /// Owns the history and turns each accepted camera frame into one GPU command buffer.
 @MainActor final class Engine {
-    var settings = RenderSettings()
-    /// Called when the readout changes by a tenth of a second or more.
+    var settings = RenderSettings() {
+        didSet { if settings.speed != oldValue.speed { pulseStart = nil } }
+    }
+    /// Called when the pulse has moved, or the span has changed, by a tenth or more.
     var onReadout: (@MainActor (EngineReadout) -> Void)?
     /// Interruptions and failures. Frames never leave the engine.
     var onSourceEvent: (@MainActor (SourceEvent) -> Void)?
@@ -24,9 +31,19 @@ struct EngineReadout: Equatable, Sendable {
     private var source: (any FrameSource)?
     private var view: MTKView?
     private let painter = Painter()
-    /// Camera buffers must outlive the GPU work that reads them.
-    private var inFlight = [CapturedFrame?](repeating: nil, count: Renderer.framesInFlight)
+    /// Camera and video buffers must outlive the GPU work that uses them.
+    private struct InFlight {
+        let frame: CapturedFrame
+        let video: VideoOutput.Target?
+    }
+    private var inFlight = [InFlight?](repeating: nil, count: Renderer.framesInFlight)
+    private var video: VideoOutput?
+    private var waitingForVideo: [CheckedContinuation<Void, Never>] = []
+    /// In the current or last recording.
+    private(set) var droppedVideoFrames = 0
     private var readout = EngineReadout()
+    /// On the frame clock.
+    private var pulseStart: Double?
 
     init(queue: any MTLCommandQueue) throws {
         self.queue = queue
@@ -52,8 +69,53 @@ struct EngineReadout: Equatable, Sendable {
     func stop() {
         source?.stop()
         source = nil
+        forget()
+    }
+
+    /// Sends a virtual flash from the phone. Does nothing at the real speed, where it would be over at once.
+    func firePulse() {
+        guard case .finite = settings.speed, let newest = ring.newestFirst.first else { return }
+        pulseStart = newest.timestamp
+        publish()
+    }
+
+    /// Draws every frame a second time, for the video, until `endRecording`. Stopping the source does not end it.
+    func beginRecording(into inlet: RecordingInlet, size: CGSize) throws {
+        droppedVideoFrames = 0
+        video = try VideoOutput(device: queue.device, inlet: inlet, size: size)
+    }
+
+    /// Returns once the frames already on the GPU have reached the inlet.
+    func endRecording() async {
+        video = nil
+        guard hasVideoInFlight else { return }
+        await withCheckedContinuation { waitingForVideo.append($0) }
+    }
+
+    private var hasVideoInFlight: Bool { inFlight.contains { $0?.video != nil } }
+
+    private func release(_ slot: Int, droppedVideo: Bool) {
+        inFlight[slot] = nil
+        if droppedVideo { droppedVideoFrames += 1 }
+        if !hasVideoInFlight {
+            for waiting in waitingForVideo { waiting.resume() }
+            waitingForVideo = []
+        }
+    }
+
+    private func forget() {
         ring.clear()
-        publish(EngineReadout())
+        pulseStart = nil
+        publish()
+    }
+
+    /// Seconds since the flash, until its light from the furthest depth is back.
+    private func pulseAge(at time: Double) -> Double? {
+        guard let start = pulseStart, case .finite(let speed) = settings.speed else { return nil }
+        let age = time - start
+        let width = CompositeStyle.pulseWidth(speed: speed, reduceMotion: settings.reduceMotion)
+        let end = 2 * MarchPlan.dmax / speed + 3 * width
+        return age <= end ? age : nil
     }
 
     private func receive(_ event: SourceEvent) {
@@ -64,9 +126,10 @@ struct EngineReadout: Equatable, Sendable {
             } catch {
                 onSourceEvent?(.failed(error.localizedDescription))
             }
+        case .exposureLocked:
+            forget()
         case .interrupted, .interruptionEnded:
-            ring.clear()
-            publish(EngineReadout())
+            forget()
             onSourceEvent?(event)
         case .failed:
             onSourceEvent?(event)
@@ -78,28 +141,54 @@ struct EngineReadout: Equatable, Sendable {
         guard let slot = inFlight.firstIndex(where: { $0 == nil }) else { return }
         guard let commands = queue.makeCommandBuffer() else { throw RenderError.outOfResources }
         let slice = ring.push(
-            timestamp: frame.timestamp, pose: frame.pose, intrinsics: frame.intrinsics, colourScale: .full)
+            timestamp: frame.timestamp, pose: frame.pose, intrinsics: frame.intrinsics, colourScale: settings.colourScale)
         try renderer.encodeIngest(frame, into: slice, ring: ring, commands)
+        let moment: Moment
         if let plan = MarchPlan(newestFirst: ring.newestFirst, speed: settings.speed) {
             _ = try renderer.encodeMarch(plan, ring: ring, slot: slot, commands)
-            try paint(plan, slot: slot, commands)
+            moment = .delayed(plan)
+        } else {
+            moment = .newest(slice)
         }
-        inFlight[slot] = frame
-        commands.addCompletedHandler { [weak self] finished in
+        let pulseAge = pulseAge(at: frame.timestamp)
+        if pulseAge == nil { pulseStart = nil }
+        let style = CompositeStyle(
+            delayMap: settings.delayMap, reduceMotion: settings.reduceMotion, pulseAge: pulseAge)
+        try paint(moment, style, slot: slot, commands)
+        let target = try paintVideo(moment, style, slot: slot, at: frame.timestamp, commands)
+        inFlight[slot] = InFlight(frame: frame, video: target)
+        commands.addCompletedHandler { [weak self, inlet = video?.inlet, picture = target?.frame] finished in
             if let error = finished.error { Logger().error("GPU frame failed: \(error)") }
-            Task { @MainActor in self?.inFlight[slot] = nil }
+            var dropped = false
+            if let picture, let inlet {
+                if finished.error == nil, case .enqueued = inlet.frames.yield(picture) {} else { dropped = true }
+            }
+            Task { @MainActor [dropped] in self?.release(slot, droppedVideo: dropped) }
         }
         commands.commit()
-        publish(EngineReadout(span: ring.span))
+        publish()
+    }
+
+    /// Nil when nothing is being recorded, or when the writer has fallen behind.
+    private func paintVideo(
+        _ moment: Moment, _ style: CompositeStyle, slot: Int, at timestamp: Double, _ commands: any MTLCommandBuffer
+    ) throws -> VideoOutput.Target? {
+        guard let video else { return nil }
+        guard let target = video.makeTarget(timestamp: timestamp) else {
+            droppedVideoFrames += 1
+            return nil
+        }
+        try renderer.encodeComposite(moment, style, ring: ring, slot: slot, to: target.texture, commands)
+        return target
     }
 
     /// Without a drawable the slice is still stored, so a hidden view leaves no hole in the history.
-    private func paint(_ plan: MarchPlan, slot: Int, _ commands: any MTLCommandBuffer) throws {
+    private func paint(_ moment: Moment, _ style: CompositeStyle, slot: Int, _ commands: any MTLCommandBuffer) throws {
         var result = Result<Void, any Error>.success(())
         painter.paint = { [renderer, ring] view in
             guard let drawable = view.currentDrawable else { return }
             result = Result {
-                try renderer.encodeComposite(plan, ring: ring, slot: slot, to: drawable.texture, commands)
+                try renderer.encodeComposite(moment, style, ring: ring, slot: slot, to: drawable.texture, commands)
                 commands.present(drawable)
             }
         }
@@ -108,8 +197,15 @@ struct EngineReadout: Equatable, Sendable {
         try result.get()
     }
 
-    private func publish(_ new: EngineReadout) {
-        guard (new.span * 10).rounded() != (readout.span * 10).rounded() else { return }
+    private func publish() {
+        var pulseReach: Double?
+        if let newest = ring.newestFirst.first, let age = pulseAge(at: newest.timestamp),
+           case .finite(let speed) = settings.speed {
+            pulseReach = (min(age * speed / 2, MarchPlan.dmax) * 10).rounded() / 10
+        }
+        let new = EngineReadout(span: ring.span, pulseReach: pulseReach)
+        guard new.pulseReach != readout.pulseReach || (new.span * 10).rounded() != (readout.span * 10).rounded()
+        else { return }
         readout = new
         onReadout?(new)
     }
