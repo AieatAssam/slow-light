@@ -1,10 +1,10 @@
 #include "Shared.metal.h"
 
 constant float guideSharpness = 0.01;
-/// Of the frequency. Further, and the deepest red and blue would leave what a screen can show.
+/// Of the frequency. Further, and only red or blue would be left.
 constant float2 shiftRange = float2(0.77, 1.3);
 constant float2 headlightRange = float2(0.35, 2.5);
-constant float brightestShift = 2.5;
+constant float shiftStrength = 35;
 
 struct Seen {
     float3 colour;
@@ -148,25 +148,16 @@ static float3 lightByPulse(float3 colour, float3 light, constant FrameUniforms &
     return colour + light * float3(1.0, 0.88, 0.66) * (0.3 + 1.1 * colour);
 }
 
-/// The light that `colour`, in linear light, holds at a wavelength in nanometres. Straight lines between the three that a
-/// screen shows, and none 80 nm beyond them.
-static float spectrum(float3 colour, float wavelength) {
-    if (wavelength >= 600) { return colour.r * max(0.0, 1 - (wavelength - 600) / 80); }
-    if (wavelength >= 540) { return mix(colour.g, colour.r, (wavelength - 540) / 60); }
-    if (wavelength >= 460) { return mix(colour.b, colour.g, (wavelength - 460) / 80); }
-    return colour.b * max(0.0, 1 - (460 - wavelength) / 80);
-}
-
-/// Half the spectrum moved, half the colour tinted as white would be, because moving alone turns warm things black. As
-/// bright as before: that is the headlight's part.
+/// What becomes of a hot body's light, much exaggerated: orange for a lower frequency, blue for a higher one. The colour
+/// loses some of itself first, or a red thing could not turn blue. As bright as before, because brightness is the
+/// headlight's part, but never so bright that a channel clips and changes the hue.
 static float3 shiftHue(float3 colour, float factor) {
-    const float3 wavelengths = float3(600, 540, 460), luminance = float3(0.2126, 0.7152, 0.0722);
-    float3 shifted;
-    for (uint i = 0; i < 3; i++) {
-        float emitted = wavelengths[i] * factor;
-        shifted[i] = (spectrum(colour, emitted) + colour[i] * spectrum(float3(1), emitted)) / 2;
-    }
-    return shifted * min(dot(colour, luminance) / max(dot(shifted, luminance), 1e-4), brightestShift);
+    const float3 beyondRed = 600 / float3(600, 540, 460) - 1, luminance = float3(0.2126, 0.7152, 0.0722);
+    float stretch = 1 / factor - 1, light = dot(colour, luminance);
+    float3 faded = mix(colour, float3(light), 0.6 * min(abs(stretch) / 0.25, 1.0));
+    float3 shifted = faded * exp(-shiftStrength * stretch * beyondRed);
+    float brightest = max3(shifted.r, shifted.g, shifted.b);
+    return brightest > 0 ? shifted * min(light / dot(shifted, luminance), 1 / brightest) : 0;
 }
 
 /// The Doppler effect for a light as slow as the layer's.

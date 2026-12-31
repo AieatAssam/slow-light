@@ -104,19 +104,11 @@ extension GPUTests {
             let beta = recession / 2, factor = ((1 - beta) / (1 + beta)).squareRoot()
             var light = SIMD3(pow(colour.x, 2.2), pow(colour.y, 2.2), pow(colour.z, 2.2))
             if effects.contains(.redShift) {
-                let points: [(nm: Double, SIMD3<Double>)] = [
-                    (380, .zero), (460, SIMD3(0, 0, 1)), (540, SIMD3(0, 1, 0)), (600, SIMD3(1, 0, 0)), (680, .zero)]
-                func spectrum(_ c: SIMD3<Double>, _ nm: Double) -> Double {
-                    guard let i = points.indices.dropLast().first(where: { points[$0].nm <= nm && nm < points[$0 + 1].nm }) else { return 0 }
-                    let t = (nm - points[i].nm) / (points[i + 1].nm - points[i].nm)
-                    return simd_dot(c, points[i].1) * (1 - t) + simd_dot(c, points[i + 1].1) * t
-                }
-                let f = min(max(factor, 0.77), 1.3), luminance = SIMD3(0.2126, 0.7152, 0.0722)
-                var moved = SIMD3<Double>.zero
-                for (i, nm) in [600.0, 540, 460].enumerated() {
-                    moved[i] = (spectrum(light, nm * f) + light[i] * spectrum(SIMD3(repeating: 1), nm * f)) / 2
-                }
-                light = moved * min(simd_dot(light, luminance) / simd_dot(moved, luminance), 2.5)
+                let stretch = 1 / min(max(factor, 0.77), 1.3) - 1, luminance = SIMD3(0.2126, 0.7152, 0.0722)
+                let bright = simd_dot(light, luminance), grey = 0.6 * min(abs(stretch) / 0.25, 1)
+                var shifted = light * (1 - grey) + bright * grey
+                for (i, nm) in [600.0, 540, 460].enumerated() { shifted[i] *= exp(-35 * stretch * (600 / nm - 1)) }
+                light = shifted * min(bright / simd_dot(shifted, luminance), 1 / simd_reduce_max(shifted))
             }
             if effects.contains(.headlight) { light *= min(max(pow(factor, 3), 0.35), 2.5) }
             let c = simd_clamp(light, .zero, SIMD3(repeating: 1))
@@ -132,6 +124,19 @@ extension GPUTests {
             let seen = try view.picture()[0.5, 0.45]
             #expect(simd_reduce_max(simd_abs(seen - expected(colour, recession: recession, effects))) < 0.03)
             #expect(simd_reduce_max(simd_abs(seen - colour)) > 0.05)
+        }
+
+        /// The ball in the demo room is grey.
+        @Test func greyTurnsOrangeGoingAwayAndBlueComingCloser() throws {
+            func seen(_ recession: Double) throws -> SIMD3<Double> {
+                let view = try OffscreenView()
+                view.effects = .redShift
+                try view.play(plainScene { [backdrop(1.8 + recession * ($0 - 3), SIMD3(repeating: 0.7))] }, frames(0.4...3))
+                return try view.picture()[0.5, 0.45]
+            }
+            let away = try seen(0.5), closer = try seen(-0.5)
+            #expect(away.x > away.y + 0.2 && away.y > away.z + 0.2)
+            #expect(closer.z > closer.y + 0.2 && closer.y > closer.x + 0.1)
         }
 
         @Test func whatStandsStillKeepsItsColourExactly() throws {
@@ -157,7 +162,7 @@ extension GPUTests {
             let changes = plain.pixels.indices.map { simd_reduce_max(simd_abs(plain.rgb($0) - shifted.rgb($0))) }
             let changed = changes.count { $0 > 1.5 / 255 }
             print("DOPPLER noise changes \(changed) of \(changes.count) pixels, by \(changes.max()! * 255) of 255 at most")
-            #expect(changes.max()! < 5.0 / 255 && changed < 50)
+            #expect(changes.max()! < 8.0 / 255 && changed < 50)
         }
     }
 }

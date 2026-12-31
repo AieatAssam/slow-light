@@ -380,9 +380,10 @@ turns them on.
 
 - **Red shift and headlight:** `beta = v / c` of the layer, within 0.9, and `f = sqrt((1 - beta) / (1 + beta))` is what becomes of a frequency.
   Both work in linear light (gamma 2.2), and a pixel without a speed skips them, so what stands still keeps its colour to the byte.
-  - Red shift changes the hue and keeps the luminance. Each of 600, 540 and 460 nm shows what the colour held at `f` times its wavelength,
-    on straight lines between the three. Half of that and half of the colour tinted as white would be: a moved spectrum alone turns warm
-    things black. `f` stays in 0.77...1.3, and no pixel gets more than 2.5 times as bright to keep its luminance.
+  - Red shift changes the hue and keeps the luminance, unless a channel would clip. Hot bodies show the way: theirs is still a hot body's light
+    when shifted, only cooler or hotter. Each channel is multiplied by `exp(-35 (1/f - 1)(600 nm / wavelength - 1))`, many times what is
+    real, after the colour has faded by up to 0.6 towards grey. Moving each pixel's own spectrum turned warm things black and grey ones
+    yellow. `f` stays in 0.77...1.3.
   - Headlight multiplies the light by `f^3`, within 0.35...2.5, from the `f` before that limit.
   - The demo room has a grey ball that swings along the line of sight. Nothing else in it moves away or closer.
 
