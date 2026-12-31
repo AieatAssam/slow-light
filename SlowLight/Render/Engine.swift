@@ -17,6 +17,7 @@ struct EngineReadout: Equatable, Sendable {
     /// How far away the flash can be seen now, to 0.1 m. Nil without one, and for one that was not fired from the phone.
     var pulseReach: Double?
     var isPulsing = false
+    var isFrozen = false
     var notice: EngineNotice?
 }
 
@@ -34,7 +35,14 @@ struct EngineStats: Equatable, Sendable {
 
 @MainActor final class Engine {
     var settings = RenderSettings() {
-        didSet { if settings.speed != oldValue.speed { endPulse() } }
+        didSet {
+            // A frozen flash is seen where it would be at the new speed.
+            if isFrozen {
+                if settings != oldValue { repaint() }
+            } else if settings.speed != oldValue.speed {
+                endPulse()
+            }
+        }
     }
     /// Called when the notice changes, and when the pulse has moved or the span has changed by a tenth or more.
     var onReadout: (@MainActor (EngineReadout) -> Void)?
@@ -49,7 +57,8 @@ struct EngineStats: Equatable, Sendable {
     private let painter = Painter()
     /// Camera and video buffers must outlive the GPU work that uses them.
     private struct InFlight {
-        let frame: CapturedFrame
+        /// Nil for a repaint.
+        let frame: CapturedFrame?
         let video: VideoOutput.Target?
         /// The newest slice of the march in this slot. Nil without one, and once the history is forgotten.
         var marched: SliceRecord?
@@ -73,6 +82,9 @@ struct EngineStats: Equatable, Sendable {
     private var pulse: Pulse?
     /// Where in the view a flash was asked for. The next march to finish tells what is there.
     private var touch: CGPoint?
+    private var isFrozen = false
+    /// The settings changed while every slot was busy.
+    private var owesRepaint = false
 
     init(queue: any MTLCommandQueue) throws {
         self.queue = queue
@@ -102,15 +114,27 @@ struct EngineStats: Equatable, Sendable {
         source?.stop()
         source = nil
         stats = EngineStats()
-        gate = TrackingGate()
-        forget()
+        startAgain()
         goDark()
     }
 
+    /// Holds the history as it is. Frames go by unused, and the held moment is drawn again when the settings change. Going
+    /// on starts from an empty history, because light cannot be followed across the gap.
+    func setFrozen(_ frozen: Bool) {
+        guard frozen != isFrozen, !frozen || !ring.newestFirst.isEmpty else { return }
+        if frozen {
+            isFrozen = true
+            touch = nil
+            publish()
+        } else {
+            startAgain()
+        }
+    }
+
     /// From the phone, or from what the view shows at a point in 0...1. Does nothing where no light has arrived yet, or at
-    /// the real speed, where the flash would be over at once.
+    /// the real speed, where the flash would be over at once, or while frozen.
     func firePulse(at viewPoint: CGPoint? = nil) {
-        guard case .finite = settings.speed, let newest = ring.newestFirst.first else { return }
+        guard !isFrozen, case .finite = settings.speed, let newest = ring.newestFirst.first else { return }
         touch = viewPoint
         guard viewPoint == nil else { return }
         pulse = Pulse(start: newest.timestamp, origin: nil)
@@ -162,6 +186,15 @@ struct EngineStats: Equatable, Sendable {
             for waiting in waitingForVideo { waiting.resume() }
             waitingForVideo = []
         }
+        if owesRepaint { repaint() }
+    }
+
+    /// The gate's judgement goes with the history it is about.
+    private func startAgain() {
+        isFrozen = false
+        owesRepaint = false
+        gate = TrackingGate()
+        forget()
     }
 
     private func forget() {
@@ -185,23 +218,24 @@ struct EngineStats: Equatable, Sendable {
     private func receive(_ event: SourceEvent) {
         switch event {
         case .frame(let frame):
+            guard !isFrozen else { return }
             do {
                 try process(frame)
             } catch {
                 onSourceEvent?(.failed(error.localizedDescription))
             }
         case .trackingLimited(let time):
-            now = time
             stats.trackingNormal = false
+            guard !isFrozen else { return }
+            now = time
             let previous = ring.newestFirst.first?.pose
             if gate.check(.lost, previous: previous, at: time) == .restart { forget() } else { publish() }
         case .exposureLocked:
             stats.exposureLocked = true
-            forget()
+            if !isFrozen { forget() }
         case .interrupted, .interruptionEnded:
             stats.exposureLocked = false
-            gate = TrackingGate()
-            forget()
+            startAgain()
             goDark()
             onSourceEvent?(event)
         case .failed:
@@ -227,11 +261,31 @@ struct EngineStats: Equatable, Sendable {
         let slice = ring.push(
             timestamp: frame.timestamp, pose: pose, intrinsics: frame.intrinsics, colourScale: settings.colourScale)
         try renderer.encodeIngest(frame, into: slice, ring: ring, commands)
+        try render(slice, frame, slot: slot, commands)
+    }
+
+    private func repaint() {
+        guard let newest = ring.newestFirst.first else { return }
+        let slot = inFlight.firstIndex { $0 == nil }
+        owesRepaint = slot == nil
+        guard let slot else { return }
+        do {
+            guard let commands = queue.makeCommandBuffer() else { throw RenderError.outOfResources }
+            try render(newest, nil, slot: slot, commands)
+        } catch {
+            onSourceEvent?(.failed(error.localizedDescription))
+        }
+    }
+
+    /// Draws the history up to `slice`, its newest, which came with `frame`. Without one it is a repaint, and not filmed.
+    private func render(
+        _ slice: SliceRecord, _ frame: CapturedFrame?, slot: Int, _ commands: any MTLCommandBuffer
+    ) throws {
         let moment: Moment
         var marched: SliceRecord?
         if let plan = LayeredPlan(
             newestFirst: ring.newestFirst, speed: settings.speed, effects: settings.effects, tolerance: settings.tolerance) {
-            if let oldest = plan.layers[0].rows.last { gate.compare(pose, withOldest: oldest.slice.pose, at: now) }
+            if let oldest = plan.layers[0].rows.last { gate.compare(slice.pose, withOldest: oldest.slice.pose, at: now) }
             try renderer.encodeMarch(plan, ring: ring, slot: slot, commands)
             moment = .delayed(plan)
             marched = slice
@@ -242,11 +296,11 @@ struct EngineStats: Equatable, Sendable {
         if let (age, origin) = pulse(seenFrom: slice) {
             style.pulseAge = age
             style.pulseOrigin = origin
-        } else {
+        } else if !isFrozen {
             pulse = nil
         }
         try paint(moment, style, slot: slot, commands)
-        let target = try paintVideo(moment, style, slot: slot, at: frame.timestamp, commands)
+        let target = try frame.flatMap { try paintVideo(moment, style, slot: slot, at: $0.timestamp, commands) }
         inFlight[slot] = InFlight(frame: frame, video: target, marched: marched)
         commands.addCompletedHandler { [weak self, inlet = video?.inlet, picture = target?.frame] finished in
             if let error = finished.error { Logger().error("GPU frame failed: \(error)") }
@@ -308,8 +362,10 @@ struct EngineStats: Equatable, Sendable {
             pulseReach = (min(seen.age * speed / 2, MarchPlan.dmax) * 10).rounded() / 10
         }
         let new = EngineReadout(
-            span: ring.span, pulseReach: pulseReach, isPulsing: seen != nil, notice: gate.notice(at: now))
-        guard new.pulseReach != readout.pulseReach || new.isPulsing != readout.isPulsing || new.notice != readout.notice
+            span: ring.span, pulseReach: pulseReach, isPulsing: seen != nil, isFrozen: isFrozen,
+            notice: isFrozen ? nil : gate.notice(at: now))
+        guard new.pulseReach != readout.pulseReach || new.isPulsing != readout.isPulsing
+            || new.isFrozen != readout.isFrozen || new.notice != readout.notice
             || (new.span * 10).rounded() != (readout.span * 10).rounded()
         else { return }
         readout = new

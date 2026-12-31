@@ -218,7 +218,7 @@ tracking orders an overwrite after earlier frames' reads. c = 1 uses 151 slices,
 ```swift
 struct RenderSettings: Equatable, Sendable { var speed: SpeedOfLight; var delayMap: Bool; var reduceMotion: Bool; var colourScale: ColourScale; var tolerance: HitTolerance;
                                             var effects: LightEffects }
-struct EngineReadout: Equatable, Sendable { var span: Double; var notice: EngineNotice?; var pulseReach: Double?; var isPulsing: Bool }   // metres
+struct EngineReadout: Equatable, Sendable { var span: Double; var notice: EngineNotice?; var pulseReach: Double?; var isPulsing, isFrozen: Bool }   // metres
 enum EngineNotice: Sendable { case holdSteady, moveSlower }
 
 @MainActor final class Engine {
@@ -231,6 +231,7 @@ enum EngineNotice: Sendable { case holdSteady, moveSlower }
     func run(_ source: any FrameSource) throws                 // replaces any current source, clears history
     func stop()                                                // stops source, clears history and pulse
     func firePulse(at viewPoint: CGPoint? = nil)               // from the phone, or from what is seen at a point in 0...1
+    func setFrozen(_ frozen: Bool)                             // needs a history to hold
     func beginRecording(into inlet: RecordingInlet, size: CGSize) throws
     func endRecording() async                                  // returns after in-flight video frames are yielded
 }
@@ -242,7 +243,7 @@ enum EngineNotice: Sendable { case holdSteady, moveSlower }
 ```
 
 **One frame:** take a free slot (3 exist; none free: drop the frame, which real timestamps tolerate) → tracking gate → `ring.push` →
-ingest → `MarchPlan` → march → composite to drawable → if recording, composite to pixel buffer → commit.
+ingest → `LayeredPlan` → march → composite to drawable → if recording, composite to pixel buffer → commit.
 
 **Ownership rules**
 - `MainActor`: `Engine`, ring, renderer, sources, `AppModel`. `actor VideoRecorder`: the writer. Nothing else is shared.
@@ -338,6 +339,16 @@ colour *= smoothstep(0, 0.5, sum of bilinear weights of resolved candidates)   /
   place in the room, which stays put when the phone moves. Until then the touch waits, a frame or two. Where no light has arrived nothing
   happens. Such a flash ends `|S|/c` later and has no reach, because what it lights lies on an ellipsoid and not at one distance.
   While one from the phone runs a line says how far away the flash lights things, because near the phone there is often nothing in view.
+
+### Freeze
+
+`Engine.setFrozen(true)` holds the history. The source runs on, so tracking survives, but its frames, lost tracking and the exposure lock
+change nothing. The held moment is marched and painted again whenever the settings change, so it can be seen at another speed of light or
+with other effects. When every slot is busy one repaint is owed and made at the next release, so the last of many changes is always drawn.
+- A repaint is not filmed. No notice shows. A flash stands where it was, or where it would be at the new speed, and none can be fired.
+- The history can be too short for a slower light. The far part is then dark, as while the picture fills.
+- Going on clears the history, because a gap would make eps huge. A stop, a new source and an interruption end the freeze as well.
+- A view that changes size while frozen is not painted again until a setting changes.
 
 ### Light effects
 
@@ -567,6 +578,8 @@ The recession is compared in the same runs, on the shader's own march: within 0.
   0, NaN, low confidence, an unrepairable hole and off-axis pixels. This does not go through the synthetic scene.
 - Composite: a red object before a green wall has no blended hue at the edge; a tilted wall whose colour encodes time has no step larger than
   one slice's change; half-scale slices do not bleed; filling pixels are dark; upright orientation (red ball left, floor at the bottom).
+- Freeze, on a view on the simulator's screen: what comes while frozen leaves the picture, a new speed or effect draws another without
+  frames, the last of twenty quick changes is the one shown, and going on, a stop and an interruption end it.
 - Pulse: brightest distance is `c*(now - t0)/2` within one frame, and brightest `|P - S| + |P|` is `c*(now - t0)` for one from elsewhere,
   also through the engine with a turning phone. Recorder: 60 frames give a playable upright file with increasing PTS;
   a blocked consumer drops frames while the display path still completes.
