@@ -62,7 +62,9 @@ struct ControlsView: View {
                 .accessibilityLabel("Stop recording")
                 .accessibilityValue(elapsed.formatted(.units(allowed: [.minutes, .seconds], width: .wide)))
             }
-        case .starting, .cancelling, .finishing, .saving:
+        case .starting:
+            BarButton(title: "Record", symbol: "record.circle", isActive: false) { model.send(.toggle) }
+        case .cancelling, .finishing, .saving:
             BarButton(title: "Saving", symbol: "record.circle", isActive: false) {}
                 .disabled(true)
         case .idle, .saved, .failed, .unsaved:

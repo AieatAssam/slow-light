@@ -331,7 +331,7 @@ struct VideoFrame: @unchecked Sendable { let pixelBuffer: CVPixelBuffer; let tim
 struct RecordingInlet: Sendable { let frames: AsyncStream<VideoFrame>.Continuation }
 struct RecordingResult: Sendable { let url: URL; let framesWritten, framesDropped: Int; let duration: Double }
 actor VideoRecorder {
-    func start(writing: URL, size: CGSize, onFailure:) throws -> RecordingInlet    // HEVC .mov, no audio, one consumer loop
+    func start(writing: URL, size: CGSize, onFailure:) throws -> RecordingInlet    // H.264 .mov, no audio, one consumer loop
     func finish() async throws -> RecordingResult           // drains the stream, then finishWriting
 }
 struct PhotosSaver: Sendable { var save: @Sendable (URL) async throws -> Void }    // add-only permission inside
@@ -342,6 +342,8 @@ enum RecordingState: Equatable { case idle, starting, cancelling, recording(sinc
 - The engine draws a second composite (1080x1920) into a buffer from a `CVPixelBufferPool` with an allocation threshold of 6.
   The command buffer's completion handler yields it to a `.bufferingOldest(4)` stream.
 - **Nothing waits.** Pool at its threshold, stream full, or writer input not ready: that video frame is dropped and counted.
+- H.264, not HEVC. In the simulator the HEVC encoder took 14 to 42 of 60 frames and H.264 took all 60, so the format that ships is
+  the one the tests cover, and it opens anywhere a clip is shared.
 - PTS is `timestamp - first timestamp`. Non-increasing timestamps are skipped, so dropped frames leave a longer frame, not a speed-up.
 - The video holds what the screen shows, including delay-map tint and pulse, without controls or legend.
 - Denied Photos access keeps the file and offers Settings, the share sheet or deleting it. iOS ends an app when its Photos access changes in

@@ -18,7 +18,7 @@ struct RecordingResult: Equatable, Sendable {
     let duration: Double
 }
 
-/// Writes one silent HEVC clip at a time. Frames it cannot take in time are dropped, never waited for.
+/// Writes one silent H.264 clip at a time. Frames it cannot take in time are dropped, never waited for.
 actor VideoRecorder {
     enum Failure: LocalizedError {
         case notRecording, noFrames, writer(String)
@@ -51,7 +51,7 @@ actor VideoRecorder {
     func start(writing url: URL, size: CGSize, onFailure: @escaping @Sendable () -> Void = {}) throws -> RecordingInlet {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.hevc,
+            AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: Int(size.width),
             AVVideoHeightKey: Int(size.height),
             AVVideoCompressionPropertiesKey: [

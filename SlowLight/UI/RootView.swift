@@ -59,7 +59,11 @@ struct RootView: View {
             if (try? await Task.sleep(for: .seconds(3))) != nil { model.send(RecordingEvent.dismissed) }
         }
         .onChange(of: isFilling) { _, filling in
-            announce(filling ? "Waiting for light from 5 metres" : "Light from 5 metres has arrived")
+            if filling {
+                announce("Waiting for light from 5 metres")
+            } else if model.screen == .running {
+                announce("Light from 5 metres has arrived")
+            }
         }
     }
 
@@ -92,7 +96,7 @@ struct RootView: View {
 
     @ViewBuilder private var message: some View {
         switch model.screen {
-        case .launching: EmptyView()
+        case .launching, .paused(.background): Color.black.ignoresSafeArea()
         case .blocked(let reason): BlockedView(reason: reason) { model.send(.choseDemo) }
         case .paused(let reason): PauseView(reason: reason)
         case .firstRun:

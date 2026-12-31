@@ -29,8 +29,7 @@ extension GPUTests {
             let result = try await recorder.finish()
             let dropped = result.framesDropped + run.engine.droppedVideoFrames
             print("RECORDED \(result.framesWritten) of 60 frames, \(dropped) dropped")
-            // The simulator encodes in software and cannot take all of them, but every one must be accounted for.
-            #expect(result.framesWritten >= 20)
+            #expect(result.framesWritten >= 50)
             #expect((58...60).contains(result.framesWritten + dropped))
             #expect(abs(result.duration - 2) < 0.1)
 
