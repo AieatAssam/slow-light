@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// For a clip or a photo.
 struct UnsavedPanel: View {
     /// "clip" or "photo".
     let kind: String

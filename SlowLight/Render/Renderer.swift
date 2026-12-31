@@ -34,7 +34,7 @@ struct CompositeStyle: Equatable, Sendable {
     }
 
     private static let layerCount = LayeredPlan.colourSpeeds.count
-    /// Enough for the ring, and 256 bytes divide it, as the simulator asks of an offset.
+    /// Enough for the ring, and a layer's length is a multiple of 256 bytes, as the simulator asks of an offset.
     private static let rowsPerLayer = 160
     private static let rowsLength = rowsPerLayer * MemoryLayout<SliceRow>.stride
     private static let marchLength = DepthGrid.count * MemoryLayout<MarchTexel>.stride

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The list, in the place of the buttons.
 struct ExperimentsPanel: View {
     let words: (Experiment) -> String
     let choose: (Experiment) -> Void
@@ -43,7 +42,6 @@ struct ExperimentsPanel: View {
     }
 }
 
-/// Stays over the picture until it is dismissed.
 struct ExperimentCard: View {
     let words: String
     let close: () -> Void

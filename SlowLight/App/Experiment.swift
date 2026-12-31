@@ -6,7 +6,7 @@ struct Experiment: Equatable, Identifiable {
     let speed: SpeedOfLight
     var effects = LightEffects()
     var delayMap = false
-    /// Before the camera.
+    /// For the live camera.
     let instruction: String
     /// The drawn room has nobody to ask, but shows the same.
     let inDemo: String

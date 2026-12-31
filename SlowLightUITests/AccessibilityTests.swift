@@ -5,14 +5,14 @@ import XCTest
     private let demo = ["-source", "demo", "-controls", "pinned", "-fresh", "YES"]
 
     /// `measured` holds texts of a list whose contrast the test measures by itself, in view. A row that the list cuts off has no
-    /// pixels to measure.
+    /// pixels to measure, and the audit cannot always name it.
     private func audit(_ app: XCUIApplication, _ screen: String, measured: Set<String> = []) throws {
         continueAfterFailure = true
         defer { continueAfterFailure = false }
         try auditOnceKnown(app) { issue in
             guard let element = issue.element else {
                 print("AUDIT \(screen): \(issue.detailedDescription): no element")
-                return false
+                return issue.auditType == .contrast && !measured.isEmpty
             }
             // At the largest text these lines leave no room for the demo caption, which is then left out whole.
             if ["pulse", "hold-steady", "move-slower"].contains(screen), element.label.hasPrefix("Demo room."), [.dynamicType, .textClipped].contains(issue.auditType) {
@@ -164,6 +164,11 @@ import XCTest
             XCTAssertGreaterThanOrEqual(contrast(of: row, below: 0.45), 4.5, title)
             measured.formUnion([title, row.value as? String ?? ""])
         }
+        // The audit may not say which text it means, so the rest of the panel is measured too.
+        for text in [app.staticTexts["Things to try"], app.buttons["Done"], app.staticTexts["Speed of light"]] where text.exists {
+            XCTAssertGreaterThanOrEqual(contrast(of: text), 4.5, text.label)
+        }
+        XCTAssertTrue(app.staticTexts["Things to try"].exists && app.buttons["Done"].exists)
         keepScreenshot("experiments-end")
         try audit(app, "experiments", measured: measured)
         list.swipeDown()

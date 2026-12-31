@@ -99,7 +99,7 @@ private typealias World = @Sendable (SIMD3<Double>, SIMD3<Double>, Double) -> Do
 extension GPUTests {
     @Suite(.serialized) @MainActor struct RecessionRoomTests {
         /// The demo room has what a real one has: thin leaves, steps of a few centimetres and depth that had to be repaired.
-        /// A few texels at creases take the depth picture's coarseness for movement. The limits lie just above what is measured.
+        /// A few texels at creases take the depth picture's coarseness for movement.
         @Test(arguments: Sway.allCases) func theStandingDemoRoomStandsStillForAMovingPhone(_ sway: Sway) throws {
             let view = try OffscreenView()
             view.effects = .redShift

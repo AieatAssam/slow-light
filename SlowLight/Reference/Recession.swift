@@ -3,7 +3,7 @@ import simd
 /// How fast the surface at each depth texel moves away, in metres per second along the line of sight. Negative: it comes
 /// closer. The reference for the `recession` kernel.
 ///
-/// The seen point is looked up in two older slices. Where the surface lay before it, it has moved away since. Poses take
+/// The seen point is looked up in two older slices. Where the surface was in front of that point then, it has moved away since. Poses take
 /// the phone's own movement out.
 enum Recession {
     /// Seconds before the slice that is seen. A little under a tenth and two tenths, so that jitter seldom adds a slice.
@@ -50,7 +50,7 @@ enum Recession {
         return count > 0.75 * around ? sum / weight : nil
     }
 
-    /// What the picture is coloured by. `means` holds the above for each texel.
+    /// What the picture is coloured by. `means` holds `mean(at:)` for each texel.
     static func value(at index: Int, means: [Double?], march: [MarchSample]) -> Double {
         guard case .hit = march[index].outcome else { return 0 }
         var mean = means[index] ?? 0

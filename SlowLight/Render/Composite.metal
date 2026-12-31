@@ -84,8 +84,7 @@ struct Layer {
     const device float *recession;
     History history;
 
-    /// The recession is measured only for them.
-    bool isShifted() const { return frame.flags & (FrameFlagRedShift | FrameFlagHeadlight); }
+    bool needsRecession() const { return frame.flags & (FrameFlagRedShift | FrameFlagHeadlight); }
 };
 
 struct Candidate {
@@ -195,7 +194,7 @@ static Appearance appearance(float2 uv, float3 ray, thread const Layer &layer) {
         uint index = texel.y * size.x + texel.x;
         candidates[i] = {
             layer.march[index], (float2(texel) + 0.5) / float2(size), side.x * side.y,
-            layer.isShifted() ? layer.recession[index] : 0,
+            layer.needsRecession() ? layer.recession[index] : 0,
         };
         if (candidates[i].texel.outcome != OutcomeNoData) { resolved += candidates[i].weight; }
         if (candidates[i].weight > candidates[nearest].weight) { nearest = i; }

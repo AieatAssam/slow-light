@@ -13,7 +13,7 @@ import UIKit
     var speed = SpeedOfLight.standard {
         didSet {
             engine.settings.speed = speed
-            // Its words name the delay at its own speed. Over a held moment they tell the user to change the speed.
+            // The instruction names the delay at its own speed. Over a held moment it may tell the user to change the speed.
             if let experiment, speed != experiment.speed, !isFrozen { self.experiment = nil }
         }
     }
@@ -141,7 +141,6 @@ import UIKit
         offerNextClip()
     }
 
-    /// Only the start waits for the timer.
     func pressRecord() {
         guard recording.canStart else { return send(.toggle) }
         guard !isFrozen else { return }

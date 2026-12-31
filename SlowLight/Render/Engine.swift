@@ -91,7 +91,7 @@ struct EngineStats: Equatable, Sendable {
     /// Where in the view a flash was asked for. The next march to finish tells what is there.
     private var touch: CGPoint?
     private var isFrozen = false
-    /// The settings changed while every slot was busy.
+    /// One was asked for while every slot was busy.
     private var owesRepaint = false
 
     init(queue: any MTLCommandQueue) throws {
@@ -142,8 +142,8 @@ struct EngineStats: Equatable, Sendable {
         }
     }
 
-    /// From the phone, or from what the view shows at a point in 0...1. Does nothing where no light has arrived yet, or at
-    /// the real speed, where the flash would be over at once, or while frozen.
+    /// From the phone, or from what the view shows at a point in 0...1. Does nothing while frozen, at the real speed, or
+    /// where no light has arrived yet.
     func firePulse(at viewPoint: CGPoint? = nil) {
         guard !isFrozen, case .finite = settings.speed, let newest = ring.newestFirst.first else { return }
         touch = viewPoint

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Large enough to be read from a few steps behind the phone. Whoever is in the picture faces its back and cannot see it.
+/// Large enough to be read from a few steps behind the phone.
 struct CountdownNumber: View {
     let seconds: Int
     @ScaledMetric(relativeTo: .largeTitle) private var size = 170

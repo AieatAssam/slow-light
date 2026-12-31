@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Takes the place of the buttons, so that the picture stays in view while its look is chosen.
 struct EffectsPanel: View {
     @Bindable var model: AppModel
     let close: () -> Void

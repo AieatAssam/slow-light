@@ -16,7 +16,6 @@ struct UnsavedPhoto: Equatable {
     }
 
     private(set) var state = State.idle
-    /// Pictures taken so far.
     private(set) var count = 0
     /// Oldest first.
     private(set) var unsaved: [UnsavedPhoto] = []
