@@ -4,7 +4,7 @@ Slow Light is a camera app for iPhone that shows the room as if light travelled 
 
 The live camera view needs an iPhone Pro or Pro Max with a LiDAR sensor (iPhone 12 Pro or later) and iOS 17 or later. Every other iPhone gets Demo mode, which shows the same effect in a drawn room.
 
-The app shows a finite light delay and leaves out every other effect that such slow light would have.
+The app shows a finite light delay. You can add three light effects to it, which are simplified and exaggerated. It is not a relativity simulator: it leaves out aberration, length contraction and time dilation.
 
 | Demo mode, 2 metres a second | Demo mode, a pulse crossing the room |
 |---|---|
@@ -15,10 +15,19 @@ Both pictures show Demo mode. The two clocks run in step, so the difference betw
 ## How to use
 
 - **Start:** prop up the iPhone, stand 4 metres away and wave. The picture fills in from near to far as the light arrives.
-- **Speed of light:** drag the slider between 1 and 20 metres a second, or to Real for no delay.
-- **Pulse:** a still room looks normal. This button sends a flash from the phone so that you can watch it cross the room and return.
-- **Delay map:** tints the picture by age, with a legend in seconds.
-- **Record:** saves a clip to Photos, without sound. If you refuse access to Photos, the app keeps the clip so that you can share it, keep it for later or delete it. If the app ends in the middle of a recording, it saves the part before that the next time you open it.
+- **Speed of light:** drag the slider between 1 and 20 metres a second, or to Real for no delay. Words beside it name something about as fast.
+- **Pulse:** a still room looks normal. This button sends a flash from the phone so that you can watch it cross the room and return. Touch and hold a place on the picture to send the flash from there.
+- **Effects:** opens four switches. All are off when the app starts.
+  - **Delay map** tints the picture by age, with a legend in seconds.
+  - **Red shift** shifts the colour of things towards red as they move away and towards blue as they come closer.
+  - **Headlight** darkens things as they move away and brightens them as they come closer.
+  - **Split colours** lets red light outrun blue, so what moves gets coloured edges.
+- **Try this:** lists seven experiments. Choose one, and the app applies its settings and shows its instruction.
+- **Freeze:** holds the moment. Change the speed or the effects to see the same moment in another way.
+- **Photo:** saves the picture to Photos, also during a recording or over a frozen moment.
+- **Record:** saves a clip to Photos, without sound.
+- **Timer:** waits 3 or 10 seconds before a photo or a recording. The phone ticks each second and plays a higher sound at the end, unless it is on silent.
+- **Kept files:** if you refuse access to Photos, the app keeps the photo or clip so that you can share it, keep it for later or delete it. If the app ends in the middle of a recording, it saves the part before that when you next open it.
 - **Demo:** switches to the drawn room. **Camera** switches back.
 - **Move:** turn the iPhone slowly. Places whose light has not reached the new view stay dark.
 

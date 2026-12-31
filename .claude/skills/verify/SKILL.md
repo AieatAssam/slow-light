@@ -31,7 +31,8 @@ Use a simulator that no other agent is using. The app has one bundle ID, so two 
 |---|---|
 | `-source demo` | Opens in the demo room |
 | `-controls pinned` | Stops the controls from fading after 3 seconds. A number, as in `-controls 10`, makes them wait that many seconds |
-| `-fresh YES` | Forgets the first run and deletes waiting clips |
+| `-fresh YES` | Forgets the first run and deletes waiting clips and photos |
+| `-effects redShift,headlight,splitColours` | Turns on any of the three light effects |
 | `-freeze 1` | Stops time in the drawn room after so many seconds, for a check that needs it to stand still |
 | `-capability lidar`, `-capability none` | Says whether the phone has a depth camera |
 | `-camera granted`, `denied` or `undecided` | Stands in for the camera permission |
