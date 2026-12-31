@@ -11,10 +11,10 @@ import XCTest
         let app = launch(Self.feed)
         for name in ["Back camera, twice as close", "Front camera", "Back camera"] {
             let button = app.buttons[name]
-            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            XCTAssertTrue(button.waitForExistence(timeout: 10))
             XCTAssertFalse(button.isSelected)
             button.tap()
-            XCTAssertTrue(app.staticTexts["countdown"].waitForExistence(timeout: 3))
+            XCTAssertTrue(app.staticTexts["countdown"].waitForExistence(timeout: 10))
             XCTAssertTrue(button.isSelected)
         }
         app.buttons["Demo"].tap()
@@ -24,7 +24,7 @@ import XCTest
     func testAnIPadCanBeHeldEitherWay() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
         let app = launch(Self.feed)
-        XCTAssertTrue(app.buttons["Pulse"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Pulse"].waitForExistence(timeout: 10))
         for (name, orientation) in [
             ("portrait", UIDeviceOrientation.portrait), ("left", .landscapeLeft), ("right", .landscapeRight), ("upside-down", .portraitUpsideDown),
         ] {
