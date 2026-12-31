@@ -1,7 +1,6 @@
 #include "Shared.metal.h"
 
 constant float guideSharpness = 0.01;
-constant float3 lumaWeights = float3(0.299, 0.587, 0.114);
 
 struct Seen {
     float3 colour;
@@ -28,8 +27,7 @@ struct History {
     float2 uvInSlice(uint k, float3 ray, float distance) const {
         constant SliceRow &row = rows[k];
         float3 point = (row.sliceFromNow * float4(ray * distance, 1)).xyz;
-        float2 uv = row.intrinsics.zw + row.intrinsics.xy * float2(point.x, -point.y) / max(-point.z, 1e-4);
-        return saturate(uv);
+        return saturate(project(point, row.intrinsics));
     }
 
     float3 colour(uint k, float2 uv) const {

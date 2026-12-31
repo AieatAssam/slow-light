@@ -21,23 +21,18 @@ struct Depths {
         float3 origin = row.sliceFromNow.columns[3].xyz, direction = (row.sliceFromNow * float4(ray, 0)).xyz;
         float3 point = origin + direction * distance;
         if (point.z >= 0) { return false; }
-        float2 uv = project(point, row);
+        float2 uv = project(point, row.intrinsics);
         float seen = at(uv, row.layer);
         if (seen <= 0 || !isOneSurface(seen, min(length(point), dmax))) { return false; }
 
         float3 nearer = origin + direction * distance / 2;
         if (nearer.z >= 0) { return true; }
-        float2 shift = (project(nearer, row) - uv) * float2(size());
+        float2 shift = (project(nearer, row.intrinsics) - uv) * float2(size());
         if (length(shift) <= leastShift) { return true; }
         float beside = at(uv - normalize(shift) / float2(size()), row.layer);
         if (beside <= 0 || beside >= seen || isOneSurface(beside, seen)) { return true; }
         float3 outline = origin + direction * beside;
-        return outline.z >= 0 || length((project(outline, row) - uv) * float2(size())) <= leastShift;
-    }
-
-private:
-    static float2 project(float3 point, constant SliceRow &row) {
-        return row.intrinsics.zw + row.intrinsics.xy * float2(point.x, -point.y) / -point.z;
+        return outline.z >= 0 || length((project(outline, row.intrinsics) - uv) * float2(size())) <= leastShift;
     }
 };
 
@@ -64,7 +59,7 @@ kernel void march(constant FrameUniforms &frame [[buffer(0)]],
             float3 direction = (row.sliceFromNow * float4(ray, 0)).xyz;
             float3 point = origin + direction * row.reach;
             if (point.z > -nearestProjectable) { open = false; continue; }
-            float2 uv = row.intrinsics.zw + row.intrinsics.xy * float2(point.x, -point.y) / -point.z;
+            float2 uv = project(point, row.intrinsics);
             if (any(uv < 0) || any(uv >= 1)) { open = false; continue; }
             texel = min(uint2(uv * float2(size)), size - 1);
             rho = length(point);

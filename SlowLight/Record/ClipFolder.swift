@@ -11,7 +11,7 @@ struct ClipFolder: Sendable {
 
     func startClip() throws -> URL {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? FileManager.default.removeItem(at: unfinished)
+        discardUnfinished()
         return unfinished
     }
 
@@ -24,7 +24,7 @@ struct ClipFolder: Sendable {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
         let kept = directory.appending(path: "Slow Light \(formatter.string(from: now)).mov")
-        try? FileManager.default.removeItem(at: kept)
+        delete(kept)
         try FileManager.default.moveItem(at: clip, to: kept)
         return kept
     }

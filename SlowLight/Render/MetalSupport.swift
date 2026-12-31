@@ -1,9 +1,12 @@
+import Foundation
 import Metal
 import simd
 
-enum RenderError: Error {
+enum RenderError: LocalizedError {
     case missingFunction(String)
     case outOfResources
+
+    var errorDescription: String? { "The picture could not be drawn." }
 }
 
 extension MTLDevice {
