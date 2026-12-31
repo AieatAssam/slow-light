@@ -10,8 +10,8 @@ struct SyntheticScene: Sendable {
 
     static let room = SyntheticScene { time in
         furniture + [
-            clock(at: SIMD3(1.10, 1.66, -4.84), size: 0.68, time), clock(at: SIMD3(0.15, 1.035, -0.92), size: 0.17, time),
-            tram(time), person(time), cat(time),
+            clock(at: SIMD3(1.10, 1.66, -4.84), size: 0.68, time), clock(at: SIMD3(0.149, 1.035, -0.92), size: 0.17, time),
+            tram(time), person(time), cat(time), juggledBall(time),
         ]
     }
 }
@@ -138,7 +138,7 @@ private func clock(at centre: SIMD3<Double>, size: Double, _ time: Double) -> [S
 /// Shuttles along the desk. Any faster and the hits within the march's tolerance trail it as a second outline.
 private func tram(_ time: Double) -> [ScenePrimitive] {
     let paint = SIMD3(0.86, 0.46, 0.06), cream = SIMD3(0.86, 0.66, 0.36), dark = SIMD3(0.04, 0.05, 0.07)
-    let x = 0.10 * sin(2 * .pi * time / 17)
+    let x = 0.10 * sin(2 * .pi * time / 20)
     func at(_ along: Double, _ y: Double, _ z: Double) -> SIMD3<Double> { SIMD3(x + along, 0.87 + y, -0.77 + z) }
     return [
         .box(at(0, 0.034, 0), SIMD3(0.20, 0.036, 0.06), paint),
@@ -152,11 +152,11 @@ private func tram(_ time: Double) -> [ScenePrimitive] {
 private func person(_ time: Double) -> [ScenePrimitive] {
     let skin = SIMD3(0.62, 0.36, 0.23), jeans = SIMD3(0.07, 0.12, 0.24), hair = SIMD3(0.05, 0.025, 0.015)
     let jumper = SIMD3(0.07, 0.22, 0.30), shoe = SIMD3(0.75, 0.73, 0.70), ink = SIMD3(0.02, 0.015, 0.015)
-    let lean = 0.056 * sin(2 * .pi * time / 3.1)
+    let lean = 0.036 * sin(2 * .pi * time / 3.9)
     func at(_ x: Double, _ y: Double, _ z: Double) -> SIMD3<Double> { SIMD3(0.2 + x + lean * y, y, -3.95 + z) }
 
     let elbow = at(-0.40, 1.36, 0)
-    let wave = 0.05 + 0.45 * sin(2 * .pi * time / 3.7)
+    let wave = 0.05 + 0.40 * sin(2 * .pi * time / 4.3)
     let hand = elbow + 0.27 * SIMD3(-sin(wave), cos(wave), 0)
     let fingers = hand + 0.09 * SIMD3(-sin(wave), cos(wave), 0)
     return [
@@ -205,4 +205,11 @@ private func cat(_ time: Double) -> [ScenePrimitive] {
         .ball(at(-0.036, 0.10, 0.085), 0.025, chest),
         .ball(at(0.036, 0.10, 0.085), 0.025, chest),
     ]
+}
+
+/// Beside the picture: the sensor sees wider than an upright screen shows. Fast and far from its background, it gives
+/// the march the case that the visible movers avoid.
+private func juggledBall(_ time: Double) -> [ScenePrimitive] {
+    let flight = (time / 0.83).truncatingRemainder(dividingBy: 1)
+    return [.ball(SIMD3(0.76, 0.55 + 0.85 * 4 * flight * (1 - flight), -1.7), 0.07, SIMD3(0.20, 0.45, 0.16))]
 }
