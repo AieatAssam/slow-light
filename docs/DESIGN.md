@@ -149,6 +149,7 @@ enum SourceEvent { case frame(CapturedFrame), trackingLimited(at: Double), expos
 @MainActor protocol FrameSource: AnyObject {
     func start(_ sink: @escaping @MainActor (SourceEvent) -> Void) throws
     func stop()
+    func keepExposure(_ isKept: Bool)           // while recording; only the camera does anything
 }
 @MainActor protocol FrameClock: AnyObject {         // LiveClock (CADisplayLink at 30), ScriptedClock (tests)
     func start(_ tick: @escaping @MainActor (Double) -> Void)
@@ -174,7 +175,7 @@ indirect enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double, f
 - **Still but lost:** a phone propped up before a plain wall is the main use, and ARKit then reports limited tracking for as long as it stands
   there. So `ARKitSource` also asks CoreMotion, which needs no permission. `Stillness`: rotation under 0.02 rad/s and acceleration under 0.02 g for
   0.5 s. It is fed all the time, or its half second would outlast the gate's patience at every short loss. Limited and still gives a frame
-  with `pose == nil`. After a bump, such as a tap on Record, 0.1 s is enough, or the bump would outlast that patience too. Limited and moving gives `.trackingLimited`. The sensors cannot see a slow slide at constant speed.
+  with `pose == nil`. After a bump, such as a tap on Record, 0.1 s is enough, or the bump would outlast that patience too. Only a full 0.5 s earns that, so a hand never passes. Limited and moving gives `.trackingLimited`. The sensors cannot see a slow slide at constant speed.
 - **Relocalisation:** refused. History is cleared at an interruption, so the old coordinates are worth nothing, and ARKit would report limited
   tracking while it looks for them.
 - **ExposureLock:** when the phone is tracked or still, and the device has not been adjusting exposure or white balance for 0.5 s, lock both and
@@ -352,7 +353,7 @@ actor VideoRecorder {
     func start(writing: URL, size: CGSize, onFailure:) throws -> RecordingInlet    // H.264 .mov, no audio, one consumer loop
     func finish() async throws -> RecordingResult           // drains the stream, then finishWriting
 }
-struct PhotosSaver: Sendable { var save: @Sendable (URL) async throws -> Void }    // add-only permission inside
+struct PhotosSaver: Sendable { var save: @Sendable (URL) async throws -> Void; var isAllowed: @Sendable () -> Bool }    // save asks for add-only permission
 
 enum RecordingState: Equatable { case idle, starting, cancelling, recording(since: Date), finishing, saving(URL),
                                       unsaved(URL, UnsavedReason), saved, failed(String) }   // reason: photosDenied, photosFailed

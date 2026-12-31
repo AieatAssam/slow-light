@@ -33,10 +33,13 @@ struct Stillness {
         }
         let start = since ?? sample.time
         since = start
+        // Only a full wait earns the short one, or a hand that is calm for moments would count as still.
+        if sample.time - start >= Self.settleTime {
+            lastStill = sample.time
+            return true
+        }
         let isBump = lastStill.map { start - $0 <= Self.longestBump } ?? false
-        guard sample.time - start >= (isBump ? Self.settleTimeAfterBump : Self.settleTime) else { return false }
-        lastStill = sample.time
-        return true
+        return isBump && sample.time - start >= Self.settleTimeAfterBump
     }
 }
 

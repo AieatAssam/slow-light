@@ -33,6 +33,16 @@ import Testing
         if bumped == 1 { #expect(Double(lost.count) / 30 < TrackingGate.patience) }
     }
 
+    @Test func aHandThatIsCalmForMomentsIsNotStill() {
+        var stillness = Stillness()
+        let still = (0...300).filter { frame in
+            let isMoving = frame >= 60 && frame % 6 == 0
+            return stillness.isStill(
+                at: Double(frame) / 30, MotionSample(time: Double(frame) / 30, turning: isMoving ? 0.1 : 0, acceleration: 0))
+        }
+        #expect(still.last! < 60 + 20)
+    }
+
     @Test func sensorsThatSayNothingProveNothing() {
         #expect(stillSince { _ in nil } == nil)
         #expect(stillSince { _ in MotionSample(time: 0, turning: 0, acceleration: 0) } == nil)
