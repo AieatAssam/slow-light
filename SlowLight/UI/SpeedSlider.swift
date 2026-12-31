@@ -53,8 +53,11 @@ extension SpeedOfLight {
 
     var spoken: String {
         switch self {
-        case .finite(1): "1 metre per second"
-        case .finite(let c): "\(c.formatted(.number.precision(.fractionLength(0...1)))) metres per second"
+        case .finite(let c):
+            switch (c * 10).rounded() / 10 {
+            case 1: "1 metre per second"
+            case let shown: "\(shown.formatted(.number.precision(.fractionLength(0...1)))) metres per second"
+            }
         case .real: "Real, no delay"
         }
     }

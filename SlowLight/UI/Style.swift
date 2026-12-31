@@ -95,5 +95,5 @@ extension Double {
     var seconds: String { formatted(.number.precision(.fractionLength(0...2))) }
 
     /// "2.5 seconds", or "1 second".
-    var inSeconds: String { "\(seconds) \(self == 1 ? "second" : "seconds")" }
+    var inSeconds: String { "\(seconds) \((self * 100).rounded() == 100 ? "second" : "seconds")" }
 }
