@@ -1,0 +1,12 @@
+.DS_Store
+/build/
+/.worktrees/
+/.audit/
+todo.md
+.claude/settings.local.json
+xcuserdata/
+*.xcuserstate
+*.ipa
+*.p8
+*.p12
+*.mobileprovision
