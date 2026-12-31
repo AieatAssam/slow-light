@@ -64,7 +64,8 @@ Prop the phone up, upright. Use `-stats YES`.
     An outline a few pixels off, or a hair-thin line of the wrong background, is a known limit of the depth picture. A second chair edge is not.
     If edges are doubled in check 16 but not in 15, note the distance of the chair. If both are doubled, compare `-smoothedDepth YES`.
 17. **Too fast.** Turn quickly. "Move more slowly for a fuller picture" appears, and goes away 1.5 s after you slow down.
-    If it comes up in check 15, the limit in `TrackingGate.swift` is too low.
+    Then step sideways at about 0.2 m a second. It appears again.
+    If it comes up in check 15 or 16, the limit in `TrackingGate.swift` is too low.
 18. **Lost tracking.** Hold the phone in your hand and cover the camera for 2 s. "Hold steady while your iPhone finds its place" appears and the
     picture stands still. Uncover it. The picture fills again. Do it once with a pulse running, which ends, and once while recording, which goes on.
 19. **A plain wall.** With `-stats YES`, prop the phone up before a blank wall so that the line says "tracking limited". The picture still fills, at about 30 fps,

@@ -460,8 +460,9 @@ Limited tracking of a moving phone skips frames, and after 0.25 s clears history
 (relocalisation) also clears it, and that frame starts the new one. Clearing ends the pulse. A recording goes on, with one long frame
 where tracking was lost. While it is lost nothing is drawn, so the picture stands still under the notice.
 A stop, a change of source and an interruption do draw: one dark picture, because what was on screen belongs to a session that is over.
-- `.moveSlower` is a hint only, when now differs from the oldest marched slice by over 30 degrees or 0.5 m. It was 25 degrees, which is
-  exactly what a slow pan of 10 degrees/s turns in the 2.5 s of c = 2, so the hint would have flickered in the case the app is made for.
+- `.moveSlower` is a hint only, when now differs from the oldest marched slice by over 30 degrees or 0.27 m. The limits lie just above what
+  the case the app is made for reaches in the 2.5 s of c = 2: 25 degrees at 10 degrees/s and 0.25 m at 0.1 m/s. The 0.5 m it was before let
+  a drift of 0.19 m/s double the edges without a word. See the sweep in section 14.
 - A notice stays for 1.5 s after its cause, long enough to read.
 - **Known limit:** a surface hidden from an older camera position cannot be recovered. It shows dark, and is not filled in.
   Panning leaves a dark band on the leading side: at c = 2, 10 degrees/s and a wall 3 m away, about a third of the picture. Slow panning is the use case.
@@ -531,6 +532,19 @@ The part without a match within 4 px has the same cause. A texel across an outli
 object's distance, so they are fetched with its parallax. The line of rug above the desk shows it: geometry predicts that it is 26 px out
 of place, and it is 26 to 27 in all four pictures. Over a plain background nobody sees this, over a pattern it is a thin wrong line.
 Only finer depth would cure it.
+
+**How fast a drift may be.** The same measure at c = 2 for a drift alone, worst of four moments. The gates hold up to 0.104 m/s, which is 0.26 m
+over the history. No notice limit from 0.27 m up keeps every drift below it inside the gates, so the limit is 0.27 m, the lowest that leaves
+0.1 m/s alone, and there is no test of a drift just under it. Near edges miss there by 0.3 points.
+
+| Drift | Over the history | Away (0.5%) | Near (7%) | Near, within a texel (3%) |
+|---|---|---|---|---|
+| 0.104 m/s | 0.26 m | 0.39% | 6.6% | 2.1% |
+| 0.107 m/s | 0.27 m | 0.43% | 7.3% | 2.5% |
+| 0.12 m/s | 0.30 m | 0.53% | 8.1% | 2.6% |
+| 0.14 m/s | 0.35 m | 0.55% | 6.8% | 3.0% |
+| 0.19 m/s | 0.48 m | 0.84% | 8.4% | 3.8% |
+
 A surface beyond 5 m shifts by a few pixels under drift, because it is taken to be at 5 m.
 
 **UI tests (simulator, launch arguments):** unsupported → demo; denied → demo; first run once; countdown appears and ends; slider, pulse,

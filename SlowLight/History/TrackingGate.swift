@@ -22,8 +22,9 @@ struct TrackingGate: Sendable {
     static let jump = (metres: 0.3, degrees: 15.0)
     /// From slices taken without a place, on trust that the phone lay still.
     static let still = (metres: 0.02, degrees: 1.0)
-    /// From the oldest slice in use. A slow pan of 10 degrees a second turns 25 at the default speed of light.
-    static let strayed = (metres: 0.5, degrees: 30.0)
+    /// From the oldest slice in use. At the default speed of light, a slow pan of 10 degrees a second turns 25, and a slow
+    /// drift of 0.1 m a second moves 0.25 m. Edges begin to double just above that.
+    static let strayed = (metres: 0.27, degrees: 30.0)
     /// Long enough to read, when the cause is over after one frame.
     static let noticeTime = 1.5
 
