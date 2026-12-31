@@ -14,9 +14,10 @@ jobs:
       - name: Install Metal toolchain
         run: xcrun -sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Run unit and UI tests in the simulator
+        timeout-minutes: 35 # ends before the job does, so that the log below is still uploaded
         run: sh tools/verify.sh
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: failure() || cancelled()
         with:
           name: verify
           path: build/verify
