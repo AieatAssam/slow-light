@@ -87,6 +87,7 @@ struct EngineStats: Equatable, Sendable {
         stats = EngineStats()
         gate = TrackingGate()
         forget()
+        goDark()
     }
 
     /// Sends a virtual flash from the phone. Does nothing at the real speed, where it would be over at once.
@@ -155,6 +156,7 @@ struct EngineStats: Equatable, Sendable {
             stats.exposureLocked = false
             gate = TrackingGate()
             forget()
+            goDark()
             onSourceEvent?(event)
         case .failed:
             onSourceEvent?(event)
@@ -228,6 +230,19 @@ struct EngineStats: Equatable, Sendable {
         view?.draw()
         painter.paint = nil
         try result.get()
+    }
+
+    /// A new session can report limited tracking for seconds, and would otherwise do so under the old one's last picture.
+    private func goDark() {
+        painter.paint = { [queue] view in
+            guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
+                  let commands = queue.makeCommandBuffer() else { return }
+            commands.makeRenderCommandEncoder(descriptor: pass)?.endEncoding()
+            commands.present(drawable)
+            commands.commit()
+        }
+        view?.draw()
+        painter.paint = nil
     }
 
     private func publish() {

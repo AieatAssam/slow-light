@@ -434,6 +434,7 @@ enum TrackingVerdict: Equatable { case accept, skip, restart }      // skip and 
 Limited tracking skips frames, and after 0.25 s clears history once. A jump over 0.3 m or 15 degrees from the newest slice
 (relocalisation) also clears it, and that frame starts the new one. Clearing ends the pulse. A recording goes on, with one long frame
 where tracking was limited. While tracking is limited nothing is drawn, so the picture stands still under the notice.
+A stop, a change of source and an interruption do draw: one dark picture, because what was on screen belongs to a session that is over.
 - `.moveSlower` is a hint only, when now differs from the oldest marched slice by over 30 degrees or 0.5 m. It was 25 degrees, which is
   exactly what a slow pan of 10 degrees/s turns in the 2.5 s of c = 2, so the hint would have flickered in the case the app is made for.
 - A notice stays for 1.5 s after its cause, long enough to read.
