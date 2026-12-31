@@ -65,8 +65,8 @@ typedef enum {
 } SurfaceKind;
 
 typedef struct {
-    simd_float4 a;       // box: centre, yaw. capsule: one end, radius
-    simd_float4 b;       // box: half size. capsule: other end
+    simd_float4 a;       // box: centre, cosine of its yaw. capsule: one end, radius
+    simd_float4 b;       // box: half size, sine of its yaw. capsule: other end
     simd_float4 colour;  // linear rgb; already encoded rgb for SurfaceUnlit
     uint32_t shape;
     uint32_t surface;
@@ -74,9 +74,15 @@ typedef struct {
 } ScenePrimitive;
 
 typedef struct {
+    simd_float4 bound;  // sphere around the group's primitives: centre, radius
+    uint32_t first, count;
+    uint32_t pad[2];
+} SceneGroup;
+
+typedef struct {
     simd_float4x4 worldFromCamera;
     simd_float4 intrinsics;  // fu fv cu cv
-    uint32_t primitiveCount;
+    uint32_t groupCount;
     uint32_t pad[3];
 } SceneUniforms;
 

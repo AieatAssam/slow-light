@@ -76,7 +76,7 @@ struct SceneCaster: Sendable {
     }
 
     private static func box(_ p: ScenePrimitive, _ origin: SIMD3<Double>, _ ray: SIMD3<Double>) -> Double? {
-        let c = cos(Double(p.a.w)), s = sin(Double(p.a.w))
+        let c = Double(p.a.w), s = Double(p.b.w)
         func local(_ v: SIMD3<Double>) -> SIMD3<Double> { SIMD3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z) }
         let o = local(origin - SIMD3(Double(p.a.x), Double(p.a.y), Double(p.a.z))), d = local(ray)
         var enter = -Double.infinity, leave = Double.infinity

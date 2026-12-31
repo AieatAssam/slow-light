@@ -10,7 +10,10 @@ import simd
         let table, march: any MTLBuffer
     }
 
+    static let targetFormat = MTLPixelFormat.bgra8Unorm
+
     private let ingestColour, ingestDepth, march: any MTLComputePipelineState
+    private let composite: any MTLRenderPipelineState
     private let slots: [Slot]
 
     init(device: any MTLDevice) throws {
@@ -18,6 +21,11 @@ import simd
         ingestColour = try device.makeComputePipeline("ingest_colour", in: library)
         ingestDepth = try device.makeComputePipeline("ingest_depth", in: library)
         march = try device.makeComputePipeline("march", in: library)
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.vertexFunction = library.makeFunction(name: "composite_vertex")
+        descriptor.fragmentFunction = library.makeFunction(name: "composite_fragment")
+        descriptor.colorAttachments[0].pixelFormat = Self.targetFormat
+        composite = try device.makeRenderPipelineState(descriptor: descriptor)
         slots = try (0..<Self.framesInFlight).map { _ in
             let tableLength = Self.rowsOffset + HistoryRing.capacity * MemoryLayout<SliceRow>.stride
             guard let table = device.makeBuffer(length: tableLength, options: .storageModeShared),
@@ -62,6 +70,30 @@ import simd
         encoder.dispatch(march, width: DepthGrid.width, height: DepthGrid.height)
         encoder.endEncoding()
         return slot.march
+    }
+
+    /// Draws the frame last marched in `slot`, upright and cropped to fill `target`.
+    func encodeComposite(
+        _ plan: MarchPlan, ring: HistoryRing, slot: Int, to target: any MTLTexture, _ commands: any MTLCommandBuffer
+    ) throws {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { throw RenderError.outOfResources }
+        let transform = DisplayTransform(
+            viewAspect: Double(target.width) / Double(target.height),
+            sensorAspect: Double(HistoryRing.colourWidth) / Double(HistoryRing.colourHeight))
+        var uniforms = FrameUniforms(plan)
+        uniforms.sensorFromView = SIMD4(lowHalf: transform.matrix.columns.0, highHalf: transform.matrix.columns.1)
+        uniforms.sensorOffset = transform.offset
+        encoder.setRenderPipelineState(composite)
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
+        encoder.setFragmentBuffer(slots[slot].table, offset: Self.rowsOffset, index: 1)
+        encoder.setFragmentBuffer(slots[slot].march, offset: 0, index: 2)
+        encoder.setFragmentTextures([ring.luma, ring.chroma, ring.radialDepth], range: 0..<3)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
     }
 }
 

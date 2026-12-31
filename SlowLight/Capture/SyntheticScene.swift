@@ -3,10 +3,13 @@ import simd
 
 /// World space in metres: x right, y up, the camera looks along -z from `CameraPath.position`.
 struct SyntheticScene: Sendable {
-    let primitives: @Sendable (_ time: Double) -> [ScenePrimitive]
+    /// Things close together share a group, so that most rays can skip them at once.
+    let groups: @Sendable (_ time: Double) -> [[ScenePrimitive]]
+
+    func primitives(_ time: Double) -> [ScenePrimitive] { groups(time).flatMap(\.self) }
 
     static let room = SyntheticScene { time in
-        furniture + pendulum(time) + person(time) + cat(time)
+        furniture + [pendulum(time), person(time), cat(time)]
     }
 }
 
@@ -16,7 +19,7 @@ extension ScenePrimitive {
         _ surface: SurfaceKind = SurfacePlain, yaw: Double = 0
     ) -> ScenePrimitive {
         ScenePrimitive(
-            a: SIMD4<Float>(SIMD4(centre, yaw)), b: SIMD4<Float>(SIMD4(size / 2, 0)),
+            a: SIMD4<Float>(SIMD4(centre, cos(yaw))), b: SIMD4<Float>(SIMD4(size / 2, sin(yaw))),
             colour: SIMD4<Float>(SIMD4(colour, 1)), shape: ShapeBox.rawValue, surface: surface.rawValue, pad: (0, 0))
     }
 
@@ -36,29 +39,50 @@ extension ScenePrimitive {
     }
 }
 
-private let furniture: [ScenePrimitive] = {
+extension SceneGroup {
+    init(_ primitives: [ScenePrimitive], first: Int) {
+        var low = SIMD3<Float>(repeating: .infinity), high = -low
+        for p in primitives {
+            let a = SIMD3(p.a.x, p.a.y, p.a.z), b = SIMD3(p.b.x, p.b.y, p.b.z)
+            if p.shape == ShapeBox.rawValue {
+                let around = max(b.x, b.z) * (p.b.w == 0 ? 1 : Float(2).squareRoot())
+                let reach = p.b.w == 0 ? b : SIMD3(around, b.y, around)
+                low = simd_min(low, a - reach)
+                high = simd_max(high, a + reach)
+            } else {
+                low = simd_min(low, simd_min(a, b) - p.a.w)
+                high = simd_max(high, simd_max(a, b) + p.a.w)
+            }
+        }
+        self.init(
+            bound: SIMD4((low + high) / 2, simd_length(high - low) / 2 + 0.001), first: UInt32(first),
+            count: UInt32(primitives.count), pad: (0, 0))
+    }
+}
+
+private let furniture: [[ScenePrimitive]] = {
     let plaster = SIMD3(0.62, 0.66, 0.60), sofa = SIMD3(0.10, 0.26, 0.28), walnut = SIMD3(0.27, 0.14, 0.07)
     let cushion = SIMD3(0.78, 0.42, 0.10), leaf = SIMD3(0.08, 0.28, 0.10), brass = SIMD3(0.55, 0.38, 0.14)
-    var scene: [ScenePrimitive] = [
+    let shell: [ScenePrimitive] = [
         .box(SIMD3(0, -0.05, -1.95), SIMD3(4.4, 0.1, 5.9), SIMD3(0.24, 0.12, 0.06), SurfaceWood),
         .box(SIMD3(0, 2.65, -1.95), SIMD3(4.4, 0.1, 5.9), SIMD3(0.80, 0.78, 0.74), SurfaceWall),
         .box(SIMD3(0, 1.3, -4.95), SIMD3(4.4, 2.6, 0.1), plaster, SurfaceWall),
         .box(SIMD3(-2.25, 1.3, -1.95), SIMD3(0.1, 2.6, 5.9), plaster, SurfaceWall),
         .box(SIMD3(2.25, 1.3, -1.95), SIMD3(0.1, 2.6, 5.9), plaster, SurfaceWall),
         .box(SIMD3(0, 0.05, -4.89), SIMD3(4.4, 0.1, 0.02), SIMD3(0.8, 0.78, 0.72)),
-
         .box(SIMD3(-0.1, 0.006, -3.65), SIMD3(2.5, 0.012, 1.5), SIMD3(0.42, 0.10, 0.08), SurfaceRug),
+    ]
+    let seat: [ScenePrimitive] = [
         .box(SIMD3(-0.62, 1.68, -4.88), SIMD3(1.1, 0.95, 0.04), SIMD3(0.8, 0.8, 0.8), SurfaceWindow),
         .box(SIMD3(-0.62, 1.18, -4.84), SIMD3(1.24, 0.04, 0.12), SIMD3(0.8, 0.78, 0.72)),
-        .box(SIMD3(1.02, 1.72, -4.87), SIMD3(0.62, 0.78, 0.04), SIMD3(1, 1, 1), SurfaceArt),
-
         .box(SIMD3(-0.62, 0.27, -4.42), SIMD3(1.5, 0.26, 0.78), sofa),
         .box(SIMD3(-0.62, 0.62, -4.72), SIMD3(1.5, 0.52, 0.2), sofa),
         .box(SIMD3(-1.32, 0.40, -4.42), SIMD3(0.16, 0.5, 0.8), sofa * 0.9),
         .box(SIMD3(0.08, 0.40, -4.42), SIMD3(0.16, 0.5, 0.8), sofa * 0.9),
         .box(SIMD3(-1.0, 0.58, -4.52), SIMD3(0.36, 0.34, 0.12), cushion, yaw: 0.35),
         .box(SIMD3(-0.25, 0.57, -4.52), SIMD3(0.34, 0.32, 0.12), SIMD3(0.75, 0.70, 0.60), yaw: -0.3),
-
+    ]
+    let table: [ScenePrimitive] = [
         .box(SIMD3(-0.72, 0.36, -3.55), SIMD3(0.8, 0.04, 0.46), walnut),
         .capsule(SIMD3(-1.06, 0.03, -3.38), SIMD3(-1.03, 0.33, -3.4), 0.02, walnut),
         .capsule(SIMD3(-0.38, 0.03, -3.38), SIMD3(-0.41, 0.33, -3.4), 0.02, walnut),
@@ -66,25 +90,29 @@ private let furniture: [ScenePrimitive] = {
         .capsule(SIMD3(-0.38, 0.03, -3.72), SIMD3(-0.41, 0.33, -3.7), 0.02, walnut),
         .box(SIMD3(-0.88, 0.40, -3.55), SIMD3(0.24, 0.035, 0.17), SIMD3(0.12, 0.24, 0.42), yaw: 0.3),
         .capsule(SIMD3(-0.56, 0.41, -3.5), SIMD3(-0.56, 0.44, -3.5), 0.035, SIMD3(0.82, 0.80, 0.75)),
-
+        .ball(SIMD3(-0.62, 0.15, -2.75), 0.15, SIMD3(0.75, 0.03, 0.02)),
+    ]
+    let shelf: [ScenePrimitive] = [
+        .box(SIMD3(1.02, 1.72, -4.87), SIMD3(0.62, 0.78, 0.04), SIMD3(1, 1, 1), SurfaceArt),
         .box(SIMD3(1.12, 0.26, -4.62), SIMD3(1.1, 0.42, 0.42), walnut * 1.3),
         .box(SIMD3(1.12, 0.27, -4.41), SIMD3(0.98, 0.26, 0.02), SIMD3(1, 1, 1), SurfaceBooks),
         .box(SIMD3(1.02, 0.80, -4.66), SIMD3(0.86, 0.52, 0.04), SIMD3(0.006, 0.006, 0.008), SurfaceBlackGlass),
         .box(SIMD3(1.02, 0.50, -4.66), SIMD3(0.3, 0.05, 0.16), SIMD3(0.02, 0.02, 0.02)),
-
+    ]
+    let lamp: [ScenePrimitive] = [
         .capsule(SIMD3(-1.52, 0.02, -4.55), SIMD3(-1.52, 1.45, -4.55), 0.016, brass),
         .capsule(SIMD3(-1.52, 1.50, -4.55), SIMD3(-1.52, 1.62, -4.55), 0.15, SIMD3(0.99, 0.87, 0.64), SurfaceUnlit),
-
-        .ball(SIMD3(-0.62, 0.15, -2.75), 0.15, SIMD3(0.75, 0.03, 0.02)),
+    ]
+    var plant: [ScenePrimitive] = [
         .capsule(SIMD3(1.35, 0.12, -3.6), SIMD3(1.35, 0.26, -3.6), 0.13, SIMD3(0.72, 0.68, 0.60)),
     ]
     for i in 0..<9 {
         let turn = Double(i) * 2.4, lean = 0.12 + 0.035 * Double(i % 4), height = 0.75 + 0.07 * Double(i % 5)
-        scene.append(.capsule(
+        plant.append(.capsule(
             SIMD3(1.35, 0.36, -3.6), SIMD3(1.35 + lean * 1.8 * cos(turn), height, -3.6 + lean * 1.8 * sin(turn)),
             0.026, leaf * (0.8 + 0.12 * Double(i % 4))))
     }
-    return scene
+    return [shell, seat, table, shelf, lamp, plant]
 }()
 
 /// Crosses the middle of the picture at 0.75 m, at about 1 m/s.
@@ -93,7 +121,7 @@ private func pendulum(_ time: Double) -> [ScenePrimitive] {
     let hook = SIMD3(0.0, 2.6, -0.75)
     let bob = hook + 1.36 * SIMD3(sin(angle), -cos(angle), 0)
     return [
-        .capsule(hook, bob, 0.0025, SIMD3(0.5, 0.45, 0.35)),
+        .capsule(hook, bob, 0.005, SIMD3(0.5, 0.45, 0.35)),
         .ball(bob, 0.05, SIMD3(0.95, 0.60, 0.05)),
     ]
 }

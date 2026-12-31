@@ -7,9 +7,21 @@ struct Surface {
     uint index;
 };
 
-static float3 turned(float3 v, float yaw) {
-    float c = cos(yaw), s = sin(yaw);
+struct Scene {
+    constant ScenePrimitive *primitives;
+    constant SceneGroup *groups;
+    uint groupCount;
+};
+
+static float3 turned(float3 v, float c, float s) {
     return float3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
+}
+
+/// Whether the ray comes within `margin` of the group before `range`.
+static bool passesNear(constant SceneGroup &group, float3 origin, float3 ray, float range, float margin) {
+    float3 away = group.bound.xyz - origin;
+    float reach = group.bound.w + margin;
+    return length_squared(away - ray * clamp(dot(away, ray), 0.0f, range)) <= reach * reach;
 }
 
 static float2 boxSpan(float3 origin, float3 ray, float3 halfSize) {
@@ -47,29 +59,33 @@ static float capsuleHit(float3 origin, float3 ray, float3 a, float3 b, float rad
     return nearest;
 }
 
-static Surface trace(float3 origin, float3 ray, constant ScenePrimitive *primitives, uint count) {
+static Surface trace(float3 origin, float3 ray, Scene scene) {
     Surface best = { INFINITY, float3(0), float3(0), 0 };
-    for (uint i = 0; i < count; i++) {
-        constant ScenePrimitive &p = primitives[i];
-        float t;
-        if (p.shape == ShapeBox) {
-            float2 span = boxSpan(turned(origin - p.a.xyz, p.a.w), turned(ray, p.a.w), p.b.xyz);
-            t = span.x <= span.y && span.x > 0 ? span.x : INFINITY;
-        } else {
-            t = capsuleHit(origin, ray, p.a.xyz, p.b.xyz, p.a.w);
+    for (uint g = 0; g < scene.groupCount; g++) {
+        constant SceneGroup &group = scene.groups[g];
+        if (!passesNear(group, origin, ray, 1000, 0)) { continue; }
+        for (uint i = group.first; i < group.first + group.count; i++) {
+            constant ScenePrimitive &p = scene.primitives[i];
+            float t;
+            if (p.shape == ShapeBox) {
+                float2 span = boxSpan(turned(origin - p.a.xyz, p.a.w, p.b.w), turned(ray, p.a.w, p.b.w), p.b.xyz);
+                t = span.x <= span.y && span.x > 0 ? span.x : INFINITY;
+            } else {
+                t = capsuleHit(origin, ray, p.a.xyz, p.b.xyz, p.a.w);
+            }
+            if (t < best.distance) { best.distance = t; best.index = i; }
         }
-        if (t < best.distance) { best.distance = t; best.index = i; }
     }
     if (isinf(best.distance)) { return best; }
-    constant ScenePrimitive &p = primitives[best.index];
+    constant ScenePrimitive &p = scene.primitives[best.index];
     float3 point = origin + ray * best.distance;
     if (p.shape == ShapeBox) {
-        best.local = turned(point - p.a.xyz, p.a.w);
+        best.local = turned(point - p.a.xyz, p.a.w, p.b.w);
         float3 q = abs(best.local) - p.b.xyz;
         float outermost = max3(q.x, q.y, q.z);
         float3 normal = q.x == outermost ? float3(sign(best.local.x), 0, 0)
             : q.y == outermost ? float3(0, sign(best.local.y), 0) : float3(0, 0, sign(best.local.z));
-        best.normal = turned(normal, -p.a.w);
+        best.normal = turned(normal, p.a.w, -p.b.w);
     } else {
         float3 axis = p.b.xyz - p.a.xyz;
         float lengthSquared = dot(axis, axis);
@@ -81,24 +97,28 @@ static Surface trace(float3 origin, float3 ray, constant ScenePrimitive *primiti
 }
 
 /// How much light reaches `point`, with edges that soften with distance from the blocker.
-static float lightReaching(float3 point, float3 toLight, float range, constant ScenePrimitive *primitives, uint count) {
+static float lightReaching(float3 point, float3 toLight, float range, Scene scene) {
     float light = 1;
-    for (uint i = 0; i < count; i++) {
-        constant ScenePrimitive &p = primitives[i];
-        if (p.surface == SurfaceWall || p.surface == SurfaceUnlit) { continue; }
-        if (p.shape == ShapeBox) {
-            float2 span = boxSpan(turned(point - p.a.xyz, p.a.w), turned(toLight, p.a.w), p.b.xyz);
-            float inside = min(span.y, range) - max(span.x, 0.0f);
-            if (inside > 0) { light *= 1 - smoothstep(0, 0.02 + 0.12 * max(span.x, 0.0f), inside); }
-        } else {
-            float3 axis = p.b.xyz - p.a.xyz, from = point - p.a.xyz;
-            float aa = dot(axis, axis), ar = dot(axis, toLight), af = dot(axis, from), rf = dot(toLight, from);
-            float denominator = aa - ar * ar;
-            float along = aa > 0 ? saturate(denominator > 1e-6 ? (af - ar * rf) / denominator : 0) : 0;
-            float t = clamp(along * ar - rf, 0.0f, range);
-            float miss = length(from + toLight * t - axis * along);
-            float blur = 0.01 + 0.06 * t;
-            light *= 1 - (1 - smoothstep(p.a.w - blur, p.a.w + blur, miss)) * smoothstep(0.0f, 0.05f, t);
+    for (uint g = 0; g < scene.groupCount; g++) {
+        constant SceneGroup &group = scene.groups[g];
+        if (!passesNear(group, point, toLight, range, 0.01 + 0.06 * range)) { continue; }
+        for (uint i = group.first; i < group.first + group.count; i++) {
+            constant ScenePrimitive &p = scene.primitives[i];
+            if (p.surface == SurfaceWall || p.surface == SurfaceUnlit) { continue; }
+            if (p.shape == ShapeBox) {
+                float2 span = boxSpan(turned(point - p.a.xyz, p.a.w, p.b.w), turned(toLight, p.a.w, p.b.w), p.b.xyz);
+                float inside = min(span.y, range) - max(span.x, 0.0f);
+                if (inside > 0) { light *= 1 - smoothstep(0, 0.02 + 0.12 * max(span.x, 0.0f), inside); }
+            } else {
+                float3 axis = p.b.xyz - p.a.xyz, from = point - p.a.xyz;
+                float aa = dot(axis, axis), ar = dot(axis, toLight), af = dot(axis, from), rf = dot(toLight, from);
+                float denominator = aa - ar * ar;
+                float along = aa > 0 ? saturate(denominator > 1e-6 ? (af - ar * rf) / denominator : 0) : 0;
+                float t = clamp(along * ar - rf, 0.0f, range);
+                float miss = length(from + toLight * t - axis * along);
+                float blur = 0.01 + 0.06 * t;
+                light *= 1 - (1 - smoothstep(p.a.w - blur, p.a.w + blur, miss)) * smoothstep(0.0f, 0.05f, t);
+            }
         }
     }
     return light;
@@ -165,10 +185,10 @@ static float3 paint(constant ScenePrimitive &p, Surface s, thread float &emissio
     }
 }
 
-static float3 shade(float3 origin, float3 ray, constant ScenePrimitive *primitives, uint count) {
-    Surface s = trace(origin, ray, primitives, count);
+static float3 shade(float3 origin, float3 ray, Scene scene) {
+    Surface s = trace(origin, ray, scene);
     if (isinf(s.distance)) { return float3(0); }
-    constant ScenePrimitive &p = primitives[s.index];
+    constant ScenePrimitive &p = scene.primitives[s.index];
     if (p.surface == SurfaceUnlit) { return p.colour.rgb; }
 
     float emission = 0;
@@ -181,7 +201,7 @@ static float3 shade(float3 origin, float3 ray, constant ScenePrimitive *primitiv
     float range = length(away);
     float3 toLight = away / range;
     float facing = saturate(dot(s.normal, toLight));
-    float reaching = facing > 0 ? lightReaching(point, toLight, range, primitives, count) : 0;
+    float reaching = facing > 0 ? lightReaching(point, toLight, range, scene) : 0;
     float3 key = float3(1.0, 0.90, 0.76) * 3.6 * facing * reaching / (1 + range * range);
 
     float3 fromWindow = float3(-0.55, 1.6, -4.8) - point;
@@ -193,39 +213,43 @@ static float3 shade(float3 origin, float3 ray, constant ScenePrimitive *primitiv
     return pow(saturate(colour / (1 + 0.25 * colour)), 1 / 2.2);
 }
 
-kernel void synthetic_colour(constant SceneUniforms &scene [[buffer(0)]],
+kernel void synthetic_colour(constant SceneUniforms &view [[buffer(0)]],
                              constant ScenePrimitive *primitives [[buffer(1)]],
+                             constant SceneGroup *groups [[buffer(2)]],
                              texture2d<float, access::write> luma [[texture(0)]],
                              texture2d<float, access::write> chroma [[texture(1)]],
                              uint2 at [[thread_position_in_grid]]) {
     if (at.x >= chroma.get_width() || at.y >= chroma.get_height()) { return; }
+    Scene scene = { primitives, groups, view.groupCount };
     float2 size = float2(luma.get_width(), luma.get_height());
     float2 mean = 0;
     for (uint i = 0; i < 4; i++) {
         uint2 pixel = at * 2 + uint2(i & 1, i >> 1);
-        float3 ray = cameraRay((float2(pixel) + 0.5) / size, scene.intrinsics);
-        float3 world = (scene.worldFromCamera * float4(ray, 0)).xyz;
-        float3 ycc = yccFromRGB(shade(scene.worldFromCamera.columns[3].xyz, world, primitives, scene.primitiveCount));
+        float3 ray = cameraRay((float2(pixel) + 0.5) / size, view.intrinsics);
+        float3 world = (view.worldFromCamera * float4(ray, 0)).xyz;
+        float3 ycc = yccFromRGB(shade(view.worldFromCamera.columns[3].xyz, world, scene));
         luma.write(ycc.x, pixel);
         mean += ycc.yz / 4;
     }
     chroma.write(float4(mean, 0, 0), at);
 }
 
-kernel void synthetic_depth(constant SceneUniforms &scene [[buffer(0)]],
+kernel void synthetic_depth(constant SceneUniforms &view [[buffer(0)]],
                             constant ScenePrimitive *primitives [[buffer(1)]],
+                            constant SceneGroup *groups [[buffer(2)]],
                             texture2d<float, access::write> planarDepth [[texture(0)]],
                             texture2d<uint, access::write> confidence [[texture(1)]],
                             uint2 at [[thread_position_in_grid]]) {
     if (at.x >= planarDepth.get_width() || at.y >= planarDepth.get_height()) { return; }
+    Scene scene = { primitives, groups, view.groupCount };
     float2 uv = (float2(at) + 0.5) / float2(planarDepth.get_width(), planarDepth.get_height());
-    float3 ray = cameraRay(uv, scene.intrinsics);
-    float3 world = (scene.worldFromCamera * float4(ray, 0)).xyz;
-    Surface s = trace(scene.worldFromCamera.columns[3].xyz, world, primitives, scene.primitiveCount);
+    float3 ray = cameraRay(uv, view.intrinsics);
+    float3 world = (view.worldFromCamera * float4(ray, 0)).xyz;
+    Surface s = trace(view.worldFromCamera.columns[3].xyz, world, scene);
     float z = isinf(s.distance) ? 100 : s.distance * -ray.z;
     uint trust = 2;
     if (!isinf(s.distance)) {
-        uint surface = primitives[s.index].surface;
+        uint surface = scene.primitives[s.index].surface;
         if (surface == SurfaceBlackGlass) { z = 0; trust = 0; }
         if (surface == SurfaceWindow) { trust = 0; }
     }

@@ -153,7 +153,7 @@ extension ARKitSource: @MainActor ARSessionDelegate {}      // delegateQueue = n
 @MainActor final class SyntheticSource: FrameSource {
     init(queue: any MTLCommandQueue, clock: any FrameClock, scene: SyntheticScene, camera: CameraPath)
 }
-struct SyntheticScene: Sendable { let primitives: @Sendable (Double) -> [ScenePrimitive] }   // .room; tests build their own
+struct SyntheticScene: Sendable { let groups: @Sendable (Double) -> [[ScenePrimitive]] }     // .room; tests build their own
 enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double, facingForwardAt: Double),
                             drift(metresPerSecond: Double, centredAt: Double) }    // a pan starting at t = 0 would leave the room
 ```
@@ -164,7 +164,8 @@ enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double, facingForw
   `if t < due - 0.25*p {reject}; due = (t - due > 0.25*p) ? t + p : due + p`, with `p = 1/30`.
 - **ExposureLock:** when tracking is normal and the device has not been adjusting exposure or white balance for 0.5 s, lock both and
   emit `.exposureLocked`; the engine clears history once so no slice predates the lock. Repeated after each interruption.
-- **Synthetic:** primitives (planes, spheres, boxes) are ray traced by a kernel into planar depth, confidence, Y and CbCr, on the
+- **Synthetic:** primitives (boxes, capsules) come in groups with a bounding sphere, so most rays skip most of the room. Without that the
+  room took longer than a frame on a busy Mac and the engine dropped frames. They are ray traced by a kernel into planar depth, confidence, Y and CbCr, on the
   engine's queue, from a pool of 3 texture sets. Its camera is rolled as a portrait phone's sensor is: camera x = world down,
   y = world right, z = towards the viewer. The room is asymmetric (red ball left, dark floor), so a wrong rotation is visible.
   The black TV gives no depth and the window gives low confidence, so repair always runs and some texels stay unknown.
@@ -203,7 +204,8 @@ enum EngineNotice: Sendable { case holdSteady, moveSlower }
     var settings: RenderSettings
     var onReadout: (@MainActor (EngineReadout) -> Void)?       // called only when the value rounded to 0.1 s changes
     var onSourceEvent: (@MainActor (SourceEvent) -> Void)?     // interruption and failure only
-    func attach(_ view: MTKView)                               // isPaused = true; the engine calls draw
+    func attach(_ view: MTKView)                               // isPaused = true; the engine calls draw, and a private delegate paints,
+                                                               // because MTKView renews its drawable only inside its own draw
     func run(_ source: any FrameSource) throws                 // replaces any current source, clears history
     func stop()                                                // stops source, clears history and pulse
     func firePulse()
@@ -213,7 +215,7 @@ enum EngineNotice: Sendable { case holdSteady, moveSlower }
 @MainActor final class Renderer {                              // stateless apart from pipelines and 3 frame buffers
     func encodeIngest(_ f: CapturedFrame, into s: SliceRecord, ring: HistoryRing, _ cb: any MTLCommandBuffer)
     func encodeMarch(_ plan: MarchPlan, ring: HistoryRing, slot: Int, _ cb: any MTLCommandBuffer) -> any MTLBuffer
-    func encodeComposite(_ input: CompositeInput, to target: any MTLTexture, _ cb: any MTLCommandBuffer)
+    func encodeComposite(_ plan: MarchPlan, ring: HistoryRing, slot: Int, to target: any MTLTexture, _ cb: any MTLCommandBuffer)
 }
 ```
 
@@ -292,6 +294,9 @@ else:
     colour = `here` of the best candidate           // one winner, no mixing
 colour *= smoothstep(0, 0.5, sum of bilinear weights of resolved candidates)   // soft fade to dark
 ```
+- A **swept** candidate shows slice k-1, where the mover's edge may already touch this pixel and leave specks of its colour. When a depth
+  texel within one of the pixel in that slice is nearer than the candidate by over eps, use the slice before crossing it more clearly:
+  k-2, then k-3. The march result is not changed.
 - The guide is each candidate's **own past slice**, not the current image, because the edges on screen belong to past slices.
 - Source uv is computed here, per output pixel, from ray, distance and slice pose. This replaces the spec's stored source uv: a
   depth-resolution uv would make colour blocky.

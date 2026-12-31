@@ -1,0 +1,265 @@
+import Foundation
+import Metal
+import simd
+import Testing
+@testable import SlowLight
+
+@Suite struct DisplayTransformTests {
+    @Test func cornersOfAnUncroppedView() {
+        let transform = DisplayTransform(viewAspect: 3.0 / 4, sensorAspect: 4.0 / 3)
+        #expect(transform.sensorUV(fromView: SIMD2(0, 0)) == SIMD2(0, 1))
+        #expect(transform.sensorUV(fromView: SIMD2(1, 0)) == SIMD2(0, 0))
+        #expect(transform.sensorUV(fromView: SIMD2(0, 1)) == SIMD2(1, 1))
+        #expect(transform.sensorUV(fromView: SIMD2(1, 1)) == SIMD2(1, 0))
+    }
+
+    @Test(arguments: [0.4, 0.46, 0.75, 1.2]) func fillsWithoutStretching(aspect: Double) {
+        let transform = DisplayTransform(viewAspect: aspect, sensorAspect: 4.0 / 3)
+        let a = transform.sensorUV(fromView: SIMD2(0, 0)), b = transform.sensorUV(fromView: SIMD2(1, 1))
+        let size = simd_abs(b - a)
+        #expect(abs((size.y * 3) / (size.x * 4) - aspect) < 1e-9)
+        #expect(abs(max(size.x, size.y) - 1) < 1e-9)
+        #expect(simd_length((a + b) / 2 - 0.5) < 1e-9)
+        for view in [SIMD2(0.2, 0.9), SIMD2(0.7, 0.1)] {
+            let gpu = transform.matrix * SIMD2<Float>(view) + transform.offset
+            #expect(simd_length(SIMD2<Double>(gpu) - transform.sensorUV(fromView: view)) < 1e-6)
+        }
+    }
+}
+
+struct Picture {
+    let width: Int
+    let pixels: [SIMD4<UInt8>]
+    /// Red, green and blue in 0...1 at an upright view position.
+    subscript(x: Double, y: Double) -> SIMD3<Double> {
+        rgb(Int(y * Double(pixels.count / width)) * width + Int(x * Double(width)))
+    }
+    func rgb(_ index: Int) -> SIMD3<Double> {
+        let p = pixels[index]
+        return SIMD3(Double(p.z), Double(p.y), Double(p.x)) / 255
+    }
+}
+
+/// Runs a scene through the ring, march and composite into a texture, on scripted time.
+@MainActor final class OffscreenView {
+    let gpu: GPU
+    let ring: HistoryRing
+    let renderer: Renderer
+    let target: any MTLTexture
+    private let speed: SpeedOfLight
+
+    init(width: Int = 360, height: Int = 480, speed: Double = 2) throws {
+        gpu = try GPU()
+        ring = try HistoryRing(device: gpu.queue.device)
+        renderer = try Renderer(device: gpu.queue.device)
+        target = try gpu.queue.device.makeTexture(
+            Renderer.targetFormat, width: width, height: height, usage: [.renderTarget, .shaderRead])
+        self.speed = SpeedOfLight(metresPerSecond: speed)
+    }
+
+    func play(
+        _ scene: SyntheticScene, _ times: [Double], camera: CameraPath = .still, colourScale: ColourScale = .full,
+        each: (@MainActor (Double, Picture) -> Void)? = nil
+    ) throws {
+        let clock = ScriptedClock()
+        let source = try SyntheticSource(queue: gpu.queue, clock: clock, scene: scene, camera: camera)
+        source.start { [self] event in
+            guard case .frame(let frame) = event else {
+                Issue.record("the source failed")
+                return
+            }
+            do {
+                let slice = ring.push(
+                    timestamp: frame.timestamp, pose: frame.pose, intrinsics: frame.intrinsics, colourScale: colourScale)
+                let plan = try #require(MarchPlan(newestFirst: ring.newestFirst, speed: speed))
+                try gpu.run {
+                    try renderer.encodeIngest(frame, into: slice, ring: ring, $0)
+                    _ = try renderer.encodeMarch(plan, ring: ring, slot: 0, $0)
+                    try renderer.encodeComposite(plan, ring: ring, slot: 0, to: target, $0)
+                }
+                if let each { each(frame.timestamp, try picture()) }
+            } catch { Issue.record(error) }
+        }
+        clock.play(times)
+    }
+
+    func picture() throws -> Picture {
+        Picture(width: target.width, pixels: try gpu.read(target, as: SIMD4<UInt8>.self))
+    }
+}
+
+private func plainScene(_ things: @escaping @Sendable (Double) -> [ScenePrimitive]) -> SyntheticScene {
+    SyntheticScene { [things($0)] }
+}
+
+private let red = SIMD3(1.0, 0, 0), green = SIMD3(0.0, 1, 0), blue = SIMD3(0.0, 0, 1)
+
+/// A plain wall `distance` in front of the still camera, square to its tilted view.
+private func backdrop(_ distance: Double, _ colour: SIMD3<Double>) -> ScenePrimitive {
+    .box(SIMD3(0, 1.35, -distance - 0.05), SIMD3(20, 20, 0.1), colour, SurfaceUnlit)
+}
+
+private func frames(_ range: ClosedRange<Double>) -> [Double] {
+    (0...Int(((range.upperBound - range.lowerBound) * 30).rounded())).map { range.lowerBound + Double($0) / 30 }
+}
+
+extension GPUTests {
+    @Suite(.serialized) @MainActor struct CompositeTests {
+        /// The near box slides in on the left at t = 3 and the far one on the right.
+        @Test func aWaveIsSeenLateInProportionToItsDistance() throws {
+            let scene = plainScene { time in
+                let arrived = time >= 3 - 1e-6
+                let aside = arrived ? 0.0 : 50
+                return [
+                    backdrop(4.6, blue),
+                    .box(SIMD3(-0.16 - aside, 1.31, -0.55), SIMD3(0.12, 0.12, 0.1), red, SurfaceUnlit),
+                    .box(SIMD3(0.4 + aside, 1.0, -4.05), SIMD3(0.8, 0.8, 0.1), green, SurfaceUnlit),
+                ]
+            }
+            var nearSeen: Double?, farSeen: Double?
+            let view = try OffscreenView()
+            try view.play(scene, frames(0.3...5.6)) { time, picture in
+                let near = picture[0.17, 0.5], far = picture[0.6, 0.5]
+                if near.x > 0.8, near.z < 0.2, nearSeen == nil { nearSeen = time }
+                if far.y > 0.8, far.z < 0.2, farSeen == nil { farSeen = time }
+                if time > 2.95, time < 3.2 { #expect(near.z > 0.8 && far.z > 0.8, "nothing has arrived yet at \(time)") }
+            }
+            let nearDelay = try #require(nearSeen) - 3, farDelay = try #require(farSeen) - 3
+            print("DELAYS: near \(nearDelay) s, far \(farDelay) s")
+            #expect(abs(nearDelay - 0.26) < 0.04)
+            #expect(abs(farDelay - 2) < 0.05)
+        }
+
+        /// The wall was blue between the moments its two surfaces show, so a slice picked in between turns the edge blue.
+        @Test func slicesAreNeverAveragedAcrossAnEdge() throws {
+            let now = 5.0
+            let scene = plainScene { time in
+                [
+                    backdrop(4, time < now - 1.8 ? green : blue),
+                    .box(SIMD3(-0.5, 1.35, -1.05), SIMD3(1, 4, 0.1), red, SurfaceUnlit),
+                ]
+            }
+            let view = try OffscreenView(width: 720, height: 960)
+            try view.play(scene, frames((now - 3)...now))
+            let picture = try view.picture()
+            var counts = (red: 0, green: 0, mixed: 0)
+            for index in picture.pixels.indices {
+                let c = picture.rgb(index)
+                #expect(c.z < 0.6 || c.z < c.x)
+                if c.x > 0.9, c.y < 0.1 { counts.red += 1 } else if c.y > 0.9, c.x < 0.1 { counts.green += 1 } else { counts.mixed += 1 }
+            }
+            #expect(counts.red > 200_000 && counts.green > 200_000)
+            // Chroma has half the resolution, so the source's own edge is up to four pixels wide.
+            #expect(counts.mixed <= 960 * 4)
+        }
+
+        /// Behind a mover the picture comes from the slice just before it crossed, when its edge was already close.
+        @Test func aMoverLeavesNoSpecksBehind() throws {
+            let now = 5.0
+            let scene = plainScene { time in
+                let x = 0.55 * (time - now) + 0.45
+                return [backdrop(4, green), .box(SIMD3(x, 1.27, -1.0), SIMD3(0.14, 0.3, 0.02), red, SurfaceUnlit)]
+            }
+            let view = try OffscreenView(width: 720, height: 960)
+            try view.play(scene, frames((now - 3)...now))
+            let picture = try view.picture()
+            // Seen where it was half a second ago, with a trail as long as the hit tolerance of 0.2 m of light.
+            let trailEnd = 0.55 * -0.6 + 0.45 - 0.07 - 0.02
+            var specks = 0, seen = 0
+            for index in picture.pixels.indices where picture.rgb(index).x > 0.3 {
+                let x = (Double(index % 720) / 720 - 0.5) * 0.75
+                if x < trailEnd { specks += 1 } else { seen += 1 }
+            }
+            #expect(seen > 5000)
+            #expect(specks == 0)
+        }
+
+        /// The wall brightens by 4 levels a slice. Without crossfading, a slanted wall shows it as bands.
+        @Test func aSlantedWallHasNoBands() throws {
+            let scene = plainScene { time in
+                let level = (time - 2.6) * 30 * 4 / 255
+                return [
+                    .box(SIMD3(0, 1.35, -2.4), SIMD3(6, 12, 0.02), SIMD3(repeating: min(max(level, 0), 1)), SurfaceUnlit, yaw: 1.2),
+                    backdrop(4.9, SIMD3(0, 0, 0)),
+                ]
+            }
+            let view = try OffscreenView(width: 720, height: 960)
+            try view.play(scene, frames(1.5...5))
+            let picture = try view.picture()
+            let row = (0..<720).map { Int(picture.pixels[480 * 720 + $0].y) }
+            let lit = row.filter { $0 > 8 && $0 < 247 }
+            let steps = zip(row, row.dropFirst()).filter { $0 > 8 && $1 > 8 && $0 < 247 && $1 < 247 }.map { abs($0 - $1) }
+            print("BANDS distinct \(Set(lit).count) of \(lit.max()! - lit.min()! + 1), largest step \(steps.max()!)")
+            #expect(steps.max()! <= 5)
+            #expect(Double(Set(lit).count) > 0.8 * Double(lit.max()! - lit.min()! + 1))
+            #expect(lit.max()! - lit.min()! > 80)
+        }
+
+        @Test func halfScaleSlicesDoNotShowWhatTheLayerHeldBefore() throws {
+            let view = try OffscreenView()
+            try view.play(plainScene { _ in [backdrop(1, red)] }, frames(0...5.1))
+            view.ring.clear()
+            try view.play(plainScene { _ in [backdrop(1, green)] }, frames(6...7), colourScale: .half)
+            let picture = try view.picture()
+            #expect(picture.pixels.indices.allSatisfy { picture.rgb($0).y > 0.98 && picture.rgb($0).x < 0.02 })
+        }
+
+        @Test func lightThatHasNotArrivedIsDark() throws {
+            let scene = plainScene { _ in
+                [backdrop(4, green), .box(SIMD3(-0.5, 1.35, -1.05), SIMD3(1, 4, 0.1), red, SurfaceUnlit)]
+            }
+            let view = try OffscreenView()
+            try view.play(scene, frames(0...1))
+            #expect(try view.picture()[0.25, 0.5].x > 0.9)
+            #expect(try view.picture()[0.75, 0.5] == .zero)
+            try view.play(scene, frames(1.0 + 1.0 / 30...2.2))
+            #expect(try view.picture()[0.75, 0.5].y > 0.9)
+        }
+
+        @Test func theRoomStandsUpright() throws {
+            let view = try OffscreenView(width: 390, height: 844)
+            try view.play(.room, frames(5...8))
+            let picture = try view.picture()
+            var ball: [SIMD2<Double>] = []
+            for index in picture.pixels.indices {
+                let c = picture.rgb(index)
+                if c.x > 0.6, c.y < 0.2, c.z < 0.2 { ball.append(SIMD2(Double(index % 390) / 390, Double(index / 390) / 844)) }
+            }
+            let centre = try #require(ball.isEmpty ? nil : ball.reduce(.zero, +) / Double(ball.count))
+            #expect(centre.x < 0.4 && centre.y > 0.6)
+            let ceiling = picture[0.5, 0.03], floor = picture[0.5, 0.97]
+            #expect(ceiling.x > floor.x + 0.1 && floor.x > floor.z + 0.1)
+        }
+    }
+
+    @Suite @MainActor struct EngineTests {
+        @Test func keepsTimeAndForgetsOnStop() async throws {
+            let gpu = try GPU()
+            let engine = try Engine(queue: gpu.queue)
+            var readouts: [Double] = []
+            engine.onReadout = { readouts.append($0.span) }
+            let clock = ScriptedClock()
+            try engine.run(SyntheticSource(queue: gpu.queue, clock: clock, scene: .room, camera: .still))
+            for time in frames(0...1) {
+                clock.play([time])
+                try await Task.sleep(for: .milliseconds(33))
+            }
+            #expect(readouts.count >= 9)
+            #expect(readouts == readouts.sorted())
+            #expect(try #require(readouts.last) > 0.9)
+            engine.stop()
+            #expect(readouts.last == 0)
+        }
+
+        @Test func dropsFramesInsteadOfWaitingForTheGPU() throws {
+            let gpu = try GPU()
+            let engine = try Engine(queue: gpu.queue)
+            var last = 0.0
+            engine.onReadout = { last = $0.span }
+            let clock = ScriptedClock()
+            try engine.run(SyntheticSource(queue: gpu.queue, clock: clock, scene: .room, camera: .still))
+            clock.play(frames(0...1))
+            #expect(last < 0.2)
+        }
+    }
+}

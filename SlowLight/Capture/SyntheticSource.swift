@@ -54,16 +54,23 @@ import simd
         let target = targets[next]
         next = (next + 1) % targets.count
         let pose = camera.pose(at: time)
-        let primitives = scene.primitives(time)
+        let things = scene.groups(time)
+        let primitives = things.flatMap(\.self)
+        var first = 0
+        let groups = things.map { group in
+            defer { first += group.count }
+            return SceneGroup(group, first: first)
+        }
         var uniforms = SceneUniforms(
             worldFromCamera: simd_float4x4(pose), intrinsics: SIMD4<Float>(Self.intrinsics),
-            primitiveCount: UInt32(primitives.count), pad: (0, 0, 0))
+            groupCount: UInt32(groups.count), pad: (0, 0, 0))
         guard let commands = queue.makeCommandBuffer(), let encoder = commands.makeComputeCommandEncoder(),
               let scene = queue.device.makeBuffer(
                 bytes: primitives, length: MemoryLayout<ScenePrimitive>.stride * primitives.count)
         else { throw RenderError.outOfResources }
         encoder.setBytes(&uniforms, length: MemoryLayout<SceneUniforms>.stride, index: 0)
         encoder.setBuffer(scene, offset: 0, index: 1)
+        encoder.setBytes(groups, length: MemoryLayout<SceneGroup>.stride * groups.count, index: 2)
         encoder.setTextures([target.luma, target.chroma], range: 0..<2)
         encoder.dispatch(colour, width: target.chroma.width, height: target.chroma.height)
         encoder.setTextures([target.planarDepth, target.confidence], range: 0..<2)
