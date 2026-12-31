@@ -61,11 +61,9 @@ import XCTest
     func testTheInstructionsAreShownOnce() {
         let camera = ["-capability", "lidar", "-camera", "granted", "-cameraFeed", "drawn"]
         let app = launch(camera + ["-fresh", "YES"])
-        let card = app.staticTexts["Prop up your phone."]
+        let card = app.staticTexts["Prop up your phone. Stand 4 metres away. Wave."]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
-        for line in ["Stand 4 metres away.", "Wave.", "You will see it two seconds later."] {
-            XCTAssertTrue(app.staticTexts[line].exists, line)
-        }
+        XCTAssertTrue(app.staticTexts["You will see it two seconds later."].exists)
         XCTAssertFalse(app.buttons["Pulse"].exists)
         Thread.sleep(forTimeInterval: 3)
         keepScreenshot("first-run")

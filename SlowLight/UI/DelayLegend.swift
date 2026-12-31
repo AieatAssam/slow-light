@@ -30,11 +30,10 @@ struct DelayLegend: View {
             }
         }
         .caption()
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Delay map key")
         .accessibilityValue(
-            speed == .real ? "No delay" : "Yellow is no delay, blue is \(speed.fillTime.seconds) seconds late")
+            speed == .real ? "No delay" : "Yellow is no delay, blue is \(speed.fillTime.inSeconds) late")
         .accessibilityIdentifier("legend")
     }
 }

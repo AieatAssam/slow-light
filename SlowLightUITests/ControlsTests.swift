@@ -7,17 +7,6 @@ import XCTest
         return app
     }
 
-    private func speed(_ app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any)["speed"].firstMatch
-    }
-
-    /// `position` is a fraction of the slider's track.
-    private func drag(_ app: XCUIApplication, from: Double, to: Double) {
-        let slider = speed(app)
-        func point(_ x: Double) -> XCUICoordinate { slider.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.75)) }
-        point(from).press(forDuration: 0.1, thenDragTo: point(to), withVelocity: .slow, thenHoldForDuration: 0.1)
-    }
-
     func testTheSpeedReachesBothEndsAndRealStopsThePulse() {
         let app = launchDemo()
         let countdown = app.staticTexts["countdown"]
@@ -26,7 +15,7 @@ import XCTest
         XCTAssertEqual(speed(app).value as? String, "2 metres per second")
 
         drag(app, from: 0.24, to: 0)
-        XCTAssertTrue(hasValue("1 metres per second", speed(app)))
+        XCTAssertTrue(hasValue("1 metre per second", speed(app)))
         XCTAssertTrue(countdown.waitForNonExistence(timeout: 8))
         keepScreenshot("speed-1")
         drag(app, from: 0.05, to: 0.88)

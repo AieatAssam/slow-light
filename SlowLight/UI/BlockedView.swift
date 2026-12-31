@@ -6,8 +6,8 @@ struct BlockedView: View {
 
     var body: some View {
         VStack(spacing: 20) {
-            Text(title).font(.title2.bold())
-            Text(explanation).foregroundStyle(.white.opacity(0.8))
+            Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Text(explanation).foregroundStyle(Dimmed())
             Button("Try the demo", action: startDemo)
                 .buttonStyle(MainButtonStyle())
                 .padding(.top, 12)

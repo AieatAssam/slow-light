@@ -3,6 +3,7 @@ import SwiftUI
 struct ControlsView: View {
     @Bindable var model: AppModel
     let isDragging: (Bool) -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(spacing: 14) {
@@ -13,28 +14,28 @@ struct ControlsView: View {
                 record
                 source
             }
+            // Four buttons in a row cannot grow further. Holding one shows its name large.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
         .padding(.horizontal, 20)
         .padding(.top, 14)
         .padding(.bottom, 6)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     private var pulse: some View {
         let isOff = model.speed == .real
         return Button(action: model.firePulse) {
-            ViewThatFits(in: .horizontal) {
-                Label("Pulse", systemImage: "dot.radiowaves.left.and.right").padding(.horizontal, 16)
-                Text("Pulse").minimumScaleFactor(0.7).padding(.horizontal, 12)
+            HStack {
+                if !textSize.isAccessibilitySize { Image(systemName: "dot.radiowaves.left.and.right") }
+                Text("Pulse").fixedSize()
             }
             .font(.headline)
-            .lineLimit(1)
-            .foregroundStyle(isOff ? .white.opacity(0.5) : .black)
+            .foregroundStyle(isOff ? .white.opacity(0.75) : .black)
             .frame(maxWidth: .infinity, minHeight: 52)
             .background(
-                isOff ? .white.opacity(0.12) : model.readout.pulseReach != nil ? Color.active : .white, in: .capsule)
+                isOff ? .white.opacity(0.1) : model.readout.pulseReach != nil ? Color.active : .white, in: .capsule)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BarButtonStyle())
         .disabled(isOff)
         .accessibilityLabel("Pulse")
         .accessibilityValue(model.readout.pulseReach != nil ? "Crossing the room" : "Ready")
@@ -96,14 +97,14 @@ private struct BarButton: View {
         Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: symbol).font(.title3).frame(height: 26)
-                Text(title).font(.caption2).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                Text(title).font(.caption2.weight(.medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
             }
             .foregroundStyle(isActive ? Color.active : .white)
-            .opacity(isEnabled ? 1 : 0.5)
+            .opacity(isEnabled ? 1 : 0.6)
             .frame(minWidth: 60, minHeight: 52)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BarButtonStyle())
         .accessibilityLabel(title)
         .accessibilityShowsLargeContentViewer { Label(title, systemImage: symbol) }
     }
