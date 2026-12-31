@@ -9,12 +9,12 @@ out=${1:-store/app-store}
 [ $# -eq 0 ] || shift
 if [ $# -eq 0 ]; then
 	for size in iphone-6.9 iphone-6.3; do
-		for shot in 01-room 02-pulse 03-delay-map 04-speed 05-recording; do set -- "$@" "$shot:$size"; done
+		for shot in 01-room 02-pulse 03-red-shift 04-things-to-try 05-delay-map 06-speed 07-recording; do set -- "$@" "$shot:$size"; done
 	done
 fi
 for want in "$@"; do
 	case $want in
-	0[1-5]-*:iphone-6.9 | 0[1-5]-*:iphone-6.3) ;;
+	0[1-7]-*:iphone-6.9 | 0[1-7]-*:iphone-6.3) ;;
 	*) echo "usage: store_shots.sh [out_dir] [picture:size ...], such as 02-pulse:iphone-6.9"; exit 2;;
 	esac
 done
