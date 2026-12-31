@@ -270,7 +270,7 @@ import XCTest
     }
 
     func testTheSelfTimerCountsDownAndCanBeCancelled() {
-        let app = launch("-source", "demo", "-fresh", "YES", "-photos", "denied")
+        let app = launch("-source", "demo", "-fresh", "YES", "-photos", "denied", "-controls", "5")
         let timer = app.buttons["Self-timer"], number = app.staticTexts["timer"]
         XCTAssertTrue(timer.waitForExistence(timeout: 5))
         XCTAssertEqual(timer.value as? String, "Off")
@@ -284,13 +284,15 @@ import XCTest
         XCTAssertFalse(number.exists)
         app.buttons["Delete the photo"].tap()
 
+        // On a slow Mac the controls can be gone again by now.
+        if !timer.waitForExistence(timeout: 1) { app.windows.firstMatch.tap() }
         timer.tap()
         XCTAssertTrue(hasValue("10 seconds", timer))
         app.buttons["Record"].tap()
         XCTAssertTrue(number.waitForExistence(timeout: 2))
         XCTAssertFalse(app.buttons["Photo"].isEnabled || app.buttons["Freeze"].isEnabled || timer.isEnabled)
         // Longer than the controls stay up otherwise.
-        Thread.sleep(forTimeInterval: 4)
+        Thread.sleep(forTimeInterval: 5.5)
         keepScreenshot("timer-recording")
         app.buttons["Cancel"].tap()
         XCTAssertTrue(number.waitForNonExistence(timeout: 2))
