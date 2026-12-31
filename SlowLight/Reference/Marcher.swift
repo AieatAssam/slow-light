@@ -44,6 +44,8 @@ enum Marcher {
     static let nearestProjectable = 0.01
     /// In depth texels. Less parallax than this cannot be told from none.
     static let leastShift = 0.5
+    /// How far beside our ray a surface may lie, unless the slice before saw the same one ahead.
+    static let hitTexels = 1.0
 
     /// `sees` tells whether slice k had a clear view of a surface that far along the current ray. When the camera is still
     /// it always did. When it has moved, an outline that stood within a texel of the surface may have covered it.
@@ -62,7 +64,10 @@ enum Marcher {
                 let texel = depth / (row.slice.intrinsics.fu * Double(DepthGrid.width))
                 let distance = row.reach - (rho - depth)
                 if rho - depth <= row.eps {
-                    if sees(k, distance) { return MarchSample(outcome: .hit(k), distance: distance) }
+                    let isAhead = openDepth.map { isOneSurface($0, depth) } ?? false
+                    if isAhead || offRay <= hitTexels * texel, sees(k, distance) {
+                        return MarchSample(outcome: .hit(k), distance: distance)
+                    }
                 } else if let seen = openDepth.map({ min($0, MarchPlan.dmax) }),
                           offRay <= max(sweptMinimumTolerance, sweptTexels * texel), sees(k - 1, seen) {
                     return MarchSample(outcome: .swept(k - 1), distance: seen)

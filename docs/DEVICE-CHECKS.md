@@ -28,7 +28,8 @@ Prop the phone up, upright. Use `-stats YES`.
    If it appears elsewhere, depth is turned against colour. Stop there.
 3. **The delay.** At 2.0 m/s, stand 4 m away and wave. The wave appears about 2 s later. Then hold a hand 0.5 m from the phone. It lags about
    0.25 s. A second person with a stopwatch, or a film of both with another phone, is accurate enough.
-4. **Depth rate and range.** Read the stats line. It shows about 30 fps, and dropped frames hardly rise. With Delay map on, walk away from the phone.
+4. **Depth rate and range.** Read the stats line. It shows about 30 fps, and dropped frames hardly rise. This counts frames with
+   depth, not whether each depth map is new. To judge that, wave quickly with Delay map on. The colour of the hand should move as smoothly as the hand. With Delay map on, walk away from the phone.
    Note the distance at which your colour stops being steady. The app expects 5 m.
 5. **Slack (`eps`).** Wave at 1 m and at 3 m.
    Dark holes in a still surface mean too little slack. Try `-epsBase 0.15`, then `0.2`. A second faint hand, or a hand that shows too early, means too much. Try `0.05`.

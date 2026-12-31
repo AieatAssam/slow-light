@@ -100,7 +100,7 @@ for k in rows:
     (rho, D, off) = probe(k)                              // rho: ray point's distance from slice k's camera
     if D >= dmax or D > rho + 1e-6:                       // empty here. A clamped 5 m sample is never a surface
         open = true; seen = D
-    else if rho - D <= eps and sees(k, reach - (rho - D)):
+    else if rho - D <= eps and (seen is the same surface or off <= 1 depth texel at D) and sees(k, reach - (rho - D)):
         return hit(k), distance = reach - (rho - D)
     else if rho - D > eps and open and off <= max(0.02, 1.5 depth texels at D) and sees(k - 1, min(seen, dmax)):
         return swept(k - 1), distance = min(seen, dmax)   // it swept across our ray between k and k-1
@@ -487,14 +487,17 @@ range of the newest frame's 3x3 pixels, give or take 15/255. "Near" is within 3 
 |---|---|---|---|---|---|
 | still | 0 | 0 | 0 | 0.3% | 0.4% |
 | pan | 0.01% | 0.05% | 0.04% | 34% | 26% |
-| drift | 0.36% | 5.8% | 2.1% | 9% | 4% |
-| both | 0.36% | 7.3% | 2.6% | 32% | 22% |
-| gate | 0.5% | 8% | 3% | | |
+| drift | 0.36% | 5.9% | 2.2% | 9% | 5% |
+| both | 0.36% | 6.6% | 2.5% | 32% | 22% |
+| gate | 0.5% | 7% | 3% | | |
 | before `sees`, drift and both | 0.92% | 14.6% | 3.8% | 31% | |
 | control: movement forgotten | 29 to 66% | 58 to 78% | 28 to 53% | | |
 
-What remains near edges is outlines 1 to 3 px off, because depth places an outline only to a texel (3.75 px here). The first aim,
-2% near edges, was not met for a drifting phone. A surface beyond 5 m shifts by a few pixels under drift, because it is taken to be at 5 m.
+**The drifting phone misses the first aim.** Both near-edge gates were set at 2% before measuring. Panning alone meets them. Drift, alone
+or with a pan, does not, and the gates were raised to 7% and 3%, just above what is measured, so they guard against getting worse and do not
+show that drift is clean. Most of what remains is outlines 1 to 3 px off, because depth places an outline only to a texel (3.75 px here).
+The part without a match within 4 px has another cause, not yet known: short thin lines, such as rug colour between the ball and the desk.
+A surface beyond 5 m shifts by a few pixels under drift, because it is taken to be at 5 m.
 
 **UI tests (simulator, launch arguments):** unsupported → demo; denied → demo; first run once; countdown appears and ends; slider, pulse,
 delay map and legend; record → saved; critical pause. Screenshots attached.

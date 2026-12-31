@@ -130,7 +130,7 @@ extension GPUTests {
                 let match = try compare(view, "\(sway.rawValue)-\(step)")
                 print("PANNING \(sway.rawValue) \(step) | \(match.summary)")
                 #expect(match.awayShare <= 0.005)
-                #expect(match.nearShare <= 0.08)
+                #expect(match.nearShare <= 0.07)
                 #expect(match.doubledShare <= 0.03)
             }
         }

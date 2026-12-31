@@ -5,6 +5,7 @@ constant float sweptMinimumTolerance = 0.02;
 constant float sweptTexels = 1.5;
 constant float nearestProjectable = 0.01;
 constant float leastShift = 0.5;
+constant float hitTexels = 1;
 
 struct Depths {
     texture2d_array<float, access::read> radial;
@@ -82,7 +83,8 @@ kernel void march(constant FrameUniforms &frame [[buffer(0)]],
             float offRay = rho > 0 ? cameraToRay * (1 - depth / rho) : 0;
             float texelWidth = depth / (row.intrinsics.x * size.x);
             if (rho - depth <= row.eps) {
-                if (depths.see(row, ray, distance, frame.dmax)) {
+                bool isAhead = open && isOneSurface(seen, depth);
+                if ((isAhead || offRay <= hitTexels * texelWidth) && depths.see(row, ray, distance, frame.dmax)) {
                     found = { ushort(k), OutcomeHit, distance };
                     break;
                 }
