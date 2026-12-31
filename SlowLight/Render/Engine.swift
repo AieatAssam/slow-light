@@ -59,13 +59,21 @@ struct EngineStats: Equatable, Sendable {
     private struct InFlight {
         /// Nil for a repaint.
         let frame: CapturedFrame?
-        let video: VideoOutput.Target?
+        let video: PictureBuffers.Target?
+        let photo: PhotoInFlight?
         /// The newest slice of the march in this slot. Nil without one, and once the history is forgotten.
         var marched: SliceRecord?
+    }
+    private struct PhotoInFlight {
+        let target: PictureBuffers.Target
+        let waiting: [CheckedContinuation<VideoFrame, any Error>]
     }
     private var inFlight = [InFlight?](repeating: nil, count: Renderer.framesInFlight)
     private var video: VideoOutput?
     private var waitingForVideo: [CheckedContinuation<Void, Never>] = []
+    /// Photos that the next render is to take, by number.
+    private var waitingForPhoto: [Int: CheckedContinuation<VideoFrame, any Error>] = [:]
+    private var photosAsked = 0
     /// In the current or last recording.
     private(set) var droppedVideoFrames = 0
     private var readout = EngineReadout()
@@ -95,6 +103,7 @@ struct EngineStats: Equatable, Sendable {
     func attach(_ view: MTKView) {
         view.device = queue.device
         view.colorPixelFormat = Renderer.targetFormat
+        (view.layer as? CAMetalLayer)?.colorspace = Renderer.colourSpace
         view.isPaused = true
         view.enableSetNeedsDisplay = false
         view.delegate = painter
@@ -126,6 +135,8 @@ struct EngineStats: Equatable, Sendable {
             isFrozen = true
             touch = nil
             publish()
+            // No frame will come to take it.
+            if !waitingForPhoto.isEmpty { repaint() }
         } else {
             startAgain()
         }
@@ -163,7 +174,7 @@ struct EngineStats: Equatable, Sendable {
     /// Stopping the source does not end the recording.
     func beginRecording(into inlet: RecordingInlet, size: CGSize) throws {
         droppedVideoFrames = 0
-        video = try VideoOutput(device: queue.device, inlet: inlet, size: size)
+        video = VideoOutput(inlet: inlet, buffers: try PictureBuffers(device: queue.device, size: size))
         // A new measurement clears the history, and the clip would show it fill again.
         source?.keepExposure(true)
     }
@@ -176,10 +187,41 @@ struct EngineStats: Equatable, Sendable {
         await withCheckedContinuation { waitingForVideo.append($0) }
     }
 
+    /// The next picture to be drawn, as the screen shows it, in the size of a clip. Throws when the picture ends first, and
+    /// when none comes for a second, as while the phone does not know its place.
+    func takePhoto() async throws -> VideoFrame {
+        guard source != nil else { throw PhotoFailure.noPicture }
+        return try await withCheckedThrowingContinuation { waiting in
+            photosAsked += 1
+            let number = photosAsked
+            waitingForPhoto[number] = waiting
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                self?.waitingForPhoto.removeValue(forKey: number)?.resume(throwing: PhotoFailure.noPicture)
+            }
+            if isFrozen { repaint() }
+        }
+    }
+
+    enum PhotoFailure: LocalizedError {
+        case noPicture
+        var errorDescription: String? { "There was no picture to take. Try again." }
+    }
+
+    private func failPhotos() {
+        for waiting in waitingForPhoto.values { waiting.resume(throwing: PhotoFailure.noPicture) }
+        waitingForPhoto = [:]
+    }
+
     private var hasVideoInFlight: Bool { inFlight.contains { $0?.video != nil } }
 
-    private func release(_ slot: Int, droppedVideo: Bool) {
+    private func release(_ slot: Int, droppedVideo: Bool, isDrawn: Bool) {
         fireTouchedPulse(slot)
+        if let photo = inFlight[slot]?.photo {
+            for waiting in photo.waiting {
+                if isDrawn { waiting.resume(returning: photo.target.frame) } else { waiting.resume(throwing: RenderError.outOfResources) }
+            }
+        }
         inFlight[slot] = nil
         if droppedVideo { droppedVideoFrames += 1 }
         if !hasVideoInFlight {
@@ -193,6 +235,7 @@ struct EngineStats: Equatable, Sendable {
     private func startAgain() {
         isFrozen = false
         owesRepaint = false
+        failPhotos()
         gate = TrackingGate()
         forget()
     }
@@ -222,7 +265,7 @@ struct EngineStats: Equatable, Sendable {
             do {
                 try process(frame)
             } catch {
-                onSourceEvent?(.failed(error.localizedDescription))
+                fail(error)
             }
         case .trackingLimited(let time):
             stats.trackingNormal = false
@@ -239,6 +282,7 @@ struct EngineStats: Equatable, Sendable {
             goDark()
             onSourceEvent?(event)
         case .failed:
+            failPhotos()
             onSourceEvent?(event)
         }
     }
@@ -273,8 +317,13 @@ struct EngineStats: Equatable, Sendable {
             guard let commands = queue.makeCommandBuffer() else { throw RenderError.outOfResources }
             try render(newest, nil, slot: slot, commands)
         } catch {
-            onSourceEvent?(.failed(error.localizedDescription))
+            fail(error)
         }
+    }
+
+    private func fail(_ error: any Error) {
+        failPhotos()
+        onSourceEvent?(.failed(error.localizedDescription))
     }
 
     /// Draws the history up to `slice`, its newest, which came with `frame`. Without one it is a repaint, and not filmed.
@@ -301,14 +350,16 @@ struct EngineStats: Equatable, Sendable {
         }
         try paint(moment, style, slot: slot, commands)
         let target = try frame.flatMap { try paintVideo(moment, style, slot: slot, at: $0.timestamp, commands) }
-        inFlight[slot] = InFlight(frame: frame, video: target, marched: marched)
+        let photo = paintPhoto(moment, style, slot: slot, at: slice.timestamp, commands)
+        inFlight[slot] = InFlight(frame: frame, video: target, photo: photo, marched: marched)
         commands.addCompletedHandler { [weak self, inlet = video?.inlet, picture = target?.frame] finished in
             if let error = finished.error { Logger().error("GPU frame failed: \(error)") }
             var dropped = false
             if let picture, let inlet {
                 if finished.error == nil, case .enqueued = inlet.frames.yield(picture) {} else { dropped = true }
             }
-            Task { @MainActor [dropped] in self?.release(slot, droppedVideo: dropped) }
+            let isDrawn = finished.error == nil
+            Task { @MainActor [dropped] in self?.release(slot, droppedVideo: dropped, isDrawn: isDrawn) }
         }
         commands.commit()
         publish()
@@ -317,14 +368,32 @@ struct EngineStats: Equatable, Sendable {
     /// Nil when nothing is being recorded, or when the writer has fallen behind.
     private func paintVideo(
         _ moment: Moment, _ style: CompositeStyle, slot: Int, at timestamp: Double, _ commands: any MTLCommandBuffer
-    ) throws -> VideoOutput.Target? {
+    ) throws -> PictureBuffers.Target? {
         guard let video else { return nil }
-        guard let target = video.makeTarget(timestamp: timestamp) else {
+        guard let target = video.buffers.makeTarget(timestamp: timestamp) else {
             droppedVideoFrames += 1
             return nil
         }
         try renderer.encodeComposite(moment, style, ring: ring, slot: slot, to: target.texture, commands)
         return target
+    }
+
+    /// From here on the photos that wait are answered when the slot is released. A photo that cannot be drawn does not end
+    /// the picture on the screen.
+    private func paintPhoto(
+        _ moment: Moment, _ style: CompositeStyle, slot: Int, at timestamp: Double, _ commands: any MTLCommandBuffer
+    ) -> PhotoInFlight? {
+        guard !waitingForPhoto.isEmpty else { return nil }
+        do {
+            let buffers = try PictureBuffers(device: queue.device, size: VideoOutput.size(showing: viewSize))
+            guard let target = buffers.makeTarget(timestamp: timestamp) else { throw RenderError.outOfResources }
+            try renderer.encodeComposite(moment, style, ring: ring, slot: slot, to: target.texture, commands)
+            defer { waitingForPhoto = [:] }
+            return PhotoInFlight(target: target, waiting: Array(waitingForPhoto.values))
+        } catch {
+            failPhotos()
+            return nil
+        }
     }
 
     /// Without a drawable the slice is still stored, so a hidden view leaves no hole in the history.

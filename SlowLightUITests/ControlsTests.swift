@@ -192,6 +192,47 @@ import XCTest
         XCTAssertTrue(app.buttons["Record"].exists)
     }
 
+    func testAPhotoIsSavedToPhotosAlsoOfAHeldMoment() {
+        XCUIApplication().resetAuthorizationStatus(for: .photos)
+        let app = launchDemo()
+        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        let saved = app.staticTexts["Saved to Photos"]
+        app.buttons["Photo"].tap()
+        answerSystemQuestion("Allow")
+        XCTAssertTrue(saved.waitForExistence(timeout: 10))
+        keepScreenshot("photo-saved")
+        XCTAssertTrue(saved.waitForNonExistence(timeout: 6))
+        app.buttons["Freeze"].tap()
+        XCTAssertTrue(app.staticTexts["frozen"].waitForExistence(timeout: 2))
+        app.buttons["Photo"].tap()
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["frozen"].waitForExistence(timeout: 6))
+    }
+
+    func testARefusedPhotoWaitsUntilTheRecordingIsOver() {
+        let app = launchDemo("-photos", "denied")
+        app.buttons["Record"].tap()
+        let stop = app.buttons["Stop recording"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        app.buttons["Photo"].tap()
+        XCTAssertTrue(app.staticTexts["Your photo is kept until the recording ends"].waitForExistence(timeout: 5))
+        XCTAssertTrue(stop.isHittable)
+        keepScreenshot("photo-kept-while-recording")
+        stop.tap()
+        let clip = app.staticTexts["Your clip is not in Photos yet"], photo = app.staticTexts["Your photo is not in Photos yet"]
+        for _ in 0..<2 where !clip.waitForExistence(timeout: 1) { app.buttons["Keep it for later"].tap() }
+        XCTAssertTrue(clip.exists)
+        app.buttons["Delete the clip"].tap()
+        app.terminate()
+
+        _ = launch("-source", "demo", "-controls", "pinned", "-photos", "denied")
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Share the photo"].exists && app.buttons["Open Settings"].exists)
+        keepScreenshot("photo-refused")
+        app.buttons["Delete the photo"].tap()
+        XCTAssertTrue(app.buttons["Photo"].waitForExistence(timeout: 2))
+    }
+
     func testAClipPhotosRefusedIsKeptAcrossALaunch() {
         let app = launchDemo("-photos", "denied")
         app.buttons["Record"].tap()

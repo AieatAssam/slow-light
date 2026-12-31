@@ -22,4 +22,5 @@ Read this index, then use the matching feature file.
 - [Freeze](./freeze.md): a held moment, seen again at other speeds.
 - [Effects](./effects.md): the panel, the red shift, the headlight and the split colours.
 - [Delay map](./delay-map.md): the tint and its key.
+- [Photo](./photo.md): a picture in Photos, and one that Photos refused.
 - [Recording](./recording.md): saving a clip, and keeping one that Photos refused.

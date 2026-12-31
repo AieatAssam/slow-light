@@ -8,6 +8,7 @@ import UIKit
     private(set) var readout = EngineReadout()
     /// Clips from earlier recordings that have not been offered since the app was opened.
     private(set) var waitingClips: [URL] = []
+    let photos: PhotoTaker
     var speed = SpeedOfLight.standard { didSet { engine.settings.speed = speed } }
     var delayMap = false { didSet { engine.settings.delayMap = delayMap } }
     var effects = LightEffects() { didSet { engine.settings.effects = effects } }
@@ -32,7 +33,9 @@ import UIKit
         self.services = services
         self.queue = queue
         self.recorder = recorder
-        engine = try Engine(queue: queue)
+        let engine = try Engine(queue: queue)
+        self.engine = engine
+        photos = PhotoTaker(services: services) { try await engine.takePhoto() }
         engine.settings.speed = speed
         engine.settings.tolerance = services.tolerance
         effects = services.effects
@@ -46,6 +49,7 @@ import UIKit
             case .frame, .trackingLimited, .exposureLocked: break
             }
         }
+        photos.onWorkChange = { [weak self] in self?.keepRunningInBackground() }
         // The phone reports changes only to an app that has read the state before it registers.
         _ = services.thermalState()
         NotificationCenter.default.addObserver(
@@ -63,6 +67,7 @@ import UIKit
         send(services.startsInDemo ? .choseDemo : .launched(cameraAccess, firstRunSeen: services.firstRunSeen()))
         waitingClips = services.clips.waiting()
         offerNextClip()
+        photos.offerWaiting()
         // Listed now, before a new recording can add its own.
         let cutOff = services.clips.unfinished()
         Task {
@@ -101,6 +106,7 @@ import UIKit
         // Also called when a system question goes away.
         guard wasAway else { return }
         waitingClips += services.clips.waiting().filter(isNew)
+        photos.offerWaiting()
         // Trying again in vain would close a share sheet that is still open.
         if services.photos.isAllowed() { send(.cameBackToApp) } else { offerNextClip() }
     }
@@ -144,7 +150,7 @@ import UIKit
         let before = recording
         let effects = reduce(&recording, event)
         if recording != before { sayResult() }
-        keepRunningInBackground(recording.isWorking)
+        keepRunningInBackground()
         for effect in effects { perform(effect) }
         offerNextClip()
     }
@@ -240,7 +246,9 @@ import UIKit
         }
     }
 
-    /// Leaving the app ends a recording, and the clip still has to be written and saved.
+    /// Leaving the app ends a recording, and the clip still has to be written and saved. So does a photo.
+    private func keepRunningInBackground() { keepRunningInBackground(recording.isWorking || photos.isWorking) }
+
     private func keepRunningInBackground(_ needed: Bool) {
         if needed, backgroundTask == .invalid {
             backgroundTask = services.beginBackgroundTask { [weak self] in self?.keepRunningInBackground(false) }

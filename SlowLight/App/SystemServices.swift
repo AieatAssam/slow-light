@@ -19,6 +19,7 @@ struct SystemServices: Sendable {
     var saveFirstRunSeen: @Sendable () -> Void
     var photos: PhotosSaver
     var clips: ClipFolder
+    var photoFolder = ClipFolder.photos
     var startsInDemo = false
     /// Nil when the controls stay.
     var controlsFadeAfter: Duration? = .seconds(3)
@@ -62,7 +63,7 @@ struct SystemServices: Sendable {
     ///     -camera granted|denied|undecided   -cameraFeed drawn
     ///     -thermal serious|critical          -photos denied|failing (the first time)
     ///     -controls pinned|<seconds until they fade>
-    ///     -fresh YES (forgets the first run and any waiting clip)
+    ///     -fresh YES (forgets the first run and any waiting clip or photo)
     ///     -pan <degrees a second>            -drift <metres a second> (the drawn room's camera, to and fro)
     ///
     ///     -freeze <seconds> (after which time stands still in the drawn room)
@@ -130,7 +131,9 @@ struct SystemServices: Sendable {
         services.showsStats = defaults.bool(forKey: "stats")
         if defaults.bool(forKey: "fresh") {
             defaults.removeObject(forKey: firstRunKey)
-            (services.clips.waiting() + services.clips.unfinished()).forEach(services.clips.delete)
+            for folder in [services.clips, services.photoFolder] {
+                (folder.waiting() + folder.unfinished()).forEach(folder.delete)
+            }
         }
         return services
     }

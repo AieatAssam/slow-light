@@ -24,22 +24,23 @@ AppModel (reducers, settings) ──RenderSettings──▶ Engine ──EngineR
 | Active pulse, freeze | `Engine` | `readout.isPulsing`, `pulseReach`, `isFrozen` |
 | `ARSession`, motion sensors, exposure lock | `ARKitSource` | `SourceEvent` |
 | `AVAssetWriter` | `actor VideoRecorder` | `RecordingInlet`, result |
+| Photos on their way to Photos, and refused ones | `PhotoTaker` | `AppModel.photos` |
 
 Derived, never stored: filling, countdown, N, eps, colour quality (from thermal state), legend range.
 
 ## 1. Modules
 
 ```
-App/        SlowLightApp, AppModel, AppReducer, RecordingReducer, SystemServices
+App/        SlowLightApp, AppModel, AppReducer, RecordingReducer, PhotoTaker, SystemServices
 Capture/    FrameSource, CapturedFrame, FrameClock, FrameDecimator, ARKitSource, ExposureLock, Stillness, SyntheticSource, SyntheticScene
 History/    HistoryRing, SliceRecord, TrackingGate
 Reference/  SpeedOfLight, LightEffects (and LayeredPlan), Camera (conventions, NormalizedIntrinsics), MarchPlan, Marcher, DepthRepair,
             Recession
 Render/     ShaderTypes.h, Engine, Renderer, DisplayTransform, Synthetic.metal, Ingest.metal, March.metal, Recession.metal,
             Composite.metal (delay, delay map tint and pulse), VideoOutput, Shared.metal.h
-Record/     VideoRecorder, PhotosSaver, ClipFolder
+Record/     VideoRecorder, PhotoWriter, PhotosSaver, ClipFolder
 UI/         RootView, LiveView (MTKView), ControlsView, SpeedSlider, EffectsPanel, DelayLegend, DemoCaption, FirstRunCard, BlockedView, PauseView,
-            UnsavedClipPanel, Style
+            UnsavedPanel, Style
 ```
 `Reference/` imports only Foundation and simd. `UI/` sees only `AppModel`. Only `Render/`, `History/`, `Capture/` import Metal.
 
@@ -234,6 +235,7 @@ enum EngineNotice: Sendable { case holdSteady, moveSlower }
     func setFrozen(_ frozen: Bool)                             // needs a history to hold
     func beginRecording(into inlet: RecordingInlet, size: CGSize) throws
     func endRecording() async                                  // returns after in-flight video frames are yielded
+    func takePhoto() async throws -> VideoFrame                // the next render, or the held moment. Always finishes
 }
 @MainActor final class Renderer {                              // stateless apart from pipelines, 3 slots of buffers and a scratch one
     func encodeIngest(_ f: CapturedFrame, into s: SliceRecord, ring: HistoryRing, _ cb: any MTLCommandBuffer)
@@ -442,6 +444,19 @@ enum RecordingState: Equatable { case idle, starting, cancelling, recording(sinc
   frames after an append that seemed to succeed, so `append` looks at its status too, and reports once. A name that is taken gets a number.
 - Backgrounding, interruption, `.critical` and leaving a source all send `stop`; the clip so far is saved under a background task.
   Clearing history during recording is not a stop; the video shows the refill.
+
+### Photos
+
+`Engine.takePhoto()` composites the next render once more, into a buffer of its own at the size of a clip, so a photo taken while recording
+takes no buffer from the clip. A held moment is painted again for it. It always finishes. A stop, a new source, an interruption, a failure and
+the end of a freeze make it throw, and so does a second without a picture, as while tracking is lost. A freeze that comes first paints for it.
+- `PhotoWriter` encodes HEIC off the main actor with the sRGB profile. The view's layer names sRGB too, so the screen and the photo are the
+  same by construction. In the simulator a layer that names nothing looks the same.
+- `PhotoTaker` writes the file before it asks Photos, for the reason that clips have, into a `ClipFolder` of its own, and deletes it once
+  Photos has it. What Photos refused is offered like a clip, tried again at launch and, once allowed, on a return to the app.
+- The panel for a refused photo waits until a recording is over, because it takes the place of the button that stops it. A line says so.
+- The screen blinks white when the picture is taken, not when the button is pressed, and the phone taps. With Reduce Motion it only taps.
+- A photo keeps the app running in the background until it is saved, as a clip does, under the one background task they share.
 
 ## 12. Q5: app state
 

@@ -27,6 +27,7 @@ struct ControlsView: View {
             HStack(spacing: 4) {
                 pulse.padding(.trailing, 8)
                 Group {
+                    photo
                     record
                     freeze
                 }
@@ -62,6 +63,12 @@ struct ControlsView: View {
             model.isFrozen ? "Not while the picture is frozen"
                 : isOff ? "Needs a slower speed of light" : "Sends a flash of light from the phone and shows it cross the room")
         .accessibilityShowsLargeContentViewer { Label("Pulse", systemImage: "dot.radiowaves.left.and.right") }
+    }
+
+    private var photo: some View {
+        BarButton(title: "Photo", symbol: "camera.aperture", isActive: false, action: model.photos.take)
+            .disabled(model.photos.state == .taking)
+            .accessibilityHint("Saves the picture to Photos")
     }
 
     private var freeze: some View {

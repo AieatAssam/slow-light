@@ -63,7 +63,7 @@ The command launches the app itself, with the arguments in the test. It runs the
 | Control | How a test finds it |
 |---|---|
 | Speed slider | identifier `speed`. Its value reads "2 metres per second" |
-| Buttons | `Pulse`, `Effects`, `Done`, `Record`, `Stop recording`, `Freeze`, `Unfreeze`, `Demo`, `Camera`, `Start`, `Try the demo`, `Try again`, `Open Settings`, `Share the clip`, `Keep it for later`, `Delete the clip` |
+| Buttons | `Pulse`, `Photo`, `Effects`, `Done`, `Record`, `Stop recording`, `Freeze`, `Unfreeze`, `Demo`, `Camera`, `Start`, `Try the demo`, `Try again`, `Open Settings`, `Share the clip`, `Keep it for later`, `Delete the clip`, and the same for `the photo` |
 | Switches in the Effects panel | `Delay map`, `Red shift`, `Headlight`, `Split colours`, as `app.switches`. `openEffects` and `flip` in `AppTestCase` use them |
 | Countdown | static text `countdown`, only while the picture fills |
 | Words over a held moment | static text `frozen` |
@@ -80,7 +80,7 @@ Everything goes to `build/evidence/`, which Git ignores. `tools/verify.sh` leave
 
 - `test` leaves `build/evidence/<class>-<method>/` with every picture the test kept, plus the result bundle and the log.
 - `shot NAME` saves `build/evidence/NAME.png`.
-- `files` lists the clips the app holds. A clip stays there until it is in Photos or deleted.
+- `files` lists the clips and photos the app holds. Each stays there until it is in Photos or deleted.
 
 Look at the pictures. A passing test proves that a button exists, not that the room looks right. For a change to a control, keep a picture before and after the tap. For recording, also check the side effect with `files`.
 

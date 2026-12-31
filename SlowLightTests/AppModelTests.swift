@@ -11,6 +11,7 @@ import UIKit
     let camera: ScriptedCamera
     let clips = ClipFolder(
         directory: .temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory))
+    var photos: ClipFolder { ClipFolder(directory: clips.directory, fileType: "heic") }
     var thermalState = ProcessInfo.ThermalState.nominal
     var whenThermalStateIsRead: (() -> Void)?
     private(set) var thermalReads = 0
@@ -18,7 +19,7 @@ import UIKit
     var photosAnswer: (any Error)?
     var cameraFailure: (any Error)?
     private(set) var cameraStarts = 0
-    /// What the clips given to Photos held, in order.
+    /// What the clips and photos given to Photos held, in order.
     private(set) var saved: [Data] = []
     private(set) var keepsScreenOn = false
     private(set) var backgroundTasks: [UIBackgroundTaskIdentifier] = []
@@ -51,6 +52,7 @@ import UIKit
         services.saveFirstRunSeen = {}
         services.photos = PhotosSaver { [self] clip in try await save(clip) } isAllowed: { [self] in MainActor.assumeIsolated { photosAnswer == nil } }
         services.clips = clips
+        services.photoFolder = photos
         return try AppModel(services: services, recorder: recorder)
     }
 

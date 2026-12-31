@@ -45,8 +45,11 @@ shot)
 	xcrun simctl io "$udid" screenshot "$evidence/${1:?name}.png" 2> /dev/null
 	echo "$evidence/$1.png";;
 files)
-	folder="$(xcrun simctl get_app_container "$udid" $id data)/Library/Application Support/Clips"
-	ls -l "$folder" 2>/dev/null || echo "No clips folder";;
+	support="$(xcrun simctl get_app_container "$udid" $id data)/Library/Application Support"
+	for folder in Clips Photos; do
+		echo "$folder:"
+		ls -l "$support/$folder" 2>/dev/null || echo "No folder"
+	done;;
 test)
 	[ $# -gt 0 ] || { echo "test needs CLASS or CLASS/METHOD"; exit 2; }
 	boot

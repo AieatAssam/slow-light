@@ -1,7 +1,20 @@
 import CoreVideo
 import Metal
 
-@MainActor final class VideoOutput {
+struct VideoOutput {
+    let inlet: RecordingInlet
+    let buffers: PictureBuffers
+
+    /// The part of the room that the screen shows. The encoder needs even sizes.
+    static func size(showing view: CGSize?) -> CGSize {
+        let height = 1920.0
+        guard let view, view.width > 0, view.height > 0 else { return CGSize(width: 1080, height: height) }
+        return CGSize(width: (height * view.width / view.height / 2).rounded() * 2, height: height)
+    }
+}
+
+/// Pictures for a file. The GPU draws them.
+@MainActor final class PictureBuffers {
     /// Must be held until the GPU has finished drawing.
     struct Target {
         let frame: VideoFrame
@@ -11,19 +24,10 @@ import Metal
 
     private static let mostBuffers = 6
 
-    /// The part of the room that the screen shows. The encoder needs even sizes.
-    static func size(showing view: CGSize?) -> CGSize {
-        let height = 1920.0
-        guard let view, view.width > 0, view.height > 0 else { return CGSize(width: 1080, height: height) }
-        return CGSize(width: (height * view.width / view.height / 2).rounded() * 2, height: height)
-    }
-
-    let inlet: RecordingInlet
     private let pool: CVPixelBufferPool
     private let cache: CVMetalTextureCache
 
-    init(device: any MTLDevice, inlet: RecordingInlet, size: CGSize) throws {
-        self.inlet = inlet
+    init(device: any MTLDevice, size: CGSize) throws {
         let attributes: [CFString: Any] = [
             kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
             kCVPixelBufferWidthKey: Int(size.width), kCVPixelBufferHeightKey: Int(size.height),

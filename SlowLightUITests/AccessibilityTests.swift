@@ -38,7 +38,7 @@ import XCTest
 
     /// Four buttons in a row stop growing at the first accessibility size, and show their names large when held.
     private func isBarLabel(_ label: String) -> Bool {
-        ["Pulse", "Effects", "Record", "Freeze", "Unfreeze", "Camera", "Demo"].contains(label) || label.wholeMatch(of: /\d:\d\d/) != nil
+        ["Pulse", "Photo", "Effects", "Record", "Freeze", "Unfreeze", "Camera", "Demo"].contains(label) || label.wholeMatch(of: /\d:\d\d/) != nil
     }
 
     /// The audit misjudges small text on a translucent bar, so its contrast findings are measured again: WCAG's ratio
@@ -193,5 +193,9 @@ import XCTest
         XCTAssertTrue(app.staticTexts["Your clip is not in Photos yet"].waitForExistence(timeout: 5))
         try audit(app, "unsaved-clip")
         app.buttons["Delete the clip"].tap()
+        app.buttons["Photo"].tap()
+        XCTAssertTrue(app.staticTexts["Your photo is not in Photos yet"].waitForExistence(timeout: 5))
+        try audit(app, "unsaved-photo")
+        app.buttons["Delete the photo"].tap()
     }
 }

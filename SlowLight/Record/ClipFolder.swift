@@ -1,11 +1,15 @@
 import AVFoundation
 
-/// Where clips wait until they are in Photos. iOS ends the app when its Photos access changes in Settings, so a clip that
+/// Where clips and photos wait until they are in Photos. iOS ends the app when its Photos access changes in Settings, so a clip that
 /// was refused must be found again at the next launch.
 struct ClipFolder: Sendable {
     let directory: URL
+    var fileType = "mov"
 
     static let app = ClipFolder(directory: .applicationSupportDirectory.appending(path: "Clips", directoryHint: .isDirectory))
+
+    static let photos = ClipFolder(
+        directory: .applicationSupportDirectory.appending(path: "Photos", directoryHint: .isDirectory), fileType: "heic")
 
     private static let unfinished = "Unfinished", finished = "Slow Light"
 
@@ -53,11 +57,11 @@ struct ClipFolder: Sendable {
         return clip
     }
 
-    private func file(_ name: String) -> URL { directory.appending(path: "\(name).mov") }
+    private func file(_ name: String) -> URL { directory.appending(path: "\(name).\(fileType)") }
 
     private func clips(areUnfinished: Bool) -> [URL] {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        return files.filter { $0.pathExtension == "mov" && $0.lastPathComponent.hasPrefix(Self.unfinished) == areUnfinished }
+        return files.filter { $0.pathExtension == fileType && $0.lastPathComponent.hasPrefix(Self.unfinished) == areUnfinished }
             .sorted { name($0).compare(name($1), options: .numeric) == .orderedAscending }
     }
 

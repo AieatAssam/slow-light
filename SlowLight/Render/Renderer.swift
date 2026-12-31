@@ -1,3 +1,4 @@
+import CoreGraphics
 import Metal
 import simd
 
@@ -40,6 +41,8 @@ struct CompositeStyle: Equatable, Sendable {
     private static let recessionLength = DepthGrid.count * MemoryLayout<Float>.stride
 
     static let targetFormat = MTLPixelFormat.bgra8Unorm
+    /// Of the finished picture, on the screen and in a photo. A clip says ITU-R 709, which has the same primaries.
+    nonisolated static let colourSpace = CGColorSpace(name: CGColorSpace.sRGB)!
 
     private let ingestColour, ingestDepth, march, recessionMean, recession: any MTLComputePipelineState
     private let composite: any MTLRenderPipelineState

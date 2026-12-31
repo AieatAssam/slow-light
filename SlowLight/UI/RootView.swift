@@ -23,21 +23,26 @@ struct RootView: View {
                 .accessibilityHidden(!showsPicture)
                 .accessibilityIdentifier("picture")
             VStack(spacing: 0) {
-                if case .unsaved(let clip, let reason) = model.recording {
+                if let unsavedPanel {
                     // The words over the picture would leave too little room for large text.
                     if showsPicture { Spacer(minLength: 0) } else { fullMessage }
-                    UnsavedClipPanel(
-                        clip: clip, reason: reason, othersWaiting: model.waitingClips.count,
-                        retry: { model.send(.retry) }, keep: { model.send(.keptForLater) },
-                        delete: { model.send(RecordingEvent.dismissed) }
-                    )
-                    .background { barBackground }
-                    // At the largest text there is room for one of the two. The message is back once the clip is dealt with.
-                    .layoutPriority(1)
+                    unsavedPanel
+                        .background { barBackground }
+                        // At the largest text there is room for one of the two. The message is back once the file is dealt with.
+                        .layoutPriority(1)
                 } else {
                     fullMessage
                     if showsPicture, controlsShown { controls.transition(.opacity) }
                 }
+            }
+        }
+        .overlay {
+            if !reduceMotion {
+                Color.white.ignoresSafeArea().phaseAnimator([0, 0.8], trigger: model.photos.count) { white, opacity in
+                    white.opacity(opacity)
+                } animation: { $0 > 0 ? .linear(duration: 0.05) : .easeOut(duration: 0.35) }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
         }
         .foregroundStyle(.white)
@@ -57,6 +62,7 @@ struct RootView: View {
         }
         // The flash is seen only once its light has come back, up to seconds later.
         .sensoryFeedback(.impact, trigger: flashes)
+        .sensoryFeedback(.impact, trigger: model.photos.count)
         .onChange(of: showsPicture) { panel = nil }
         .task(id: Hold(isHeld: controlsHeld, touches: touches)) {
             withAnimation(.easeOut(duration: 0.15)) { controlsShown = true }
@@ -107,6 +113,21 @@ struct RootView: View {
             : "\(place). Things 5 metres away appear \(model.speed.fillTime.inSeconds) late."
     }
 
+    /// One at a time, the clip first. A photo waits until a recording is over, because the panel takes the place of the
+    /// button that stops it.
+    private var unsavedPanel: UnsavedPanel? {
+        if case .unsaved(let clip, let reason) = model.recording {
+            return UnsavedPanel(
+                kind: "clip", file: clip, reason: reason, othersWaiting: model.waitingClips.count,
+                retry: { model.send(.retry) }, keep: { model.send(.keptForLater) },
+                delete: { model.send(RecordingEvent.dismissed) })
+        }
+        guard !model.recording.needsLivePicture, let photo = model.photos.unsaved.first else { return nil }
+        return UnsavedPanel(
+            kind: "photo", file: photo.file, reason: photo.reason, othersWaiting: model.photos.unsaved.count - 1,
+            retry: model.photos.retry, keep: model.photos.keepForLater, delete: model.photos.delete)
+    }
+
     private var fullMessage: some View { message.frame(maxWidth: .infinity, maxHeight: .infinity) }
 
     @ViewBuilder private var message: some View {
@@ -148,7 +169,16 @@ struct RootView: View {
         switch model.recording {
         case .saved: Text("Saved to Photos").caption()
         case .failed(let reason): Text(reason).caption()
-        default:
+        default: photoNotice
+        }
+    }
+
+    @ViewBuilder private var photoNotice: some View {
+        switch model.photos.state {
+        case .saved: Text("Saved to Photos").caption()
+        case .kept: Text("Your photo is kept until the recording ends").caption()
+        case .failed(let reason): Text(reason).caption()
+        case .idle, .taking:
             if model.isFrozen {
                 Text(model.frozenWords).caption().accessibilityIdentifier("frozen")
             } else if model.readout.notice == .holdSteady {
