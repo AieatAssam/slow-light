@@ -48,7 +48,7 @@ enum SpeedScale {
     }
 
     private static let paces: [(speed: Double, words: String)] = [
-        (1, "a slow walk"), (2, "a brisk walk"), (3, "a jog"), (5, "a run"), (10, "a sprint"), (20, "a car in town"),
+        (1, "a slow walk"), (2, "a brisk walk"), (3, "a jog"), (5, "a run"), (10, "a sprint"), (20, "a racehorse"),
     ]
 
     static func step(from speed: SpeedOfLight, up: Bool) -> SpeedOfLight {

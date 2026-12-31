@@ -36,7 +36,7 @@ import Testing
     }
 
     @Test func everyStepHasItsOwnPaceAndTheRealSpeedNone() {
-        #expect(SpeedScale.steps.map(SpeedScale.pace) == ["a slow walk", "a brisk walk", "a jog", "a run", "a sprint", "a car in town", nil])
+        #expect(SpeedScale.steps.map(SpeedScale.pace) == ["a slow walk", "a brisk walk", "a jog", "a run", "a sprint", "a racehorse", nil])
         // The scale is logarithmic, and so is what is nearest: 1.42, not 1.5, is where a slow walk ends.
         #expect(SpeedScale.pace(of: .finite(1.4)) == "a slow walk" && SpeedScale.pace(of: .finite(1.43)) == "a brisk walk")
     }
