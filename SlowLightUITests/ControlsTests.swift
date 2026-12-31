@@ -19,15 +19,19 @@ import XCTest
         XCTAssertTrue(countdown.waitForNonExistence(timeout: 8))
         keepScreenshot("speed-1")
         drag(app, from: 0.05, to: 0.88)
-        // A slow drag stops short by a varying amount, so nudge the thumb from where it is.
-        for _ in 0..<8 {
-            guard let value = speed(app).value as? String, let c = Double(value.prefix { $0 != " " }), c < 20 else { break }
-            let thumb = 0.05 + 0.9 * 0.9 * log(c) / log(20)
-            drag(app, from: thumb, to: thumb + 0.05)
+        // A slow drag stops short or goes too far by a varying amount, so nudge the thumb from where it is.
+        for _ in 0..<12 {
+            guard let value = speed(app).value as? String, value != "20 metres per second" else { break }
+            if let c = Double(value.prefix { $0 != " " }) {
+                let thumb = 0.05 + 0.9 * 0.9 * log(c) / log(20)
+                drag(app, from: thumb, to: thumb + 0.05)
+            } else {
+                drag(app, from: 0.95, to: 0.9)
+            }
         }
         XCTAssertTrue(hasValue("20 metres per second", speed(app)), "\(speed(app).value ?? "")")
         keepScreenshot("speed-20")
-        drag(app, from: 0.92, to: 1.05)
+        drag(app, from: 0.86, to: 1.05)
         XCTAssertTrue(hasValue("Real, no delay", speed(app)))
         XCTAssertFalse(app.buttons["Pulse"].isEnabled)
         keepScreenshot("speed-real")
