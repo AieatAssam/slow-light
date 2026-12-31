@@ -31,7 +31,7 @@ Derived, never stored: filling, countdown, N, eps, colour quality (from thermal 
 ## 1. Modules
 
 ```
-App/        SlowLightApp, AppModel, AppReducer, RecordingReducer, PhotoTaker, SelfTimer, Experiment, SystemServices
+App/        SlowLightApp, AppModel, AppReducer, RecordingReducer, PhotoTaker, SelfTimer, TimerSound, Experiment, SystemServices
 Capture/    FrameSource, CapturedFrame, FrameClock, FrameDecimator, ARKitSource, ExposureLock, Stillness, SyntheticSource, SyntheticScene
 History/    HistoryRing, SliceRecord, TrackingGate
 Reference/  SpeedOfLight, LightEffects (and LayeredPlan), Camera (conventions, NormalizedIntrinsics), MarchPlan, Marcher, DepthRepair,
@@ -506,8 +506,8 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
 - First run is a card over the live view, so history fills behind it. Demo does not mark it as seen. The card promises two seconds, so
   the speed goes back to 2 m/s whenever it comes up.
 - **Heat:** `AppModel` reads `thermalState` before it registers for the notification, because NSProcessInfo.h posts none otherwise.
-- `SystemServices` (capability, permission, the camera source, heat, idle timer, background task, VoiceOver announcements, first-run
-  flag, Photos) is a struct of closures,
+- `SystemServices` (capability, permission, the camera source, heat, idle timer, background task, VoiceOver announcements, the
+  self-timer's sounds, first-run flag, Photos) is a struct of closures,
   and `AppModelTests` puts a `FakePhone` there. In DEBUG, launch arguments replace them:
   `-source demo -capability none|lidar -camera denied -cameraFeed drawn -thermal critical -photos denied|failing -controls pinned|10 -fresh YES`.
   `-pan 10 -drift 0.1` moves the drawn room's camera to and fro. `-epsBase`, `-epsGain`, `-smoothedDepth YES` and `-stats YES` are for
@@ -534,7 +534,9 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
   (caught within the 5 m that the camera sees, up to 1.8 m/s) and then running.
   The list keeps to 290 points, except at accessibility text sizes, where it takes all the room there is.
 - **Self-timer:** `ShotTimer` waits 3 or 10 s before a photo or the start of a recording, because the subject stands 4 m from the phone. The
-  number is large on the picture and VoiceOver hears the start and the last three. The button that was pressed becomes **Cancel**, and the
+  number is large on the picture and VoiceOver hears the start and the last three. Whoever is in the picture faces the back of the phone,
+  so each number also ticks and the shot has a higher, longer sound (`TimerSound`). They are system sounds, which obey the silent switch and
+  leave other apps' music alone, and `tools/sound/make_sounds.swift` makes the two files. A clip has no sound, so it cannot hold them. The button that was pressed becomes **Cancel**, and the
   other shot and Freeze rest. What ends a recording (`stopRecording`: another source, an interruption, heat, the background) cancels it
   too. Stopping a recording never waits, nor does a photo of a held moment.
 - **Demo caption:** the room's two clocks run in step at 0.97 m and 4.93 m from the lens, so the far one looks `3.96 / c` seconds behind the

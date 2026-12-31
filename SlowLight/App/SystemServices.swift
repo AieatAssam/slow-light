@@ -15,6 +15,7 @@ struct SystemServices: Sendable {
     var endBackgroundTask: @MainActor @Sendable (UIBackgroundTaskIdentifier) -> Void
     /// To people who use VoiceOver.
     var announce: @MainActor @Sendable (String) -> Void
+    var playSound: @MainActor @Sendable (TimerSound) -> Void
     var firstRunSeen: @Sendable () -> Bool
     var saveFirstRunSeen: @Sendable () -> Void
     var photos: PhotosSaver
@@ -53,6 +54,7 @@ struct SystemServices: Sendable {
         },
         endBackgroundTask: { UIApplication.shared.endBackgroundTask($0) },
         announce: { AccessibilityNotification.Announcement($0).post() },
+        playSound: { $0.play() },
         firstRunSeen: { UserDefaults.standard.bool(forKey: firstRunKey) },
         saveFirstRunSeen: { UserDefaults.standard.set(true, forKey: firstRunKey) },
         photos: .photos,

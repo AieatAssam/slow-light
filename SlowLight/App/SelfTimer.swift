@@ -38,14 +38,17 @@ enum Shot: Equatable { case photo, recording }
         guard length != .off else { return shoot() }
         countdown = Countdown(shot: shot, seconds: length.rawValue)
         services.announce("\(shot == .photo ? "Photo" : "Recording") in \(length.rawValue) seconds")
+        services.playSound(.tick)
         run = Task { [weak self, second = services.second] in
             while (try? await Task.sleep(for: second)) != nil {
                 guard let self, let left = countdown?.seconds else { return }
                 guard left > 1 else {
                     countdown = nil
+                    services.playSound(.shoot)
                     return shoot()
                 }
                 countdown?.seconds = left - 1
+                services.playSound(.tick)
                 if left <= 4 { services.announce("\(left - 1)") }
             }
         }

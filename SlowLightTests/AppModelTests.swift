@@ -25,6 +25,7 @@ import UIKit
     private(set) var keepsScreenOn = false
     private(set) var backgroundTasks: [UIBackgroundTaskIdentifier] = []
     private(set) var announced: [String] = []
+    private(set) var sounds: [TimerSound] = []
 
     init() throws { camera = try ScriptedCamera() }
 
@@ -49,6 +50,7 @@ import UIKit
         }
         services.endBackgroundTask = { [self] task in backgroundTasks.removeAll { $0 == task } }
         services.announce = { [self] in announced.append($0) }
+        services.playSound = { [self] in sounds.append($0) }
         services.firstRunSeen = { true }
         services.saveFirstRunSeen = {}
         services.photos = PhotosSaver { [self] clip in try await save(clip) } isAllowed: { [self] in MainActor.assumeIsolated { photosAnswer == nil } }

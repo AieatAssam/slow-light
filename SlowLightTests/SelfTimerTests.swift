@@ -1,3 +1,4 @@
+import AudioToolbox
 import Foundation
 import Testing
 @testable import SlowLight
@@ -28,7 +29,9 @@ extension GPUTests {
             #expect(!model.isFrozen && !model.canFreeze, "the other buttons rest")
             #expect(try await eventually { model.photos.state == .taking })
             #expect(phone.announced == ["Photo in 10 seconds", "3", "2", "1"] && model.recording == .idle)
-            try await phone.camera.play([0.434])
+            #expect(phone.sounds == Array(repeating: .tick, count: 10) + [.shoot])
+            // More than one, because the photo is asked for a moment after it says so.
+            try await phone.camera.play(frames(0.434...0.6))
             #expect(try await eventually { model.photos.state == .saved })
         }
 
@@ -39,8 +42,9 @@ extension GPUTests {
             #expect(model.recording == .idle)
             #expect(try await eventually { model.isRecording })
             #expect(phone.announced == ["Recording in 3 seconds", "2", "1"])
+            #expect(phone.sounds == [.tick, .tick, .tick, .shoot])
             model.pressRecord()
-            #expect(model.recording == .finishing)
+            #expect(model.recording == .finishing && phone.sounds.count == 4, "stopping makes no sound")
         }
 
         @Test func theSamePressAgainCancels() async throws {
@@ -50,7 +54,7 @@ extension GPUTests {
             model.pressPhoto()
             #expect(model.timer.countdown == nil && phone.announced.last == "Timer cancelled")
             try await Task.sleep(for: phone.second * 5)
-            #expect(model.photos.state == .idle && model.photos.count == 0)
+            #expect(model.photos.state == .idle && model.photos.count == 0 && phone.sounds == [.tick])
         }
 
         @Test func aHeldMomentIsPhotographedAtOnce() async throws {
@@ -60,6 +64,21 @@ extension GPUTests {
             model.pressPhoto()
             #expect(model.photos.state == .taking)
             #expect(try await eventually { model.photos.state == .saved })
+            #expect(phone.sounds.isEmpty)
+        }
+
+        @Test func withoutATimerThereIsNoSound() async throws {
+            let (phone, model) = try await ready(.off)
+            defer { phone.cleanUp() }
+            model.pressPhoto()
+            #expect(model.photos.state == .taking && phone.sounds.isEmpty)
+        }
+
+        @Test(arguments: TimerSound.allCases) func theAppHoldsASoundTheSystemCanPlay(_ sound: TimerSound) throws {
+            let file = try #require(sound.file)
+            var id = SystemSoundID()
+            #expect(AudioServicesCreateSystemSoundID(file as CFURL, &id) == kAudioServicesNoError)
+            AudioServicesDisposeSystemSoundID(id)
         }
 
         enum End: CaseIterable { case background, interruption, heat, failure, demo }
@@ -79,7 +98,7 @@ extension GPUTests {
             }
             #expect(model.timer.countdown == nil)
             try await Task.sleep(for: phone.second * 5)
-            #expect(model.recording == .idle)
+            #expect(model.recording == .idle && phone.sounds == [.tick])
         }
     }
 }
