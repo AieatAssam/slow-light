@@ -134,12 +134,19 @@ import UIKit
 @MainActor struct HostedScreen {
     private let window: UIWindow
 
-    init(_ model: AppModel, reduceMotion: Bool = false) throws {
+    init(_ model: AppModel, reduceMotion: Bool = false, size: CGSize? = nil, text: DynamicTypeSize = .large) throws {
         let scene = try #require(UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first)
         window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(
-            rootView: RootView(model: model).environment(\._accessibilityReduceMotion, reduceMotion))
+            rootView: RootView(model: model).environment(\._accessibilityReduceMotion, reduceMotion).dynamicTypeSize(text))
+        if let size { window.frame = CGRect(origin: .zero, size: size) }
         window.makeKeyAndVisible()
+    }
+
+    func picture() -> UIImage {
+        UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
     }
 
     func close() {

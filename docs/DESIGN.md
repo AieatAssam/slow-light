@@ -538,7 +538,8 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
   near one. `DemoCaption` holds the two distances, and a test measures them in `SyntheticScene.room`. While filling, the far clock is
   not on screen and nothing is said about it. The caption is left out where it does not fit whole.
 - **Controls:** fade after 3 s and return on tap; they never fade while VoiceOver or Switch Control is on, while a recording runs or is saved, while a panel is open, while the self-timer counts, or during a drag.
-  The slider maps x in 0...0.9 to `20^(x/0.9)` m/s, stays at 20 until 0.97, and is `Real` from there; VoiceOver steps through 1, 2, 3, 5, 10, 20, Real with spoken values. The canvas label is "Live view. Things 5 metres away
+  The slider maps x in 0...0.9 to `20^(x/0.9)` m/s, stays at 20 until 0.97, and is `Real` from there; VoiceOver steps through 1, 2, 3, 5, 10, 20, Real with spoken values. Beside the number stands what moves
+  about as fast, the nearest on this scale (`SpeedScale.pace`), and VoiceOver reads it too. At accessibility text sizes it has a line of its own. The canvas label is "Live view. Things 5 metres away
   appear 2.5 seconds late". The countdown is announced once at the start and once at the end.
   `AppModel` announces what became of a clip and takes the words away after 3 s. The view cannot: SwiftUI drops the second of two changes in one frame.
 

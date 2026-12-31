@@ -217,7 +217,7 @@ import XCTest
         XCTAssertTrue(app.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 2))
         keepScreenshot("largest-text-demo-delay-map")
         drag(app, from: 0.24, to: 0.34)
-        XCTAssertFalse(hasValue("2 metres per second", speed(app), timeout: 1))
+        XCTAssertFalse(hasValue("2 metres per second, a brisk walk", speed(app), timeout: 1))
         keepScreenshot("largest-text-long-key")
         toggleDelayMap(app)
         app.buttons["Pulse"].tap()

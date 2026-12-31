@@ -12,16 +12,16 @@ import XCTest
         let countdown = app.staticTexts["countdown"]
         XCTAssertTrue(countdown.waitForNonExistence(timeout: 8))
         keepScreenshot("running")
-        XCTAssertEqual(speed(app).value as? String, "2 metres per second")
+        XCTAssertEqual(speed(app).value as? String, "2 metres per second, a brisk walk")
 
         drag(app, from: 0.24, to: 0)
-        XCTAssertTrue(hasValue("1 metre per second", speed(app)))
+        XCTAssertTrue(hasValue("1 metre per second, a slow walk", speed(app)))
         XCTAssertTrue(countdown.waitForNonExistence(timeout: 8))
         keepScreenshot("speed-1")
         drag(app, from: 0.05, to: 0.88)
         // A slow drag stops short or goes too far by a varying amount, so nudge the thumb from where it is.
         for _ in 0..<12 {
-            guard let value = speed(app).value as? String, value != "20 metres per second" else { break }
+            guard let value = speed(app).value as? String, value != "20 metres per second, a car in town" else { break }
             if let c = Double(value.prefix { $0 != " " }) {
                 let thumb = 0.05 + 0.9 * 0.9 * log(c) / log(20)
                 drag(app, from: thumb, to: thumb + 0.05)
@@ -29,7 +29,7 @@ import XCTest
                 drag(app, from: 0.95, to: 0.9)
             }
         }
-        XCTAssertTrue(hasValue("20 metres per second", speed(app)), "\(speed(app).value ?? "")")
+        XCTAssertTrue(hasValue("20 metres per second, a car in town", speed(app)), "\(speed(app).value ?? "")")
         keepScreenshot("speed-20")
         drag(app, from: 0.86, to: 1.05)
         XCTAssertTrue(hasValue("Real, no delay", speed(app)))
@@ -70,7 +70,7 @@ import XCTest
         Thread.sleep(forTimeInterval: 2)
         keepScreenshot("frozen-2-seconds-later")
         drag(app, from: 0.24, to: 0)
-        XCTAssertTrue(hasValue("1 metre per second", speed(app)))
+        XCTAssertTrue(hasValue("1 metre per second, a slow walk", speed(app)))
         XCTAssertFalse(countdown.exists)
         keepScreenshot("frozen-slower")
         app.buttons["Unfreeze"].tap()

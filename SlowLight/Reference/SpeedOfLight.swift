@@ -40,6 +40,17 @@ enum SpeedScale {
         }
     }
 
+    /// What moves about as fast, nil for the real speed.
+    static func pace(of speed: SpeedOfLight) -> String? {
+        guard speed != .real else { return nil }
+        let here = position(of: speed)
+        return paces.min { abs(position(of: .finite($0.speed)) - here) < abs(position(of: .finite($1.speed)) - here) }?.words
+    }
+
+    private static let paces: [(speed: Double, words: String)] = [
+        (1, "a slow walk"), (2, "a brisk walk"), (3, "a jog"), (5, "a run"), (10, "a sprint"), (20, "a car in town"),
+    ]
+
     static func step(from speed: SpeedOfLight, up: Bool) -> SpeedOfLight {
         let here = position(of: speed)
         let next = up

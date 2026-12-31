@@ -4,15 +4,21 @@ struct SpeedSlider: View {
     @Binding var speed: SpeedOfLight
     let isDragging: (Bool) -> Void
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var textSize
     /// Where the finger holds the thumb, nil without one. Rounding it to the speed's own place meanwhile would push the thumb away.
     @State private var held: Double?
 
     var body: some View {
         VStack(spacing: 2) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Speed of light").foregroundStyle(Dimmed())
-                Spacer()
-                Text(speed.label).fontWeight(.semibold).monospacedDigit().fixedSize()
+            VStack(alignment: .trailing, spacing: 0) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Speed of light").foregroundStyle(Dimmed()).lineLimit(1).minimumScaleFactor(0.5)
+                    Spacer()
+                    if !textSize.isAccessibilitySize { pace }
+                    Text(speed.label).fontWeight(.semibold).monospacedDigit().fixedSize()
+                }
+                // Always there, so that the slider does not move under the finger at the real speed.
+                if textSize.isAccessibilitySize { pace }
             }
             .font(.subheadline)
             .accessibilityHidden(true)
@@ -27,7 +33,7 @@ struct SpeedSlider: View {
         .onDisappear { hold(nil) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Speed of light")
-        .accessibilityValue(speed.spoken)
+        .accessibilityValue([speed.spoken, SpeedScale.pace(of: speed)].compactMap(\.self).joined(separator: ", "))
         .accessibilityIdentifier("speed")
         .accessibilityAdjustableAction { direction in
             switch direction {
@@ -36,6 +42,10 @@ struct SpeedSlider: View {
             @unknown default: break
             }
         }
+    }
+
+    private var pace: some View {
+        Text(SpeedScale.pace(of: speed) ?? " ").foregroundStyle(Dimmed()).lineLimit(1).minimumScaleFactor(0.5)
     }
 
     private func hold(_ position: Double?) {

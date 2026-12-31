@@ -24,7 +24,7 @@ import XCTest
     func testPulse() {
         let app = launchRoom()
         drag(app, from: 0.24, to: 0)
-        XCTAssertTrue(hasValue("1 metre per second", speed(app)))
+        XCTAssertTrue(hasValue("1 metre per second, a slow walk", speed(app)))
         waitUntilFilled(app)
         app.buttons["Pulse"].tap()
         // At 1 m/s the flash reaches the sofa and the figure, 4 m away, after almost eight seconds out and back.

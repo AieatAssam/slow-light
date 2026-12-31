@@ -98,7 +98,7 @@ import XCTest
         XCTAssertTrue(app.staticTexts["You will see it two seconds later."].waitForExistence(timeout: 3))
         app.buttons["Start"].tap()
         XCTAssertTrue(app.buttons["Demo"].waitForExistence(timeout: 3))
-        XCTAssertEqual(speed(app).value as? String, "2 metres per second")
+        XCTAssertEqual(speed(app).value as? String, "2 metres per second, a brisk walk")
     }
 
     func testAHotPhonePausesAndSaysWhy() {
