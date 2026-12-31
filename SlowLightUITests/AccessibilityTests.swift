@@ -83,8 +83,10 @@ import XCTest
     func testTheFillingPictureAndThePulse() throws {
         let filling = launch(demo + ["-freeze", "1"])
         XCTAssertTrue(filling.staticTexts["countdown"].waitForExistence(timeout: 10))
-        try audit(filling, "filling")
-        XCTAssertTrue(filling.staticTexts["countdown"].exists)
+        let countdown = filling.staticTexts["countdown"]
+        XCTAssertTrue(isReadable(countdown))
+        try audit(filling, "filling", measured: [countdown.label])
+        XCTAssertTrue(countdown.exists)
 
         // The picture fills in 2.5 s. A pulse lasts 5 s, so none that starts after that can end before second 6.
         let app = launch(demo + ["-freeze", "6"])
@@ -249,7 +251,9 @@ import XCTest
         for notice in notices {
             let app = launch(demo + ["-pan", notice.pan])
             XCTAssertTrue(app.staticTexts[notice.words].waitForExistence(timeout: 10))
-            try audit(app, notice.name)
+            // The picture moves, so the audit can fail on what it cannot name.
+            XCTAssertTrue(isReadable(app.staticTexts[notice.words]))
+            try audit(app, notice.name, measured: [notice.words])
             app.terminate()
 
             let large = launch(
