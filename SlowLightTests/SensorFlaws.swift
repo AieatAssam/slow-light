@@ -22,6 +22,8 @@ struct SensorFlaws: Sendable, CustomTestStringConvertible {
     var noise: Float = 0
     /// Seconds over which the colour is gathered.
     var exposure = 0.0
+    /// How far the brightness goes up and down, though the exposure is locked.
+    var adapting = 0.0
 
     static let none = SensorFlaws(testDescription: "none")
     static let all = SensorFlaws(
@@ -92,6 +94,10 @@ struct SensorFlaws: Sendable, CustomTestStringConvertible {
             let drawn = try blurred.map { try $0.at(frame.timestamp) }
             luma = try gpu.texture(.r8Unorm, width: 960, height: 720, try mean(drawn.map(\.luma)))
             chroma = try gpu.texture(.rg8Unorm, width: 480, height: 360, try mean(drawn.map(\.chroma)))
+        }
+        if flaws.adapting > 0 {
+            let gain = 1 - flaws.adapting * (0.5 + 0.5 * sin(frame.timestamp * 2 * .pi / 1.6))
+            luma = try gpu.texture(.r8Unorm, width: 960, height: 720, try gpu.read(luma, as: UInt8.self).map { UInt8(Double($0) * gain) })
         }
         return CapturedFrame(
             timestamp: frame.timestamp, pose: frame.pose, intrinsics: frame.intrinsics, luma: luma, chroma: chroma,

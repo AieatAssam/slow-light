@@ -695,8 +695,12 @@ the mover. Sums of three pictures of 720x960 at c = 2, a person 0.8 m away who w
 No pixel went dark. The price is the smeared outline: a mixture in front of the wall is now passed over, so the mover gets thinner by it.
 A comb about one or two depth texels wide stays on the outline of what moves slowly, as on the ball of the demo room, with the fix as
 without it. At c = 20 light passes metres in a frame, and an undisturbed mover still leaves 22,411 pixels, of 24,109.
-The slices are not made equally bright. The iPad goes on adapting its tones after the exposure is locked, by up to 29 of 255 levels in a
-second when somebody comes close, and older parts of the picture then differ from newer ones. At a zoom of 2, 3 texels are 1.5 of the sensor's, about as the rows with 2 texels. `DumpReplayTests` replays a recording
+The iPad goes on adapting its tones after the exposure is locked, by up to 29 of 255 levels in a second when somebody comes close. Behind
+something that moves another slice stands in for the one that was due, and it left a patch of another brightness, larger than the hand itself.
+`asBrightAsDue` compares the two slices at up to 24 places around, on the same surface where both saw it, and scales the colour by the
+ratio. In the drawn room with 20% of change that patch falls from 37,195 pixels to 0, of a hand of 34,128. It asks only around the place, so
+it needs no estimate for the whole slice, which fails when a person fills the picture. Fewer than 4 places leave the colour alone. The
+wall itself still shows the changes, but all of it at once. At a zoom of 2, 3 texels are 1.5 of the sensor's, about as the rows with 2 texels. `DumpReplayTests` replays a recording
 from a folder outside the repository and tells the two apart.
 
 **Moving phone, still room (`PanningTests`)**, at c = 2, pan 10 degrees/s, drift 0.1 m/s and both, four moments each, 720x960.

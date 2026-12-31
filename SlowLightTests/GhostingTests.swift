@@ -194,6 +194,23 @@ extension GPUTests {
             #expect(try measure(.person, flaws).share < 0.025)
         }
 
+        /// The wall behind the hand must be as bright as the wall around it. The truth is the same wall, with the same changes of
+        /// brightness and nobody before it.
+        @Test func aMoverLeavesNoPatchOfAnotherBrightness() throws {
+            let flaws = SensorFlaws(testDescription: "adapting", adapting: 0.2), crossing = Crossing.hand
+            func picture(of scene: SyntheticScene) throws -> Picture {
+                let view = try OffscreenView(width: Ghosting.width, height: Ghosting.height)
+                view.spoil = try Spoiler(flaws, view.gpu, scene, camera: .still).spoil
+                try view.play(scene, (0...90).map { 5.2 - Double(90 - $0) / 30 })
+                return try view.picture()
+            }
+            let shown = try picture(of: crossing.scene), wall = try picture(of: crossing.background)
+            let truth = Ghosting.truth(crossing, now: 5.2, pose: CameraPath.still.pose(at: 5.2))
+            let found = Ghosting(shown: shown, background: wall, truth: truth)
+            print("GHOSTING adapting | ghost \(found.ghost) lost \(found.lost) of a mover of \(found.mover) px")
+            #expect(Double(found.ghost) / Double(found.mover) < 0.1)
+        }
+
         @Test(.enabled(if: ProcessInfo.processInfo.environment["REPLAY"] == "table"), arguments: [1.0, 20])
         func atOtherSpeedsOfLight(_ light: Double) throws {
             var crossing = Crossing.person
