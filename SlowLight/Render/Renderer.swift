@@ -1,7 +1,6 @@
 import Metal
 import simd
 
-/// Which moment a picture shows: every pixel its own, or the newest slice everywhere.
 enum Moment {
     case delayed(MarchPlan)
     case newest(SliceRecord)
@@ -19,7 +18,6 @@ struct CompositeStyle: Equatable, Sendable {
     }
 }
 
-/// Pipelines plus one set of CPU-written buffers per frame in flight.
 @MainActor final class Renderer {
     static let framesInFlight = 3
     private static let rowsOffset = 256
@@ -90,7 +88,7 @@ struct CompositeStyle: Equatable, Sendable {
         return slot.march
     }
 
-    /// Draws `moment` upright and cropped to fill `target`. A delayed one must have been marched in `slot`.
+    /// A delayed `moment` must have been marched in `slot`.
     func encodeComposite(
         _ moment: Moment, _ style: CompositeStyle = CompositeStyle(), ring: HistoryRing, slot: Int,
         to target: any MTLTexture, _ commands: any MTLCommandBuffer

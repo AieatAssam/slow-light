@@ -17,7 +17,6 @@ static float3 turned(float3 v, float c, float s) {
     return float3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
 }
 
-/// Whether the ray comes within `margin` of the group before `range`.
 static bool passesNear(constant SceneGroup &group, float3 origin, float3 ray, float range, float margin) {
     float3 away = group.bound.xyz - origin;
     float reach = group.bound.w + margin;
@@ -96,7 +95,6 @@ static Surface trace(float3 origin, float3 ray, Scene scene) {
     return best;
 }
 
-/// How much light reaches `point`, with edges that soften with distance from the blocker.
 static float lightReaching(float3 point, float3 toLight, float range, Scene scene) {
     float light = 1;
     for (uint g = 0; g < scene.groupCount; g++) {

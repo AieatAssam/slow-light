@@ -18,7 +18,7 @@ struct RecordingResult: Equatable, Sendable {
     let duration: Double
 }
 
-/// Writes one silent H.264 clip at a time. Frames it cannot take in time are dropped, never waited for.
+/// Frames it cannot take in time are dropped, never waited for.
 actor VideoRecorder {
     enum Failure: LocalizedError {
         case notRecording, noFrames, writer(String)
@@ -77,7 +77,6 @@ actor VideoRecorder {
         return RecordingInlet(frames: continuation)
     }
 
-    /// Takes the frames still waiting, then closes the file.
     func finish() async throws -> RecordingResult {
         guard let frames = clip?.frames else { throw Failure.notRecording }
         frames.finish()

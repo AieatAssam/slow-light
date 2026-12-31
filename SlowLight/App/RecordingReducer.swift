@@ -10,7 +10,6 @@ enum RecordingState: Equatable, Sendable {
     case recording(since: Date)
     case finishing
     case saving(URL)
-    /// The clip exists but is not in Photos. It can still be shared.
     case unsaved(URL, UnsavedReason)
     case saved
     case failed(String)
@@ -72,7 +71,6 @@ func reduce(_ state: inout RecordingState, _ event: RecordingEvent) -> [Recordin
 }
 
 extension RecordingState {
-    /// Between pressing Stop and knowing where the clip ended up.
     var isWorking: Bool {
         switch self {
         case .cancelling, .finishing, .saving: true

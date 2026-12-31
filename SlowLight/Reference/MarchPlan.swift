@@ -8,11 +8,11 @@ struct HitTolerance: Equatable, Sendable {
     var gain = 1.5
 }
 
-/// Everything one frame's march needs, newest first. The CPU marcher and the GPU upload both read it.
+/// Newest first. The CPU marcher and the GPU upload both read it.
 struct MarchPlan: Sendable {
     struct Row: Sendable {
         let age: Double
-        /// How far light travels in `age`.
+        /// Metres light travels in `age`.
         let reach: Double
         let eps: Double
         let sliceFromNow: simd_double4x4

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Takes the place of the controls until the clip has gone somewhere.
 struct UnsavedClipPanel: View {
     let clip: URL
     let reason: UnsavedReason

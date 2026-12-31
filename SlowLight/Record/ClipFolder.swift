@@ -9,7 +9,6 @@ struct ClipFolder: Sendable {
 
     private var unfinished: URL { directory.appending(path: "unfinished.mov") }
 
-    /// A free place to write the next clip.
     func startClip() throws -> URL {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: unfinished)

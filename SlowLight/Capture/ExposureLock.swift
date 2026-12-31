@@ -1,4 +1,4 @@
-/// Decides when the camera has settled enough to stop adjusting. Otherwise old and new slices differ in brightness.
+/// Slices must match in brightness, so the camera stops adjusting once it has settled.
 struct ExposureLock {
     static let settleTime = 0.5
 

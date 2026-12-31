@@ -2,7 +2,6 @@ import Testing
 @testable import SlowLight
 
 @Suite struct ExposureLockTests {
-    /// The times at which the camera would be locked.
     func locks(_ frames: [(time: Double, tracking: Bool, adjusting: Bool)]) -> [Double] {
         var lock = ExposureLock()
         return frames.filter { lock.shouldLock(at: $0.time, trackingNormal: $0.tracking, isAdjusting: $0.adjusting) }.map(\.time)

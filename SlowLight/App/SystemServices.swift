@@ -1,6 +1,5 @@
 import AVFoundation
 
-/// Everything the app asks the phone about itself, or leaves with it.
 struct SystemServices: Sendable {
     var hasDepthCamera: @MainActor @Sendable () -> Bool
     var cameraPermission: @MainActor @Sendable () -> CameraPermission
@@ -14,7 +13,6 @@ struct SystemServices: Sendable {
     /// The drawn room stands in for the camera's pictures.
     var cameraIsDrawn = false
     var controlsPinned = false
-    /// How the drawn room's camera moves.
     var demoCamera = CameraPath.still
     var tolerance = HitTolerance()
     var smoothedDepth = false

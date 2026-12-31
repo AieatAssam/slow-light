@@ -2,7 +2,7 @@
 import Foundation
 import SwiftUI
 
-/// What a phone check needs to know, once a second. Only with `-stats YES`.
+/// For checks on a phone. Only with `-stats YES`.
 struct StatsLine: View {
     let model: AppModel
     @State private var text = "Counting"

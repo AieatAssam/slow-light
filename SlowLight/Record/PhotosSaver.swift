@@ -1,6 +1,5 @@
 import Photos
 
-/// Adds a clip to Photos, asking for add-only access the first time.
 struct PhotosSaver: Sendable {
     struct AccessDenied: Error {}
 

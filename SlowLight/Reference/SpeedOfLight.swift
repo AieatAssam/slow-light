@@ -38,7 +38,6 @@ enum SpeedScale {
         }
     }
 
-    /// The next step up or down, for VoiceOver.
     static func step(from speed: SpeedOfLight, up: Bool) -> SpeedOfLight {
         let here = position(of: speed)
         let next = up

@@ -8,7 +8,6 @@ import Testing
 @Suite struct TrackingGateTests {
     private let here = translation(1, 2, 3) * yaw(0.7)
 
-    /// The verdicts on a run of frames, with the newest accepted pose as the engine keeps it.
     private func verdicts(_ frames: [(time: Double, pose: simd_double4x4?)]) -> [TrackingVerdict] {
         var gate = TrackingGate()
         var previous: simd_double4x4?

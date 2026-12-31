@@ -12,7 +12,6 @@ private let slant = plainScene { _ in
 }
 
 extension OffscreenView {
-    /// How far the surface under a pixel of a still camera's picture is.
     func distance(_ index: Int, in scene: SyntheticScene) -> Double? {
         let view = SIMD2(
             (Double(index % target.width) + 0.5) / Double(target.width),
@@ -70,7 +69,6 @@ extension GPUTests {
             #expect(warmest > 0.05, "the shell can still be followed")
         }
 
-        /// The colour on a surface is the legend's colour for its delay, over the grey of the picture.
         @Test(arguments: [2.0, 4.0]) func theDelayMapMatchesItsLegend(speed: Double) throws {
             let view = try OffscreenView(speed: .finite(speed))
             view.style.delayMap = true
@@ -123,7 +121,6 @@ extension GPUTests {
     }
 }
 
-/// The real engine on scripted time, one frame every 33 ms.
 @MainActor private final class AlteredSource: FrameSource {
     private let source: SyntheticSource
     private let altering: @MainActor (CapturedFrame) -> SourceEvent

@@ -135,7 +135,7 @@ private func clock(at centre: SIMD3<Double>, size: Double, _ time: Double) -> [S
     ] + dots
 }
 
-/// Shuttles along the desk. Any faster and the hits within the march's tolerance trail it as a second outline.
+/// Any faster and the hits within the march's tolerance trail it as a second outline.
 private func tram(_ time: Double) -> [ScenePrimitive] {
     let paint = SIMD3(0.86, 0.46, 0.06), cream = SIMD3(0.86, 0.66, 0.36), dark = SIMD3(0.04, 0.05, 0.07)
     let x = 0.10 * sin(2 * .pi * time / 20)

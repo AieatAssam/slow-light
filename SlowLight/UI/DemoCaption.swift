@@ -1,6 +1,5 @@
 import Foundation
 
-/// The demo room has two clocks in step, one near and one far. What the caption says about them follows from the speed.
 enum DemoCaption {
     /// Metres from the lens to the middle of each clock's face, as the room is drawn.
     static let nearClock = 0.97

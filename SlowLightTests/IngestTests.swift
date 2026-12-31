@@ -53,7 +53,6 @@ extension GPUTests {
     @Suite @MainActor struct IngestTests {
         let width = DepthGrid.width, height = DepthGrid.height
 
-        /// Pushes one hand-made frame through the ring at the given scale.
         func ingest(
             _ gpu: GPU, planar: [Float], confidence: [UInt8], luma: [UInt8] = [UInt8](repeating: 0, count: 1920 * 1440),
             chroma: [SIMD2<UInt8>] = [SIMD2<UInt8>](repeating: SIMD2(128, 128), count: 960 * 720),

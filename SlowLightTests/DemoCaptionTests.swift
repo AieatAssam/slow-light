@@ -18,7 +18,6 @@ struct DemoCaptionTests {
         #expect(!DemoCaption.text(speed: .finite(2), isFilling: true).contains("far"))
     }
 
-    /// Looks for the clock faces from where the demo's phone stands.
     @Test func theClocksAreWhereTheCaptionSaysAndInStep() throws {
         let lens = CameraPath.position
         for time in [0.0, 3, 11] {
