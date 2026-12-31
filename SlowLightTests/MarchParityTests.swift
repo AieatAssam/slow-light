@@ -14,7 +14,7 @@ struct HistoryCase: Sendable, CustomTestStringConvertible {
     let motion: Motion
     var testDescription: String { "\(motion.rawValue) \(timing.rawValue) \(length.rawValue)" }
 
-    /// The pendulum is in mid swing and the cat is in view.
+    /// The ball is in flight and the cat is in view.
     static let now = 9.65
 
     static let all = Motion.allCases.flatMap { motion in
@@ -123,7 +123,7 @@ extension GPUTests {
             let (gpu, ring, renderer) = try fixture()
             ring.clear()
             let clock = ScriptedClock()
-            let source = try SyntheticSource(queue: gpu.queue, clock: clock, scene: .room, camera: history.camera)
+            let source = try SyntheticSource(queue: gpu.queue, clock: clock, scene: .roomWithFastBall, camera: history.camera)
             source.start { event in
                 guard case .frame(let frame) = event else {
                     Issue.record("the source failed")
@@ -189,10 +189,10 @@ extension GPUTests {
 
         /// For each slice, which depth texels show something that moves.
         private func movingTexels(_ slices: [SliceRecord]) -> [[Bool]] {
-            let before = SyntheticScene.room.primitives(0), after = SyntheticScene.room.primitives(0.37)
+            let before = SyntheticScene.roomWithFastBall.primitives(0), after = SyntheticScene.roomWithFastBall.primitives(0.37)
             let moves = zip(before, after).map { $0.a != $1.a || $0.b != $1.b }
             return slices.map { slice in
-                let caster = SceneCaster(primitives: SyntheticScene.room.primitives(slice.timestamp))
+                let caster = SceneCaster(primitives: SyntheticScene.roomWithFastBall.primitives(slice.timestamp))
                 let origin = slice.pose.translation
                 return parallelMap(DepthGrid.count) { index in
                     let ray = slice.pose.rotate(slice.intrinsics.ray(DepthGrid.uv(index)))

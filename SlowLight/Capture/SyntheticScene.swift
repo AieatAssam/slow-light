@@ -11,7 +11,7 @@ struct SyntheticScene: Sendable {
     static let room = SyntheticScene { time in
         furniture + [
             clock(at: SIMD3(1.10, 1.66, -4.84), size: 0.68, time), clock(at: SIMD3(0.149, 1.035, -0.92), size: 0.17, time),
-            tram(time), person(time), cat(time), juggledBall(time),
+            tram(time), person(time), cat(time),
         ]
     }
 }
@@ -205,11 +205,4 @@ private func cat(_ time: Double) -> [ScenePrimitive] {
         .ball(at(-0.036, 0.10, 0.085), 0.025, chest),
         .ball(at(0.036, 0.10, 0.085), 0.025, chest),
     ]
-}
-
-/// Beside the picture: the sensor sees wider than an upright screen shows. Fast and far from its background, it gives
-/// the march the case that the visible movers avoid.
-private func juggledBall(_ time: Double) -> [ScenePrimitive] {
-    let flight = (time / 0.83).truncatingRemainder(dividingBy: 1)
-    return [.ball(SIMD3(0.76, 0.55 + 0.85 * 4 * flight * (1 - flight), -1.7), 0.07, SIMD3(0.20, 0.45, 0.16))]
 }
