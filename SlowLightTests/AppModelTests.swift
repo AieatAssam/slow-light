@@ -1,5 +1,6 @@
+import AVFoundation
 import Foundation
-import Metal
+import MetalKit
 import Testing
 import UIKit
 @testable import SlowLight
@@ -215,6 +216,24 @@ extension GPUTests {
             #expect(isFailed())
             model.leaveAndReturn()
             #expect(!isFailed() && phone.cameraStarts == 4)
+        }
+
+        @Test func theClipHasTheShapeOfTheScreen() async throws {
+            let phone = try FakePhone()
+            defer { phone.cleanUp() }
+            phone.photosAnswer = PhotosSaver.AccessDenied()
+            let model = try phone.makeModel()
+            let view = MTKView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+            model.attach(view)
+            view.drawableSize = CGSize(width: 1206, height: 2622)
+            model.launch()
+            model.send(.toggle)
+            #expect(try await eventually { model.isRecording })
+            try await phone.camera.play(frames(0...0.5))
+            model.send(.toggle)
+            #expect(try await eventually { model.unsavedClip != nil })
+            let track = try await AVURLAsset(url: #require(model.unsavedClip)).loadTracks(withMediaType: .video).first
+            #expect(try await track?.load(.naturalSize) == CGSize(width: 884, height: 1920))
         }
 
         @Test func aWriterThatFailsEndsTheRecordingAndItsClipIsSaved() async throws {

@@ -45,7 +45,7 @@ Prop the phone up, upright. Use `-stats YES`.
 7. **Interruption.** Let someone call you, or open Control Center, then go to the Home Screen and come back. The picture returns, fills from near to far, and exposure locks again.
    Then hold the speed slider halfway, and leave the app with another finger. When you come back the speed is where you held it, and the controls still fade.
 8. **Pulse.** Tap Pulse in a dim room. A bright shell runs from near to far. At 2.0 m/s it reaches a wall 4 m away after 4 s.
-9. **Recording.** Record 10 s and open Photos. The clip is upright, silent, smooth and 10 s long.
+9. **Recording.** Record 10 s and open Photos. The clip is upright, silent, smooth and 10 s long, and its edges are the edges of the screen.
 10. **Recording while leaving.** Start recording, and after 5 s go to the Home Screen. Come back. The clip is in Photos, or the app offers to save it.
     Then record 10 s, press Stop in Xcode in the middle, and open the app from the Home Screen. All but the last second or so of the clip is saved or offered.
 11. **Photos refused, then allowed.** Delete the app, install it again, record, and refuse Photos. The clip is kept, with Share, Open Settings, Keep it for later and Delete offered.

@@ -75,6 +75,8 @@ struct EngineStats: Equatable, Sendable {
         self.view = view
     }
 
+    var viewSize: CGSize? { view?.drawableSize }
+
     func run(_ source: any FrameSource) throws {
         stop()
         self.source = source

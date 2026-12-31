@@ -20,8 +20,6 @@ import UIKit
     @ObservationIgnored private var unfinishedClip: URL?
     @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
 
-    private static let videoSize = CGSize(width: 1080, height: 1920)
-
     var screen: Screen { SlowLight.screen(state, readout, speed) }
     var hasDepthCamera: Bool { services.hasDepthCamera() }
     var controlsPinned: Bool { services.controlsPinned }
@@ -152,10 +150,11 @@ import UIKit
             }
             Task {
                 do {
+                    let size = VideoOutput.size(showing: engine.viewSize)
                     let clip = try services.clips.startClip()
                     unfinishedClip = clip
-                    let inlet = try await recorder.start(writing: clip, size: Self.videoSize, onFailure: stop)
-                    try engine.beginRecording(into: inlet, size: Self.videoSize)
+                    let inlet = try await recorder.start(writing: clip, size: size, onFailure: stop)
+                    try engine.beginRecording(into: inlet, size: size)
                     send(.started(at: .now))
                 } catch {
                     _ = try? await recorder.finish()

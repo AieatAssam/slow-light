@@ -356,13 +356,14 @@ struct PhotosSaver: Sendable { var save: @Sendable (URL) async throws -> Void } 
 enum RecordingState: Equatable { case idle, starting, cancelling, recording(since: Date), finishing, saving(URL),
                                       unsaved(URL, UnsavedReason), saved, failed(String) }   // reason: photosDenied, photosFailed
 ```
-- The engine draws a second composite (1080x1920) into a buffer from a `CVPixelBufferPool` with an allocation threshold of 6.
+- The engine draws a second composite, 1920 high and as wide as the screen's shape makes it (884 on an iPhone 17), into a buffer from a `CVPixelBufferPool` with an allocation threshold of 6.
   The command buffer's completion handler yields it to a `.bufferingOldest(4)` stream.
 - **Nothing waits.** Pool at its threshold, stream full, or writer input not ready: that video frame is dropped and counted.
 - H.264, not HEVC. In the simulator the HEVC encoder took 14 to 42 of 60 frames and H.264 took all 60, so the format that ships is
   the one the tests cover, and it opens anywhere a clip is shared.
 - PTS is `timestamp - first timestamp`. Non-increasing timestamps are skipped, so dropped frames leave a longer frame, not a speed-up.
-- The video holds what the screen shows, including delay-map tint and pulse, without controls or legend.
+- The video holds what the screen shows, including delay-map tint and pulse, without controls or legend. A 9:16 video showed 0.75 of the
+  sensor's short side where the screen showed 0.61, so it held people who were not in the picture.
 - Denied Photos access keeps the file and offers Settings, the share sheet, keeping it for later or deleting it. iOS ends an app when its Photos access changes in
   Settings, so finished clips wait in Application Support (`ClipFolder`) and the next launch tries to save them again (`foundClip`),
   one after another, oldest first. So does a return from the background, with every clip that is neither in hand nor in the queue. A clip that

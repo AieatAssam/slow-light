@@ -27,6 +27,22 @@ import Testing
     }
 }
 
+@Suite @MainActor struct VideoSizeTests {
+    /// iPhone 17, iPhone SE, and the inner screen of the iPhone Duo.
+    @Test(arguments: [(1206.0, 2622.0), (750, 1334), (2007, 2853)]) func aClipShowsWhatTheScreenShows(width: Double, height: Double) {
+        let size = VideoOutput.size(showing: CGSize(width: width, height: height))
+        #expect(size.height == 1920 && size.width.truncatingRemainder(dividingBy: 2) == 0)
+        func corner(_ aspect: Double) -> SIMD2<Double> {
+            DisplayTransform(viewAspect: aspect, sensorAspect: 4.0 / 3).sensorUV(fromView: .zero)
+        }
+        #expect(simd_length(corner(width / height) - corner(size.width / size.height)) < 0.001)
+    }
+
+    @Test(arguments: [nil, CGSize.zero]) func withoutAScreenItIsAnOrdinaryUprightVideo(view: CGSize?) {
+        #expect(VideoOutput.size(showing: view) == CGSize(width: 1080, height: 1920))
+    }
+}
+
 struct Picture {
     let width: Int
     let pixels: [SIMD4<UInt8>]
