@@ -16,7 +16,7 @@
 
 Preconditions: the build is current.
 
-- **Choose.** Run `drive.sh test ControlsTests/testAnExperimentSetsTheSceneAndItsInstructionStaysUntilDismissed`. `experiment.png` shows the instruction and the swinging ball in red or blue.
+- **Choose.** Run `drive.sh test ControlsTests/testAnExperimentSetsTheSceneAndItsInstructionStaysUntilDismissed`. `experiment.png` shows the instruction and the swinging ball in orange or blue.
 - **Large text.** Run `drive.sh test AccessibilityTests/testTheExperiments` and look at `largest-text-experiments.png`.
 
 ## Gotchas

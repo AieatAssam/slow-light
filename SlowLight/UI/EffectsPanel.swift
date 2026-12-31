@@ -49,7 +49,7 @@ struct EffectsPanel: View {
 
 extension LightEffects {
     static let choices: [(effect: LightEffects, title: String, lookFor: String)] = [
-        (.redShift, "Red shift", "Things turn red as they move away and blue as they come closer."),
+        (.redShift, "Red shift", "Things redden as they move away and turn blue as they come closer."),
         (.headlight, "Headlight", "Things get brighter as they come closer and darker as they move away."),
         (.splitColours, "Split colours", "Red light outruns blue. Look for coloured edges on what moves."),
     ]

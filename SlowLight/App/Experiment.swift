@@ -30,8 +30,8 @@ struct Experiment: Equatable, Identifiable {
             inDemo: "Tap Pulse. The flash goes at a jog, and lights the near clock long before the one on the far wall."),
         Experiment(
             title: "Red in retreat", symbol: "arrow.up.and.down.circle", speed: .finite(2), effects: .redShift,
-            instruction: "Ask someone to walk away from you and come back. They turn red on the way out and blue on the way back.",
-            inDemo: "Watch the hanging ball. It turns red as it swings away and blue as it comes closer."),
+            instruction: "Ask someone to walk away from you and come back. They redden on the way out and turn blue on the way back.",
+            inDemo: "Watch the hanging ball. It reddens as it swings away and turns blue as it comes closer."),
         Experiment(
             title: "Rainbow hands", symbol: "hand.wave", speed: .finite(2), effects: .splitColours,
             instruction: "Ask someone 3 metres away to wave both arms. Red light arrives first and blue last, so moving arms get "

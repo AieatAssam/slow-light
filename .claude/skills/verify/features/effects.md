@@ -16,7 +16,7 @@
 
 Preconditions: the build is current.
 
-- **Choose and keep.** Run `drive.sh test ControlsTests/testTheEffectsStayOnThroughASpeedChangeAndRestAtTheRealSpeed`. In `effects-on.png` the swinging ball is red or blue and what moves has coloured edges.
+- **Choose and keep.** Run `drive.sh test ControlsTests/testTheEffectsStayOnThroughASpeedChangeAndRestAtTheRealSpeed`. In `effects-on.png` the swinging ball is orange or blue and what moves has coloured edges.
 - **Large text.** Run `drive.sh test AccessibilityTests/testTheEffectsPanel` and look at `largest-text-effects.png`.
 
 ## Gotchas
