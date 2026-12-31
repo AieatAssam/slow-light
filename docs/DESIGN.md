@@ -88,7 +88,7 @@ enum Marcher {
 struct DepthImages: Sendable { let width, height: Int; let slices: [[Float]] }            // same order as plan.rows
 ```
 
-**Plan.** `gap[k] = t[k-1] - t[k]` (0 for k = 0), `eps = 1.5*c*gap + 0.1`. N is the first k with `c*age >= dmax - 1e-6`.
+**Plan.** `gap[k] = t[k-1] - t[k]` (0 for k = 0), `eps = gain*c*gap + base`, a `HitTolerance` of 1.5 and 0.1 m that only a DEBUG launch argument changes. N is the first k with `c*age >= dmax - 1e-6`.
 At 30 fps this gives 150, 75 and 8 for c = 1, 2, 20. It can be one more than the spec's `round()`: at c = 7 it is 22, not 21,
 because real timestamps have no single `dt`. The extra slice matters only at the horizon.
 
@@ -143,7 +143,7 @@ struct CapturedFrame {                  // not Sendable: never leaves the main a
     let planarDepth, confidence: any MTLTexture     // r32Float, r8Uint, 256x192
     let keepAlive: [AnyObject]          // CVMetalTextures; empty for synthetic
 }
-enum SourceEvent { case frame(CapturedFrame), trackingLimited, trackingNormal, exposureLocked,
+enum SourceEvent { case frame(CapturedFrame), trackingLimited(at: Double), exposureLocked,      // limited comes in place of a frame
                         interrupted, interruptionEnded, failed(String) }
 
 @MainActor protocol FrameSource: AnyObject {
@@ -156,14 +156,15 @@ enum SourceEvent { case frame(CapturedFrame), trackingLimited, trackingNormal, e
 }
 struct FrameDecimator { mutating func accepts(_ timestamp: Double) -> Bool }
 
-@MainActor final class ARKitSource: NSObject, FrameSource { init(device: any MTLDevice) }
+@MainActor final class ARKitSource: NSObject, FrameSource { init(device: any MTLDevice, smoothedDepth: Bool) }
 extension ARKitSource: @MainActor ARSessionDelegate {}      // delegateQueue = nil, so callbacks are on main
 @MainActor final class SyntheticSource: FrameSource {
     init(queue: any MTLCommandQueue, clock: any FrameClock, scene: SyntheticScene, camera: CameraPath)
 }
 struct SyntheticScene: Sendable { let groups: @Sendable (Double) -> [[ScenePrimitive]] }     // .room; tests build their own
-enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double, facingForwardAt: Double),
-                            drift(metresPerSecond: Double, centredAt: Double) }    // a pan starting at t = 0 would leave the room
+indirect enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double, facingForwardAt: Double),
+                            drift(metresPerSecond: Double, centredAt: Double),     // a pan starting at t = 0 would leave the room
+                            both(CameraPath, CameraPath), backAndForth(CameraPath, seconds: Double) }
 ```
 
 - **ARKit callback:** the decimator runs first. For accepted frames it makes `CVMetalTexture`s from `capturedImage`, `depthMap` and
@@ -203,14 +204,14 @@ tracking orders an overwrite after earlier frames' reads. c = 1 uses 151 slices,
 ## 6. Engine and concurrency
 
 ```swift
-struct RenderSettings: Equatable, Sendable { var speed: SpeedOfLight; var delayMap: Bool; var reduceMotion: Bool; var colourScale: ColourScale }
+struct RenderSettings: Equatable, Sendable { var speed: SpeedOfLight; var delayMap: Bool; var reduceMotion: Bool; var colourScale: ColourScale; var tolerance: HitTolerance }
 struct EngineReadout: Equatable, Sendable { var span: Double; var notice: EngineNotice?; var pulseReach: Double? }   // metres
 enum EngineNotice: Sendable { case holdSteady, moveSlower }
 
 @MainActor final class Engine {
     init(queue: any MTLCommandQueue) throws   // AppModel makes one queue, for the engine and SyntheticSource
     var settings: RenderSettings
-    var onReadout: (@MainActor (EngineReadout) -> Void)?       // called only when a value rounded to a tenth changes
+    var onReadout: (@MainActor (EngineReadout) -> Void)?       // when the notice changes, the pulse moves, or span changes by a tenth
     var onSourceEvent: (@MainActor (SourceEvent) -> Void)?     // interruption and failure only
     func attach(_ view: MTKView)                               // isPaused = true; the engine calls draw, and a private delegate paints,
                                                                // because MTKView renews its drawable only inside its own draw
@@ -403,6 +404,8 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
 - First run is a card over the live view, so history fills behind it. Demo does not mark it as seen.
 - `SystemServices` (capability, permission, thermal, first-run flag) is a struct of closures. In DEBUG, `LaunchOptions` replaces them:
   `-source demo -capability none|lidar -camera denied -cameraFeed drawn -thermal critical -photos denied -controls pinned -fresh YES`.
+  `-pan 10 -drift 0.1` moves the drawn room's camera to and fro. `-epsBase`, `-epsGain`, `-smoothedDepth YES` and `-stats YES` are for
+  tuning on a phone, see DEVICE-CHECKS.md.
   `-cameraFeed drawn` lets the drawn room stand in for camera pictures, so that the simulator can reach the live camera screens.
 - **Layout:** one bar: the slider, then a wide white Pulse button beside three small ones. The alternative, a round Pulse button in the
   middle like a shutter, looked like a record button, had no word on it and made the bar taller. Bar text stops growing at the first
@@ -416,11 +419,19 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
 All four phases are built in one run, so the phase 1 rule "2 cm or 1 degree restarts history" is never written: the reprojecting
 marcher is there from the start. What remains is the first-run advice and one pure gate.
 ```swift
-struct TrackingGate { mutating func check(pose: simd_double4x4, timestamp: Double, trackingNormal: Bool) -> TrackingVerdict }
+struct TrackingGate {
+    mutating func check(pose: simd_double4x4?, previous: simd_double4x4?, at time: Double) -> TrackingVerdict   // nil pose: limited
+    mutating func compare(_ pose: simd_double4x4, withOldest oldest: simd_double4x4, at time: Double)
+    func notice(at time: Double) -> EngineNotice?
+}
 enum TrackingVerdict: Equatable { case accept, skip, restart }      // skip and restart show .holdSteady
 ```
-Limited tracking skips frames, and after 0.25 s restarts history. A jump over 0.3 m or 15 degrees between slices (relocalisation)
-also restarts. `.moveSlower` is a hint only, when now differs from the oldest marched slice by over 25 degrees or 0.5 m.
+Limited tracking skips frames, and after 0.25 s clears history once. A jump over 0.3 m or 15 degrees from the newest slice
+(relocalisation) also clears it, and that frame starts the new one. Clearing ends the pulse. A recording goes on, with one long frame
+where tracking was limited. While tracking is limited nothing is drawn, so the picture stands still under the notice.
+- `.moveSlower` is a hint only, when now differs from the oldest marched slice by over 30 degrees or 0.5 m. It was 25 degrees, which is
+  exactly what a slow pan of 10 degrees/s turns in the 2.5 s of c = 2, so the hint would have flickered in the case the app is made for.
+- A notice stays for 1.5 s after its cause, long enough to read.
 - **Known limit:** a surface hidden from an older camera position cannot be recovered. It shows dark, and is not filled in.
   Panning leaves a dark band on the leading side: at c = 2, 10 degrees/s and a wall 3 m away, about a third of the picture. Slow panning is the use case.
 
@@ -489,6 +500,8 @@ What remains near edges is outlines 1 to 3 px off, because depth places an outli
 delay map and legend; record → saved; critical pause. Screenshots attached.
 
 **Only on a phone:** depth rate and range, eps tuning, exposure hold, 30 fps for 10 minutes, memory under 400 MB, real panning, heat.
+
+The steps are in DEVICE-CHECKS.md.
 
 ## 15. Phase order
 

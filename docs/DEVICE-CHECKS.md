@@ -1,0 +1,70 @@
+# Checks on a real iPhone
+
+The simulator has no camera, no LiDAR and no heat, so these need a phone with LiDAR: an iPhone Pro, 12 Pro or later. Use the oldest you have.
+Do them in order. Stop at the first of checks 1 to 4 that fails, because the later ones depend on them.
+
+## Set up
+
+1. Open `SlowLight.xcodeproj`, choose the SlowLight scheme and your iPhone, and pick your team under Signing & Capabilities.
+2. To use a switch, choose Product > Scheme > Edit Scheme, then Run > Arguments > Arguments Passed On Launch. Add one line for each switch,
+   for example `-stats YES`. Untick a line to turn it off. They work only in a Debug build that Xcode starts, not from the Home Screen.
+
+| Switch | What it does |
+|---|---|
+| `-stats YES` | Shows frames a second, dropped frames, memory, heat, tracking and exposure lock, once a second |
+| `-epsBase 0.1` | Metres of slack for depth noise. 0.1 is the normal value |
+| `-epsGain 1.5` | Slack for the time between two frames. 1.5 is the normal value |
+| `-smoothedDepth YES` | Uses ARKit's depth averaged over time |
+| `-fresh YES` | Shows the first run again, and forgets a clip that waits to be saved |
+| `-thermal critical` | Acts as if the phone were too hot |
+| `-photos denied` | Acts as if Photos had been refused |
+
+## Phase 1: the picture
+
+Prop the phone up, upright. Use `-stats YES`.
+
+1. **Orientation of the picture.** Look at a room with writing in it. It is upright and not mirrored.
+2. **Orientation of the depth.** Turn on Delay map. Hold a hand at the left edge, then at the top. The near colour appears where the hand is.
+   If it appears elsewhere, depth is turned against colour. Stop there.
+3. **The delay.** At 2.0 m/s, stand 4 m away and wave. The wave appears about 2 s later. Then hold a hand 0.5 m from the phone. It lags about
+   0.25 s. A second person with a stopwatch, or a film of both with another phone, is accurate enough.
+4. **Depth rate and range.** Read the stats line. It shows about 30 fps, and dropped frames hardly rise. With Delay map on, walk away from the phone.
+   Note the distance at which your colour stops being steady. The app expects 5 m.
+5. **Slack (`eps`).** Wave at 1 m and at 3 m.
+   Dark holes in a still surface mean too little slack. Try `-epsBase 0.15`, then `0.2`. A second faint hand, or a hand that shows too early, means too much. Try `0.05`.
+   Then try `-epsGain 1` and `2`, and `-smoothedDepth YES`. Write down the best values. They belong in `HitTolerance` in `MarchPlan.swift`.
+
+## Phase 2: the app
+
+6. **Exposure lock.** With `-stats YES`, start the app and hold still. "exposure free" becomes "exposure locked" within a few seconds, and the picture fills again once.
+   Then switch a lamp on. The picture gets brighter and stays so. Check again after 10 minutes. The brightness must not step or drift.
+7. **Interruption.** Let someone call you, or open Control Center, then go to the Home Screen and come back. The picture returns, fills from near to far, and exposure locks again.
+8. **Pulse.** Tap Pulse in a dim room. A bright shell runs from near to far. At 2.0 m/s it reaches a wall 4 m away after 4 s.
+9. **Recording.** Record 10 s and open Photos. The clip is upright, silent, smooth and 10 s long.
+10. **Recording while leaving.** Start recording, and after 5 s go to the Home Screen. Come back. The clip is in Photos, or the app offers to save it.
+11. **Photos refused, then allowed.** Delete the app, install it again, record, and refuse Photos. The clip is kept, with Share and Open Settings offered.
+    Allow Photos in Settings. iOS may end the app. Open it, and the waiting clip can be saved.
+12. **Camera refused, then allowed.** Delete and install again, and refuse the camera. The app offers the demo and Settings. Allow it, and the live view starts.
+13. **Ten minutes.** With `-stats YES` and the phone unplugged, run at 1.0 m/s for 10 minutes, 2 of them recording. It stays near 30 fps, and memory stays under 400 MB.
+14. **Heat.** Note what the stats line says about heat during check 13. Colour may get softer when it says "serious". At "critical" the app pauses, says so, and comes back
+    when the phone has cooled. `-thermal critical` shows that screen without the heat.
+
+## Phase 3: in the hand
+
+15. **Slow pan.** At 2.0 m/s, turn slowly over a still room, about 10 degrees a second, which is a quarter turn in 9 s.
+    Nothing swims, and no edge is doubled. A dark band on the side you turn towards is right. That light has not arrived yet.
+16. **Slow sideways step.** Move 0.1 m a second past a chair with a wall behind it. The chair has one outline. A thin dark line beside it is right.
+    If edges are doubled in check 16 but not in 15, note the distance of the chair. If both are doubled, compare `-smoothedDepth YES`.
+17. **Too fast.** Turn quickly. "Move more slowly for a fuller picture" appears, and goes away 1.5 s after you slow down.
+    If it comes up in check 15, the limit in `TrackingGate.swift` is too low.
+18. **Lost tracking.** Cover the camera with a hand for 2 s, or point it at a blank wall. "Hold steady while your iPhone finds its place" appears and the
+    picture stands still. Uncover it. The picture fills again. Do it once with a pulse running, which ends, and once while recording, which goes on.
+    Note whether a blank wall keeps the message up for more than a few seconds.
+
+## Phase 4: release
+
+19. **VoiceOver.** Turn it on and swipe through every screen, the first run too. Each control says its name and value, swiping up and down on the
+    speed changes it, and messages such as "Saved to Photos" are read out.
+20. **Reduce Motion and larger text.** Turn on each in Settings. The pulse becomes a wide soft band. No text is cut off.
+21. **Icon.** On the Home Screen, touch and hold, choose Edit > Customise, and look at Dark, Clear and Tinted. The icon stays readable.
+22. **Name.** In App Store Connect, check that "Slow Light" is free.

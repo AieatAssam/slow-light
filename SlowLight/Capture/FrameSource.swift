@@ -15,6 +15,8 @@ struct CapturedFrame {
 
 enum SourceEvent {
     case frame(CapturedFrame)
+    /// In place of a frame whose pose cannot be trusted.
+    case trackingLimited(at: Double)
     /// Slices from before this differ in brightness from those after it.
     case exposureLocked
     case interrupted

@@ -6,6 +6,7 @@ struct RenderSettings: Equatable, Sendable {
     var delayMap = false
     var reduceMotion = false
     var colourScale = ColourScale.full
+    var tolerance = HitTolerance()
 }
 
 struct EngineReadout: Equatable, Sendable {
@@ -13,6 +14,16 @@ struct EngineReadout: Equatable, Sendable {
     var span = 0.0
     /// How far away the flash can be seen now, to 0.1 m. Nil without one.
     var pulseReach: Double?
+    var notice: EngineNotice?
+}
+
+/// Counted since the source started.
+struct EngineStats: Equatable, Sendable {
+    var ingested = 0
+    /// Came while the GPU was still busy with three others.
+    var dropped = 0
+    var trackingNormal = false
+    var exposureLocked = false
 }
 
 /// Owns the history and turns each accepted camera frame into one GPU command buffer.
@@ -20,7 +31,7 @@ struct EngineReadout: Equatable, Sendable {
     var settings = RenderSettings() {
         didSet { if settings.speed != oldValue.speed { pulseStart = nil } }
     }
-    /// Called when the pulse has moved, or the span has changed, by a tenth or more.
+    /// Called when the notice changes, and when the pulse has moved or the span has changed by a tenth or more.
     var onReadout: (@MainActor (EngineReadout) -> Void)?
     /// Interruptions and failures. Frames never leave the engine.
     var onSourceEvent: (@MainActor (SourceEvent) -> Void)?
@@ -42,6 +53,10 @@ struct EngineReadout: Equatable, Sendable {
     /// In the current or last recording.
     private(set) var droppedVideoFrames = 0
     private var readout = EngineReadout()
+    private(set) var stats = EngineStats()
+    private var gate = TrackingGate()
+    /// Of the latest event, on the frame clock.
+    private var now = 0.0
     /// On the frame clock.
     private var pulseStart: Double?
 
@@ -69,6 +84,8 @@ struct EngineReadout: Equatable, Sendable {
     func stop() {
         source?.stop()
         source = nil
+        stats = EngineStats()
+        gate = TrackingGate()
         forget()
     }
 
@@ -126,9 +143,17 @@ struct EngineReadout: Equatable, Sendable {
             } catch {
                 onSourceEvent?(.failed(error.localizedDescription))
             }
+        case .trackingLimited(let time):
+            now = time
+            stats.trackingNormal = false
+            let previous = ring.newestFirst.first?.pose
+            if gate.check(pose: nil, previous: previous, at: time) == .restart { forget() } else { publish() }
         case .exposureLocked:
+            stats.exposureLocked = true
             forget()
         case .interrupted, .interruptionEnded:
+            stats.exposureLocked = false
+            gate = TrackingGate()
             forget()
             onSourceEvent?(event)
         case .failed:
@@ -138,13 +163,21 @@ struct EngineReadout: Equatable, Sendable {
 
     private func process(_ frame: CapturedFrame) throws {
         // With every slot busy the frame is dropped. Slices carry real timestamps, so a gap is harmless.
-        guard let slot = inFlight.firstIndex(where: { $0 == nil }) else { return }
+        guard let slot = inFlight.firstIndex(where: { $0 == nil }) else {
+            stats.dropped += 1
+            return
+        }
         guard let commands = queue.makeCommandBuffer() else { throw RenderError.outOfResources }
+        now = frame.timestamp
+        stats.trackingNormal = true
+        stats.ingested += 1
+        if gate.check(pose: frame.pose, previous: ring.newestFirst.first?.pose, at: now) == .restart { forget() }
         let slice = ring.push(
             timestamp: frame.timestamp, pose: frame.pose, intrinsics: frame.intrinsics, colourScale: settings.colourScale)
         try renderer.encodeIngest(frame, into: slice, ring: ring, commands)
         let moment: Moment
-        if let plan = MarchPlan(newestFirst: ring.newestFirst, speed: settings.speed) {
+        if let plan = MarchPlan(newestFirst: ring.newestFirst, speed: settings.speed, tolerance: settings.tolerance) {
+            if let oldest = plan.rows.last { gate.compare(frame.pose, withOldest: oldest.slice.pose, at: now) }
             _ = try renderer.encodeMarch(plan, ring: ring, slot: slot, commands)
             moment = .delayed(plan)
         } else {
@@ -203,8 +236,9 @@ struct EngineReadout: Equatable, Sendable {
            case .finite(let speed) = settings.speed {
             pulseReach = (min(age * speed / 2, MarchPlan.dmax) * 10).rounded() / 10
         }
-        let new = EngineReadout(span: ring.span, pulseReach: pulseReach)
-        guard new.pulseReach != readout.pulseReach || (new.span * 10).rounded() != (readout.span * 10).rounded()
+        let new = EngineReadout(span: ring.span, pulseReach: pulseReach, notice: gate.notice(at: now))
+        guard new.pulseReach != readout.pulseReach || new.notice != readout.notice
+            || (new.span * 10).rounded() != (readout.span * 10).rounded()
         else { return }
         readout = new
         onReadout?(new)

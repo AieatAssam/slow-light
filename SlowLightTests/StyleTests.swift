@@ -124,14 +124,34 @@ extension GPUTests {
 }
 
 /// The real engine on scripted time, one frame every 33 ms.
+@MainActor private final class AlteredSource: FrameSource {
+    private let source: SyntheticSource
+    private let altering: @MainActor (CapturedFrame) -> SourceEvent
+
+    init(source: SyntheticSource, altering: @escaping @MainActor (CapturedFrame) -> SourceEvent) {
+        self.source = source
+        self.altering = altering
+    }
+
+    func start(_ sink: @escaping @MainActor (SourceEvent) -> Void) {
+        source.start { [altering] event in
+            if case .frame(let frame) = event { sink(altering(frame)) } else { sink(event) }
+        }
+    }
+
+    func stop() { source.stop() }
+}
+
 @MainActor final class EngineRun {
     let engine: Engine
     private let clock = ScriptedClock()
 
-    init(scene: SyntheticScene) throws {
+    /// `altering` stands for what ARKit makes of a frame.
+    init(scene: SyntheticScene, altering: @escaping @MainActor (CapturedFrame) -> SourceEvent = { .frame($0) }) throws {
         let gpu = try GPU()
         engine = try Engine(queue: gpu.queue)
-        try engine.run(SyntheticSource(queue: gpu.queue, clock: clock, scene: scene, camera: .still))
+        let source = try SyntheticSource(queue: gpu.queue, clock: clock, scene: scene, camera: .still)
+        try engine.run(AlteredSource(source: source, altering: altering))
     }
 
     func play(_ times: [Double]) async throws {
