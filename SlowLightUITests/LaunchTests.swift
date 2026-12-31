@@ -84,6 +84,20 @@ import XCTest
         XCTAssertFalse(card.exists)
     }
 
+    func testTheInstructionsKeepTheirPromiseAfterAFasterDemo() {
+        let app = launch(
+            "-capability", "lidar", "-camera", "granted", "-cameraFeed", "drawn", "-fresh", "YES", "-controls", "pinned")
+        app.buttons["Try the demo"].tap()
+        XCTAssertTrue(app.buttons["Camera"].waitForExistence(timeout: 3))
+        drag(app, from: 0.24, to: 1.05)
+        XCTAssertTrue(hasValue("Real, no delay", speed(app)))
+        app.buttons["Camera"].tap()
+        XCTAssertTrue(app.staticTexts["You will see it two seconds later."].waitForExistence(timeout: 3))
+        app.buttons["Start"].tap()
+        XCTAssertTrue(app.buttons["Demo"].waitForExistence(timeout: 3))
+        XCTAssertEqual(speed(app).value as? String, "2 metres per second")
+    }
+
     func testAHotPhonePausesAndSaysWhy() {
         let app = launch("-source", "demo", "-thermal", "critical")
         XCTAssertTrue(app.staticTexts["Paused to let your phone cool down"].waitForExistence(timeout: 5))

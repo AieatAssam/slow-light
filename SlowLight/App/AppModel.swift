@@ -6,7 +6,7 @@ import UIKit
     private(set) var state = AppState()
     private(set) var recording = RecordingState.idle
     private(set) var readout = EngineReadout()
-    var speed = SpeedOfLight.finite(2) { didSet { engine.settings.speed = speed } }
+    var speed = SpeedOfLight.standard { didSet { engine.settings.speed = speed } }
     var delayMap = false { didSet { engine.settings.delayMap = delayMap } }
     var reduceMotion = false { didSet { engine.settings.reduceMotion = reduceMotion } }
 
@@ -68,6 +68,7 @@ import UIKit
     func send(_ event: AppEvent) {
         for effect in reduce(&state, event) { perform(effect) }
         engine.settings.colourScale = state.colourScale
+        if screen == .firstRun { speed = .standard }
         // The phone is propped up and nobody touches it.
         UIApplication.shared.isIdleTimerDisabled = state.running != nil
     }

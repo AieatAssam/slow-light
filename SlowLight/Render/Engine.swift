@@ -2,7 +2,7 @@ import MetalKit
 import OSLog
 
 struct RenderSettings: Equatable, Sendable {
-    var speed = SpeedOfLight.finite(2)
+    var speed = SpeedOfLight.standard
     var delayMap = false
     var reduceMotion = false
     var colourScale = ColourScale.full

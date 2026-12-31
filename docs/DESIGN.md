@@ -401,7 +401,8 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
 - `.critical` inserts `thermal`; it leaves only at `.fair` or cooler. `.serious` is not a state: it sets `colourScale = .half`.
 - Paused thermal says "Paused to let your phone cool down." Display order: thermal, interrupted, background.
 - Demo is a button on both blocked screens, on the first-run card and in the live controls. `choseDemo` never produces `askCamera`.
-- First run is a card over the live view, so history fills behind it. Demo does not mark it as seen.
+- First run is a card over the live view, so history fills behind it. Demo does not mark it as seen. The card promises two seconds, so
+  the speed goes back to 2 m/s whenever it comes up.
 - `SystemServices` (capability, permission, thermal, first-run flag) is a struct of closures. In DEBUG, `LaunchOptions` replaces them:
   `-source demo -capability none|lidar -camera denied -cameraFeed drawn -thermal critical -photos denied -controls pinned -fresh YES`.
   `-pan 10 -drift 0.1` moves the drawn room's camera to and fro. `-epsBase`, `-epsGain`, `-smoothedDepth YES` and `-stats YES` are for
