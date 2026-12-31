@@ -71,6 +71,13 @@ struct History {
     }
 };
 
+/// The room as one light shows it.
+struct Layer {
+    constant FrameUniforms &frame;
+    const device MarchTexel *march;
+    History history;
+};
+
 struct Candidate {
     MarchTexel texel;
     float2 uv;
@@ -79,7 +86,9 @@ struct Candidate {
 
 /// One smooth surface: interpolate the distance, never the slice index, and fade between the two slices around it.
 static bool blendAlongSurface(thread const Candidate (&candidates)[4], uint nearest, float3 ray,
-                              constant FrameUniforms &frame, thread const History &history, thread Seen &seen) {
+                              thread const Layer &layer, thread Seen &seen) {
+    constant FrameUniforms &frame = layer.frame;
+    thread const History &history = layer.history;
     float low = INFINITY, high = 0, distance = 0;
     for (uint i = 0; i < 4; i++) {
         MarchTexel t = candidates[i].texel;
@@ -123,6 +132,49 @@ static float3 lightByPulse(float3 colour, float distance, constant FrameUniforms
     return colour + light * float3(1.0, 0.88, 0.66) * (0.3 + 1.1 * colour);
 }
 
+struct Appearance {
+    float3 colour;
+    float distance;
+    /// How much of the pixel light has reached, 0 to 1. Without any, the colour and the distance are 0.
+    float resolved;
+};
+
+static Appearance appearance(float2 uv, float3 ray, thread const Layer &layer) {
+    thread const History &history = layer.history;
+    int2 size = int2(history.radialDepth.get_width(), history.radialDepth.get_height());
+    float2 at = uv * float2(size) - 0.5;
+    int2 corner = int2(floor(at));
+    float2 f = at - float2(corner);
+    Candidate candidates[4];
+    float resolved = 0;
+    uint nearest = 0;
+    for (uint i = 0; i < 4; i++) {
+        int2 step = int2(i & 1, i >> 1);
+        int2 texel = clamp(corner + step, int2(0), size - 1);
+        float2 side = select(1 - f, f, step == 1);
+        candidates[i] = { layer.march[texel.y * size.x + texel.x], (float2(texel) + 0.5) / float2(size), side.x * side.y };
+        if (candidates[i].texel.outcome != OutcomeNoData) { resolved += candidates[i].weight; }
+        if (candidates[i].weight > candidates[nearest].weight) { nearest = i; }
+    }
+    if (resolved <= 0) { return { 0, 0, 0 }; }
+
+    Seen seen = { 0, 0 };
+    if (!blendAlongSurface(candidates, nearest, ray, layer, seen)) {
+        // An edge: one candidate wins, judged by whether its own past slice looks the same here as at its texel.
+        float best = -1;
+        for (uint i = 0; i < 4; i++) {
+            Candidate c = candidates[i];
+            if (c.texel.outcome == OutcomeNoData) { continue; }
+            uint k = history.sliceToShow(c.texel, ray);
+            float3 here = history.colour(k, history.uvInSlice(k, ray, c.texel.distance));
+            float3 there = history.colour(k, history.uvInSlice(k, cameraRay(c.uv, layer.frame.nowIntrinsics), c.texel.distance));
+            float score = c.weight * exp(-length_squared(here - there) / guideSharpness);
+            if (score > best) { best = score; seen = { here, c.texel.distance }; }
+        }
+    }
+    return { saturate(seen.colour), seen.distance, resolved };
+}
+
 fragment float4 composite_fragment(ViewVertex in [[stage_in]],
                                    constant FrameUniforms &frame [[buffer(0)]],
                                    constant SliceRow *rows [[buffer(1)]],
@@ -140,39 +192,10 @@ fragment float4 composite_fragment(ViewVertex in [[stage_in]],
         return float4(showsDelay ? tintByDelay(colour, 0, frame) : colour, 1);
     }
 
-    int2 size = int2(radialDepth.get_width(), radialDepth.get_height());
-    float2 at = uv * float2(size) - 0.5;
-    int2 corner = int2(floor(at));
-    float2 f = at - float2(corner);
-    Candidate candidates[4];
-    float resolved = 0;
-    uint nearest = 0;
-    for (uint i = 0; i < 4; i++) {
-        int2 step = int2(i & 1, i >> 1);
-        int2 texel = clamp(corner + step, int2(0), size - 1);
-        float2 side = select(1 - f, f, step == 1);
-        candidates[i] = { march[texel.y * size.x + texel.x], (float2(texel) + 0.5) / float2(size), side.x * side.y };
-        if (candidates[i].texel.outcome != OutcomeNoData) { resolved += candidates[i].weight; }
-        if (candidates[i].weight > candidates[nearest].weight) { nearest = i; }
-    }
-    if (resolved <= 0) { return float4(0, 0, 0, 1); }
-
-    Seen seen = { 0, 0 };
-    if (!blendAlongSurface(candidates, nearest, ray, frame, history, seen)) {
-        // An edge: one candidate wins, judged by whether its own past slice looks the same here as at its texel.
-        float best = -1;
-        for (uint i = 0; i < 4; i++) {
-            Candidate c = candidates[i];
-            if (c.texel.outcome == OutcomeNoData) { continue; }
-            uint k = history.sliceToShow(c.texel, ray);
-            float3 here = history.colour(k, history.uvInSlice(k, ray, c.texel.distance));
-            float3 there = history.colour(k, history.uvInSlice(k, cameraRay(c.uv, frame.nowIntrinsics), c.texel.distance));
-            float score = c.weight * exp(-length_squared(here - there) / guideSharpness);
-            if (score > best) { best = score; seen = { here, c.texel.distance }; }
-        }
-    }
-    float3 colour = saturate(seen.colour);
+    Appearance seen = appearance(uv, ray, { frame, march, history });
+    if (seen.resolved <= 0) { return float4(0, 0, 0, 1); }
+    float3 colour = seen.colour;
     if (showsDelay) { colour = tintByDelay(colour, seen.distance / frame.speed, frame); }
     colour = lightByPulse(colour, seen.distance, frame);
-    return float4(saturate(colour) * smoothstep(0.0, 0.5, resolved), 1);
+    return float4(saturate(colour) * smoothstep(0.0, 0.5, seen.resolved), 1);
 }

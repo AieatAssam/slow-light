@@ -298,7 +298,8 @@ The delay map's palette is one inline function in `ShaderTypes.h`, used by the s
 
 ## 9. Q2: composite
 
-Per output pixel, in sensor uv, with the four surrounding `MarchTexel`s:
+`appearance(uv, ray, layer)` finds the colour, the distance and how much of the pixel is resolved, for one `Layer`: a march, its rows and its
+uniforms. The fragment function then tints, lights and fades it. Per output pixel, in sensor uv, with the four surrounding `MarchTexel`s:
 ```
 resolved = those with outcome != noData;  none -> dark
 continuous = all 4 resolved, and isOneSurface(min(distance), max(distance))
