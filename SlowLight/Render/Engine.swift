@@ -175,6 +175,7 @@ struct EngineStats: Equatable, Sendable {
         // With every slot busy the frame is dropped. Slices carry real timestamps, so a gap is harmless.
         guard let slot = inFlight.firstIndex(where: { $0 == nil }) else {
             stats.dropped += 1
+            if video != nil { droppedVideoFrames += 1 }
             return
         }
         guard let commands = queue.makeCommandBuffer() else { throw RenderError.outOfResources }
