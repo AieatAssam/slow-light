@@ -82,7 +82,7 @@ struct MarchSample: Sendable { let outcome: MarchOutcome; let distance: Double }
 enum Probe: Sendable { case unknown, sample(pointDistance: Double, depth: Double, offRay: Double) }
 
 enum Marcher {
-    static func march(_ plan: MarchPlan, probe: (Int) -> Probe) -> MarchSample            // the only loop
+    static func march(_ plan: MarchPlan, sees: (Int, Double) -> Bool, probe: (Int) -> Probe) -> MarchSample   // the only loop
     static func march(_ plan: MarchPlan, uv: SIMD2<Double>, depth: DepthImages) -> MarchSample  // reprojecting probe
 }
 struct DepthImages: Sendable { let width, height: Int; let slices: [[Float]] }            // same order as plan.rows
@@ -100,9 +100,9 @@ for k in rows:
     (rho, D, off) = probe(k)                              // rho: ray point's distance from slice k's camera
     if D >= dmax or D > rho + 1e-6:                       // empty here. A clamped 5 m sample is never a surface
         open = true; seen = D
-    else if rho - D <= eps:
+    else if rho - D <= eps and sees(k, reach - (rho - D)):
         return hit(k), distance = reach - (rho - D)
-    else if open and off <= max(0.02, 1.5 depth texels at D):
+    else if rho - D > eps and open and off <= max(0.02, 1.5 depth texels at D) and sees(k - 1, min(seen, dmax)):
         return swept(k - 1), distance = min(seen, dmax)   // it swept across our ray between k and k-1
     else:
         open = false                                      // hidden from the old viewpoint: unknown, not motion
@@ -112,6 +112,13 @@ return noData
 `off = distance(camera k, now-ray) * (1 - D / rho)`: how far the blocker is from our ray.
 **Parallax is not motion.** A blocker seen only from the old viewpoint is not on our ray. Calling it swept would draw the doubled
 edges phase 3 forbids. 2 cm is the spec's own stillness tolerance and is tunable on a device.
+
+**A surface must be on our ray, and in clear view.** The probe looks at the ray point, which lies up to eps behind the surface it
+finds. From an older position that can be the side of something our ray only passes, and the background noted for a swept pixel can
+be covered. Both drew doubled edges when the phone drifted. So `sees(k, d)` projects the point `d` along our ray into slice k and
+asks that its depth there agrees (`isOneSurface`: within 0.05 + 0.04 d), and that no nearer outline stands within one texel on the
+side parallax moved it from, by more than half a texel. Depth knows an outline only to a texel, so background that close to it may
+have been covered. What fails is unknown, and dark. Without movement `sees` is always true, so section 2 of the spec is untouched.
 
 **Reprojecting probe.** Row 0 is the current camera and its point is at the lens, so it reads the pixel's own texel with `rho = 0`
 (the "behind" rule below would wrongly discard it). For other rows, `p = sliceFromNow * (dir * reach)`; unknown if `p.z > -0.01`; project to uv; unknown outside 0..<1;
@@ -282,7 +289,7 @@ The delay map's palette is one inline function in `ShaderTypes.h`, used by the s
 Per output pixel, in sensor uv, with the four surrounding `MarchTexel`s:
 ```
 resolved = those with outcome != noData;  none -> dark
-continuous = all 4 resolved, and max(distance) - min(distance) < 0.05 + 0.04*min(distance)
+continuous = all 4 resolved, and isOneSurface(min(distance), max(distance))
 if continuous and none swept:
     D   = bilinear(distance)                     // distance is interpolated, never k
     a   = D / c;  find j near the candidates' k with age[j-1] <= a <= age[j]
@@ -460,6 +467,23 @@ That is 54 combinations. Each scripted run is reused for all three speeds, so on
   one slice's change; half-scale slices do not bleed; filling pixels are dark; upright orientation (red ball left, floor at the bottom).
 - Pulse: brightest distance is `c*(now - t0)/2` within one frame. Recorder: 60 frames give a playable upright file with increasing PTS;
   a blocked consumer drops frames while the display path still completes.
+
+**Moving phone, still room (`PanningTests`)**, at c = 2, pan 10 degrees/s, drift 0.1 m/s and both, four moments each, 720x960.
+The delayed picture is compared with the newest frame wherever the march resolved. A pixel matches when each channel lies within the
+range of the newest frame's 3x3 pixels, give or take 15/255. "Near" is within 3 px of a depth edge. Worst of the four moments:
+
+| Movement | Away, no match | Near, no match | Near, no match within a depth texel (4 px) | Dark, whole sensor | Dark, 9:19.5 screen |
+|---|---|---|---|---|---|
+| still | 0 | 0 | 0 | 0.3% | 0.4% |
+| pan | 0.01% | 0.05% | 0.04% | 34% | 26% |
+| drift | 0.36% | 5.8% | 2.1% | 9% | 4% |
+| both | 0.36% | 7.3% | 2.6% | 32% | 22% |
+| gate | 0.5% | 8% | 3% | | |
+| before `sees`, drift and both | 0.92% | 14.6% | 3.8% | 31% | |
+| control: movement forgotten | 29 to 66% | 58 to 78% | 28 to 53% | | |
+
+What remains near edges is outlines 1 to 3 px off, because depth places an outline only to a texel (3.75 px here). The first aim,
+2% near edges, was not met for a drifting phone. A surface beyond 5 m shifts by a few pixels under drift, because it is taken to be at 5 m.
 
 **UI tests (simulator, launch arguments):** unsupported → demo; denied → demo; first run once; countdown appears and ends; slider, pulse,
 delay map and legend; record → saved; critical pause. Screenshots attached.

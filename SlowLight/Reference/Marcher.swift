@@ -29,6 +29,12 @@ enum Probe: Sendable {
 struct DepthImages: Sendable {
     let width, height: Int
     let slices: [[Float]]
+
+    /// The nearest texel, never filtered. Nil outside the picture.
+    func value(_ k: Int, at uv: SIMD2<Double>) -> Double? {
+        guard uv.x >= 0, uv.x < 1, uv.y >= 0, uv.y < 1 else { return nil }
+        return Double(slices[k][Int(uv.y * Double(height)) * width + Int(uv.x * Double(width))])
+    }
 }
 
 /// The source of truth for which moment of the past each pixel shows.
@@ -36,8 +42,14 @@ enum Marcher {
     static let sweptMinimumTolerance = 0.02
     static let sweptTexels = 1.5
     static let nearestProjectable = 0.01
+    /// In depth texels. Less parallax than this cannot be told from none.
+    static let leastShift = 0.5
 
-    static func march(_ plan: MarchPlan, probe: (Int) -> Probe) -> MarchSample {
+    /// `sees` tells whether slice k had a clear view of a surface that far along the current ray. When the camera is still
+    /// it always did. When it has moved, an outline that stood within a texel of the surface may have covered it.
+    static func march(
+        _ plan: MarchPlan, sees: (Int, Double) -> Bool = { _, _ in true }, probe: (Int) -> Probe
+    ) -> MarchSample {
         var openDepth: Double?
         for (k, row) in plan.rows.enumerated() {
             guard case .sample(let rho, let depth, let offRay) = probe(k) else {
@@ -46,11 +58,15 @@ enum Marcher {
             }
             if depth >= MarchPlan.dmax || depth > rho + MarchPlan.reachTolerance {
                 openDepth = depth
-            } else if rho - depth <= row.eps {
-                return MarchSample(outcome: .hit(k), distance: row.reach - (rho - depth))
-            } else if let seen = openDepth, offRay <= sweptTolerance(depth: depth, row.slice.intrinsics) {
-                return MarchSample(outcome: .swept(k - 1), distance: min(seen, MarchPlan.dmax))
             } else {
+                let texel = depth / (row.slice.intrinsics.fu * Double(DepthGrid.width))
+                let distance = row.reach - (rho - depth)
+                if rho - depth <= row.eps {
+                    if sees(k, distance) { return MarchSample(outcome: .hit(k), distance: distance) }
+                } else if let seen = openDepth.map({ min($0, MarchPlan.dmax) }),
+                          offRay <= max(sweptMinimumTolerance, sweptTexels * texel), sees(k - 1, seen) {
+                    return MarchSample(outcome: .swept(k - 1), distance: seen)
+                }
                 openDepth = nil
             }
             if row.reach >= MarchPlan.dmax - MarchPlan.reachTolerance {
@@ -60,10 +76,30 @@ enum Marcher {
         return .noData
     }
 
+    static func isOneSurface(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.05 + 0.04 * min(a, b) }
+
     static func march(_ plan: MarchPlan, uv: SIMD2<Double>, depth: DepthImages) -> MarchSample {
         guard let now = plan.rows.first else { return .noData }
         let ray = now.slice.intrinsics.ray(uv)
-        return march(plan) { k in
+        let size = SIMD2(Double(depth.width), Double(depth.height))
+        func sees(_ k: Int, _ distance: Double) -> Bool {
+            let row = plan.rows[k]
+            func place(_ distance: Double) -> (uv: SIMD2<Double>, rho: Double)? {
+                let point = row.sliceFromNow.translation + row.sliceFromNow.rotate(ray) * distance
+                return point.z < 0 ? (row.slice.intrinsics.project(point), simd_length(point)) : nil
+            }
+            guard let here = place(distance), let seen = depth.value(k, at: here.uv), seen > 0,
+                  isOneSurface(seen, min(here.rho, MarchPlan.dmax)) else { return false }
+            // Things nearer have moved this way against the surface since then, all of them along one line.
+            guard let nearer = place(distance / 2) else { return true }
+            let shift = (nearer.uv - here.uv) * size
+            guard simd_length(shift) > leastShift,
+                  let beside = depth.value(k, at: here.uv - simd_normalize(shift) / size),
+                  beside > 0, beside < seen, !isOneSurface(beside, seen), let outline = place(beside)
+            else { return true }
+            return simd_length((outline.uv - here.uv) * size) <= leastShift
+        }
+        return march(plan, sees: sees) { k in
             // The newest ray point is at the lens, which cannot be projected.
             if k == 0 { return sample(depth, 0, at: uv, pointDistance: 0, cameraToRay: 0) }
             let row = plan.rows[k]
@@ -77,18 +113,10 @@ enum Marcher {
         }
     }
 
-    /// A blocker further from our ray than this is parallax, not motion.
-    private static func sweptTolerance(depth: Double, _ intrinsics: NormalizedIntrinsics) -> Double {
-        max(sweptMinimumTolerance, sweptTexels * depth / (intrinsics.fu * Double(DepthGrid.width)))
-    }
-
     private static func sample(
         _ images: DepthImages, _ k: Int, at uv: SIMD2<Double>, pointDistance: Double, cameraToRay: Double
     ) -> Probe {
-        guard uv.x >= 0, uv.x < 1, uv.y >= 0, uv.y < 1 else { return .unknown }
-        let x = Int(uv.x * Double(images.width)), y = Int(uv.y * Double(images.height))
-        let depth = Double(images.slices[k][y * images.width + x])
-        guard depth > 0 else { return .unknown }
+        guard let depth = images.value(k, at: uv), depth > 0 else { return .unknown }
         let offRay = pointDistance > 0 ? cameraToRay * (1 - depth / pointDistance) : 0
         return .sample(pointDistance: pointDistance, depth: depth, offRay: offRay)
     }

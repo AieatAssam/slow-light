@@ -2,10 +2,14 @@ import Foundation
 import simd
 
 /// How the synthetic phone moves. It is held upright, so its sensor's x axis points down.
-enum CameraPath: Sendable {
+indirect enum CameraPath: Sendable {
     case still
     case pan(degreesPerSecond: Double, facingForwardAt: Double)
     case drift(metresPerSecond: Double, centredAt: Double)
+    /// Turns as the first and moves as the second, as a hand does.
+    case both(CameraPath, CameraPath)
+    /// Follows a path from `seconds` before its time zero to as long after it, then back again.
+    case backAndForth(CameraPath, seconds: Double)
 
     static let position = SIMD3(0, 1.35, 0)
     static let tiltDown = 5.0 * .pi / 180
@@ -15,6 +19,13 @@ enum CameraPath: Sendable {
         var turn = 0.0
         switch self {
         case .still: break
+        case .both(let turning, let moving):
+            var pose = turning.pose(at: time)
+            pose.columns.3 = moving.pose(at: time).columns.3
+            return pose
+        case .backAndForth(let path, let seconds):
+            let along = (time + seconds).truncatingRemainder(dividingBy: 4 * seconds)
+            return path.pose(at: along <= 2 * seconds ? along - seconds : 3 * seconds - along)
         case .pan(let rate, let centre): turn = rate * (time - centre) * .pi / 180
         case .drift(let speed, let centre): position.x += speed * (time - centre)
         }
