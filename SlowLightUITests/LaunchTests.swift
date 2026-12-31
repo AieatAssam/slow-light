@@ -45,6 +45,9 @@ import XCTest
         let allowed = answerCameraQuestion("Allow")
         XCTAssertTrue(allowed.staticTexts["The camera stopped"].waitForExistence(timeout: 5))
         XCTAssertTrue(allowed.buttons["Try the demo"].exists)
+        keepScreenshot("camera-failed")
+        allowed.buttons["Try again"].tap()
+        XCTAssertTrue(allowed.staticTexts["The camera stopped"].waitForExistence(timeout: 5))
     }
 
     func testComingBackFromTheBackgroundFillsAgain() {

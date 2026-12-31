@@ -2,15 +2,19 @@ import SwiftUI
 
 struct BlockedView: View {
     let reason: BlockReason
+    let retry: () -> Void
     let startDemo: () -> Void
 
     var body: some View {
         VStack(spacing: 20) {
             Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
             Text(explanation).foregroundStyle(Dimmed())
-            Button("Try the demo", action: startDemo)
-                .buttonStyle(MainButtonStyle())
-                .padding(.top, 12)
+            if case .failed = reason {
+                Button("Try again", action: retry).buttonStyle(MainButtonStyle()).padding(.top, 12)
+                Button("Try the demo", action: startDemo).buttonStyle(PlainButtonStyle())
+            } else {
+                Button("Try the demo", action: startDemo).buttonStyle(MainButtonStyle()).padding(.top, 12)
+            }
             if reason == .cameraDenied { SettingsButton().buttonStyle(PlainButtonStyle()) }
         }
         .cover()

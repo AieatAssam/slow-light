@@ -88,7 +88,9 @@ func reduce(_ state: inout AppState, _ event: AppEvent) -> [AppEffect] {
     case .enteredBackground:
         state.pauses.insert(.background)
     case .enteredForeground(let permission):
-        state.pauses.remove(.background)
+        let wasAway = state.pauses.remove(.background) != nil
+        // Once for each return, so that a camera that keeps failing is not started again and again.
+        if wasAway, case .blocked(.failed) = state.stage, permission == .granted { state.stage = .live(.camera) }
         if state.stage == .live(.camera), permission != .granted { state.stage = .blocked(.cameraDenied) }
         if state.stage == .blocked(.cameraDenied), permission == .granted { state.stage = .live(.camera) }
     case .sourceFailed(let reason):

@@ -109,7 +109,7 @@ struct RootView: View {
     @ViewBuilder private var message: some View {
         switch model.screen {
         case .launching, .paused(.background): Color.black.ignoresSafeArea()
-        case .blocked(let reason): BlockedView(reason: reason) { model.send(.choseDemo) }
+        case .blocked(let reason): BlockedView(reason: reason, retry: model.chooseCamera) { model.send(.choseDemo) }
         case .paused(let reason): PauseView(reason: reason)
         case .firstRun:
             FirstRunCard(start: { model.send(.dismissedFirstRun) }, startDemo: { model.send(.choseDemo) })
