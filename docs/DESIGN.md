@@ -496,7 +496,10 @@ range of the newest frame's 3x3 pixels, give or take 15/255. "Near" is within 3 
 **The drifting phone misses the first aim.** Both near-edge gates were set at 2% before measuring. Panning alone meets them. Drift, alone
 or with a pan, does not, and the gates were raised to 7% and 3%, just above what is measured, so they guard against getting worse and do not
 show that drift is clean. Most of what remains is outlines 1 to 3 px off, because depth places an outline only to a texel (3.75 px here).
-The part without a match within 4 px has another cause, not yet known: short thin lines, such as rug colour between the ball and the desk.
+The part without a match within 4 px has the same cause. A texel across an outline gives one to three pixels of background the nearer
+object's distance, so they are fetched with its parallax. The line of rug above the desk shows it: geometry predicts that it is 26 px out
+of place, and it is 26 to 27 in all four pictures. Over a plain background nobody sees this, over a pattern it is a thin wrong line.
+Only finer depth would cure it.
 A surface beyond 5 m shifts by a few pixels under drift, because it is taken to be at 5 m.
 
 **UI tests (simulator, launch arguments):** unsupported → demo; denied → demo; first run once; countdown appears and ends; slider, pulse,
