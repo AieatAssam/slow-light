@@ -151,7 +151,7 @@ private func tram(_ time: Double) -> [ScenePrimitive] {
 /// Stands so that the waving hand is 4 m from the lens.
 private func person(_ time: Double) -> [ScenePrimitive] {
     let skin = SIMD3(0.62, 0.36, 0.23), jeans = SIMD3(0.07, 0.12, 0.24), hair = SIMD3(0.05, 0.025, 0.015)
-    let jumper = SIMD3(0.62, 0.10, 0.09), shoe = SIMD3(0.75, 0.73, 0.70), ink = SIMD3(0.02, 0.015, 0.015)
+    let jumper = SIMD3(0.07, 0.22, 0.30), shoe = SIMD3(0.75, 0.73, 0.70), ink = SIMD3(0.02, 0.015, 0.015)
     let lean = 0.056 * sin(2 * .pi * time / 3.1)
     func at(_ x: Double, _ y: Double, _ z: Double) -> SIMD3<Double> { SIMD3(0.2 + x + lean * y, y, -3.95 + z) }
 
