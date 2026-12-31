@@ -469,9 +469,9 @@ That is 54 combinations. Each scripted run is reused for all three speeds, so on
 **UI tests (simulator, launch arguments):** unsupported → demo; denied → demo; first run once; countdown appears and ends; slider, pulse,
 delay map and legend; record → saved; critical pause. Screenshots attached.
 
-**Accessibility audits:** `AccessibilityTests` runs `performAccessibilityAudit` on every screen. Two kinds of finding may pass. Dynamic Type
-on the four bar buttons, for the reason in section 12. Contrast, when the finding's own pixels measure at least 4.5:1, because the audit
-misjudges small text on the translucent bar.
+**Accessibility audits:** `AccessibilityTests` runs `performAccessibilityAudit` on every screen. Three findings may pass. Dynamic Type
+on the bar buttons, for the reason in section 12. Contrast, when the finding's own pixels measure at least 4.5:1, because the audit
+misjudges small text on the translucent bar. Dynamic Type and clipping of the demo caption during a pulse, because it is then left out.
 
 **Only on a phone:** depth rate and range, eps tuning, exposure hold, 30 fps for 10 minutes, memory under 400 MB, real panning, heat.
 

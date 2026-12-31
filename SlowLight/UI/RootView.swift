@@ -140,7 +140,6 @@ struct RootView: View {
                 Text("Light from 5 m arrives in \(remaining, format: .number.precision(.fractionLength(1))) s")
                     .monospacedDigit()
                     .caption()
-                    .accessibilityAddTraits(.updatesFrequently)
                     .accessibilityIdentifier("countdown")
             } else if let reach = model.readout.pulseReach {
                 Text("The flash lights things \(reach, format: .number.precision(.fractionLength(1))) m away")

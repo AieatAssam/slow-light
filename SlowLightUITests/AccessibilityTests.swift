@@ -9,6 +9,10 @@ import XCTest
         defer { continueAfterFailure = false }
         try app.performAccessibilityAudit { issue in
             guard let element = issue.element else { return false }
+            // At the largest text the line about the flash leaves no room for the demo caption, which is then left out whole.
+            if screen == "pulse", element.label.hasPrefix("Demo room."), [.dynamicType, .textClipped].contains(issue.auditType) {
+                return true
+            }
             print("AUDIT \(screen): \(issue.compactDescription): \(element.label)")
             return switch issue.auditType {
             case .contrast: self.contrast(of: element) >= 4.5
@@ -61,6 +65,24 @@ import XCTest
         }
     }
 
+    func testTheFillingPictureAndThePulse() throws {
+        let app = launch(demo)
+        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        // At 1 m/s the picture takes five seconds to fill again, which leaves time for an audit.
+        drag(app, from: 0.24, to: 0)
+        XCTAssertTrue(hasValue("1 metre per second", speed(app)))
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["countdown"].waitForExistence(timeout: 3))
+        try audit(app, "filling")
+        XCTAssertTrue(app.staticTexts["countdown"].exists, "The audit outlasted the countdown")
+        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        app.buttons["Pulse"].tap()
+        try audit(app, "pulse")
+        XCTAssertEqual(app.buttons["Pulse"].value as? String, "Crossing the room")
+    }
+
     func testLiveScreens() throws {
         let app = launch(demo + ["-capability", "lidar"])
         XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
@@ -84,6 +106,12 @@ import XCTest
         app.buttons["Delay map"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 2))
         keepScreenshot("largest-text-demo-delay-map")
+        drag(app, from: 0.24, to: 0.34)
+        XCTAssertFalse(hasValue("2 metres per second", speed(app), timeout: 1))
+        keepScreenshot("largest-text-long-key")
+        app.buttons["Delay map"].tap()
+        app.buttons["Pulse"].tap()
+        keepScreenshot("largest-text-pulse")
     }
 
     func testUnsavedClip() throws {
