@@ -58,7 +58,9 @@ import UIKit
         services.clips = clips
         services.photoFolder = photos
         services.second = second
-        return try AppModel(services: services, recorder: recorder)
+        let model = try AppModel(services: services, recorder: recorder)
+        camera.isDrawing = { [weak model] in model?.isDrawing ?? false }
+        return model
     }
 
     private func save(_ clip: URL) async throws {
@@ -97,6 +99,7 @@ import UIKit
     private let source: SyntheticSource
     private var sink: (@MainActor (SourceEvent) -> Void)?
     private(set) var keepsExposure = false
+    var isDrawing: @MainActor () -> Bool = { false }
 
     func keepExposure(_ isKept: Bool) { keepsExposure = isKept }
 
@@ -121,6 +124,8 @@ import UIKit
         for time in times {
             clock.play([time])
             try await Task.sleep(for: .milliseconds(33))
+            // A slow Mac would drop frames.
+            _ = try await eventually { !self.isDrawing() }
         }
     }
 }

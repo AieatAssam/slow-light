@@ -36,6 +36,7 @@ import UIKit
     var hasDepthCamera: Bool { services.hasDepthCamera() }
     var controlsFadeAfter: Duration? { services.controlsFadeAfter }
     var stats: EngineStats { engine.stats }
+    var isDrawing: Bool { engine.isDrawing }
 
     init(services: SystemServices, recorder: VideoRecorder = VideoRecorder()) throws {
         guard let queue = MTLCreateSystemDefaultDevice()?.makeCommandQueue() else { throw RenderError.outOfResources }
