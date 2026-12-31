@@ -129,6 +129,8 @@ extension GPUTests {
         let kept = try folder.keep(folder.directory.appending(path: "unfinished.mov"), now: Date(timeIntervalSince1970: 0))
         #expect(folder.waiting().map(\.lastPathComponent) == [kept.lastPathComponent])
         try Data([2]).write(to: folder.startClip())
+        folder.discardUnfinished()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.directory.path) == [kept.lastPathComponent])
         #expect(try Data(contentsOf: kept) == Data([1]))
         folder.delete(kept)
         #expect(folder.waiting().isEmpty)

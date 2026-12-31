@@ -50,6 +50,7 @@ import UIKit
         guard state.stage == .launching else { return }
         checkThermalState()
         send(services.startsInDemo ? .choseDemo : .launched(cameraAccess, firstRunSeen: services.firstRunSeen()))
+        services.clips.discardUnfinished()
         if let clip = services.clips.waiting().first { send(.foundClip(clip)) }
     }
 
