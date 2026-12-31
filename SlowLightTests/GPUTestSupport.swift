@@ -117,3 +117,13 @@ struct SceneCaster: Sendable {
         return hits.filter { $0 > 0 }.min()
     }
 }
+
+extension SyntheticScene {
+    /// The demo room plus a fast ball far from its background: the case the calm demo movers avoid.
+    static let roomWithFastBall = SyntheticScene { time in
+        let flight = (time / 0.83).truncatingRemainder(dividingBy: 1)
+        return SyntheticScene.room.groups(time) + [
+            [.ball(SIMD3(0.76, 0.55 + 0.85 * 4 * flight * (1 - flight), -1.7), 0.07, SIMD3(0.20, 0.45, 0.16))]
+        ]
+    }
+}

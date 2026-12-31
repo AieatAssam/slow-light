@@ -185,6 +185,19 @@ static float3 paint(constant ScenePrimitive &p, Surface s, thread float &emissio
     }
 }
 
+/// Low sun through the window, which falls on the rug in front of the sofa.
+static float sunReaching(float3 point, float3 normal, float3 toSun, Scene scene) {
+    float range = (-4.78 - point.z) / toSun.z;
+    float facing = saturate(dot(normal, toSun));
+    if (facing <= 0 || range <= 0) { return 0; }
+    float2 across = abs((point + toSun * range).xy - float2(-1.1, 1.68));
+    float blur = 0.006 + 0.012 * range;
+    float2 edge = min(float2(0.475) - across, across - 0.03);
+    float2 pane = smoothstep(-blur, blur, edge);
+    float opening = pane.x * pane.y;
+    return opening > 0 ? opening * facing * lightReaching(point, toSun, range, scene) : 0;
+}
+
 static float3 shade(float3 origin, float3 ray, Scene scene) {
     Surface s = trace(origin, ray, scene);
     if (isinf(s.distance)) { return float3(0); }
@@ -195,22 +208,29 @@ static float3 shade(float3 origin, float3 ray, Scene scene) {
     float3 albedo = paint(p, s, emission);
     if (emission > 0) { return pow(albedo, 1 / 2.2); }
 
-    const float3 lamp = float3(0.75, 2.35, -1.9);
+    const float3 lamp = float3(0.36, 2.30, -2.45);
     float3 point = origin + ray * s.distance + s.normal * 0.004;
     float3 away = lamp - point;
     float range = length(away);
     float3 toLight = away / range;
     float facing = saturate(dot(s.normal, toLight));
     float reaching = facing > 0 ? lightReaching(point, toLight, range, scene) : 0;
-    float3 key = float3(1.0, 0.90, 0.76) * 3.6 * facing * reaching / (1 + range * range);
+    float3 key = float3(1.0, 0.90, 0.76) * facing * reaching * min(3.6 / (1 + range * range), 0.9);
 
-    float3 fromWindow = float3(-0.55, 1.6, -4.8) - point;
+    float3 fromWindow = float3(-1.1, 1.6, -4.8) - point;
     float window = saturate(0.35 + 0.65 * dot(s.normal, normalize(fromWindow))) / (1 + 0.25 * dot(fromWindow, fromWindow));
     float3 ambient = mix(float3(0.20, 0.17, 0.15), float3(0.36, 0.37, 0.40), 0.5 + 0.5 * s.normal.y);
     float3 light = ambient + key + float3(0.62, 0.74, 0.95) * 0.7 * window;
+    light += float3(1.0, 0.92, 0.82) * 0.45 * saturate(s.normal.z);
+    light += float3(1.0, 0.78, 0.50) * 2.6 * sunReaching(point, s.normal, normalize(float3(-0.40, 1.08, -1)), scene);
     float shine = pow(saturate(dot(reflect(ray, s.normal), toLight)), 40) * reaching * 0.12;
     float3 colour = albedo * light + shine;
     return pow(saturate(colour / (1 + 0.25 * colour)), 1 / 2.2);
+}
+
+static float3 look(float2 uv, constant SceneUniforms &view, Scene scene) {
+    float3 ray = cameraRay(uv, view.intrinsics);
+    return shade(view.worldFromCamera.columns[3].xyz, (view.worldFromCamera * float4(ray, 0)).xyz, scene);
 }
 
 kernel void synthetic_colour(constant SceneUniforms &view [[buffer(0)]],
@@ -222,13 +242,21 @@ kernel void synthetic_colour(constant SceneUniforms &view [[buffer(0)]],
     if (at.x >= chroma.get_width() || at.y >= chroma.get_height()) { return; }
     Scene scene = { primitives, groups, view.groupCount };
     float2 size = float2(luma.get_width(), luma.get_height());
+    // Four pixels share a chroma sample. Only a block that holds an edge gets a second ray for each pixel.
+    float2 middle = float2(at * 2) + 1;
+    float3 seen[4], low = 1, high = 0;
+    for (uint i = 0; i < 4; i++) {
+        seen[i] = look((middle + 0.75 * (float2(i & 1, i >> 1) * 2 - 1)) / size, view, scene);
+        low = min(low, seen[i]);
+        high = max(high, seen[i]);
+    }
+    bool edge = any(high - low > 0.04);
     float2 mean = 0;
     for (uint i = 0; i < 4; i++) {
-        uint2 pixel = at * 2 + uint2(i & 1, i >> 1);
-        float3 ray = cameraRay((float2(pixel) + 0.5) / size, view.intrinsics);
-        float3 world = (view.worldFromCamera * float4(ray, 0)).xyz;
-        float3 ycc = yccFromRGB(shade(view.worldFromCamera.columns[3].xyz, world, scene));
-        luma.write(ycc.x, pixel);
+        uint2 corner = uint2(i & 1, i >> 1);
+        if (edge) { seen[i] = (seen[i] + look((middle + 0.25 * (float2(corner) * 2 - 1)) / size, view, scene)) / 2; }
+        float3 ycc = yccFromRGB(seen[i]);
+        luma.write(ycc.x, at * 2 + corner);
         mean += ycc.yz / 4;
     }
     chroma.write(float4(mean, 0, 0), at);
