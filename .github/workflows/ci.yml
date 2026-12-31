@@ -1,0 +1,25 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: xcode-27 # same Xcode as the release jobs; macos-latest still has Xcode 26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Metal toolchain
+        run: xcrun -sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
+      - name: Run unit and UI tests in the simulator
+        run: sh tools/verify.sh
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: verify
+          path: build/verify
+      - name: README images exist
+        run: |
+          grep -oE '\]\([^)]+\.(png|jpg)\)' README.md | sed -E 's/^\]\(|\)$//g' | while read -r f; do test -f "$f" || { echo "README references missing image: $f"; exit 1; }; done
