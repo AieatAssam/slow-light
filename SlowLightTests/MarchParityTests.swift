@@ -130,7 +130,7 @@ extension GPUTests {
                     return
                 }
                 let slice = ring.push(
-                    timestamp: frame.timestamp, pose: frame.pose, intrinsics: frame.intrinsics, colourScale: .full)
+                    timestamp: frame.timestamp, pose: frame.pose!, intrinsics: frame.intrinsics, colourScale: .full)
                 do {
                     try gpu.run { try renderer.encodeIngest(frame, into: slice, ring: ring, $0) }
                 } catch { Issue.record(error) }

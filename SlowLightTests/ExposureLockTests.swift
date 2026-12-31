@@ -56,6 +56,26 @@ import Testing
         #expect(play(seconds: 60) { .tracked(here * translation(0.1 * $0, 0, 0)) }.measured.isEmpty)
     }
 
+    @Test func itLocksBeforeAPlainWallWhereThePlaceIsUnknown() {
+        #expect(play(seconds: 60) { _ in .held } == ([0.5], []))
+        #expect(play(seconds: 60) { $0 < 20 ? .held : .tracked(here) } == ([0.5], []))
+    }
+
+    /// Opened over a desk, then propped up before a plain wall, where ARKit may never find its place.
+    @Test(arguments: [true, false]) func aPhoneThatMovedUnseenMeasuresAgainWhereItRests(isKnownOverTheDesk: Bool) {
+        let result = play(seconds: 60) { time in
+            time < 2 ? (isKnownOverTheDesk ? .tracked(here) : .held) : time < 4 ? .lost : .held
+        }
+        #expect(result.locked.count == 2 && result.measured.count == 1)
+        let found = play(seconds: 60) { $0 < 2 ? .held : $0 < 4 ? .lost : .tracked(here) }
+        #expect(found.locked.count == 2 && found.measured.count == 1)
+    }
+
+    @Test func aPlaceLostWhileThePhoneLiesStillChangesNothing() {
+        #expect(play(seconds: 60) { Int($0) % 7 < 3 ? .held : .tracked(here) } == ([0.5], []))
+        #expect(play(seconds: 60) { $0 > 9 && $0 < 9.2 ? .lost : .tracked(here) } == ([0.5], []))
+    }
+
     @Test func aShakingHandMeasuresAgainToo() {
         let result = play(seconds: 10) {
             .tracked(here * translation($0 < 2 ? 0 : 1, 0.01 * sin($0 * 40), 0) * yaw(0.01 * sin($0 * 31)))

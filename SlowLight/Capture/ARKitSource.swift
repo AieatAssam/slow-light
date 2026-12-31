@@ -1,5 +1,6 @@
 import ARKit
 import AVFoundation
+import CoreMotion
 import CoreVideo
 import Metal
 
@@ -26,6 +27,8 @@ import Metal
     private let device = ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera
     private var decimator = FrameDecimator()
     private var exposure = ExposureLock()
+    private let motion = CMMotionManager()
+    private var stillness = Stillness()
     private var sink: (@MainActor (SourceEvent) -> Void)?
 
     init(device: any MTLDevice, smoothedDepth: Bool) throws {
@@ -45,6 +48,9 @@ import Metal
         guard Self.isSupported else { throw Failure.unsupported }
         self.sink = sink
         decimator = FrameDecimator()
+        stillness = Stillness()
+        motion.deviceMotionUpdateInterval = 1.0 / 60
+        motion.startDeviceMotionUpdates()
         adjustExposureAgain()
         let configuration = ARWorldTrackingConfiguration()
         configuration.frameSemantics = depthKind
@@ -54,6 +60,7 @@ import Metal
 
     func stop() {
         session.pause()
+        motion.stopDeviceMotionUpdates()
         adjustExposureAgain()
         sink = nil
         CVMetalTextureCacheFlush(cache, 0)
@@ -86,8 +93,15 @@ import Metal
         }
     }
 
+    private func track(_ frame: ARFrame) -> Tracking {
+        // Watched all the time, so that a phone on a stand is known to be still when its place is lost.
+        let isStill = stillness.isStill(at: frame.timestamp, motion.deviceMotion.map(MotionSample.init))
+        if case .normal = frame.camera.trackingState { return .tracked(simd_double4x4(frame.camera.transform)) }
+        return isStill ? .held : .lost
+    }
+
     /// Wraps the camera's buffers without copying. ARKit stalls if the `ARFrame` itself is kept.
-    private func capture(_ frame: ARFrame) throws -> CapturedFrame? {
+    private func capture(_ frame: ARFrame, pose: simd_double4x4?) throws -> CapturedFrame? {
         guard let depth = depthKind == .smoothedSceneDepth ? frame.smoothedSceneDepth : frame.sceneDepth, let confidence = depth.confidenceMap else { return nil }
         let image = frame.capturedImage
         let wrapped = [
@@ -98,7 +112,7 @@ import Metal
         guard textures.count == wrapped.count else { throw Failure.textureCache(kCVReturnError) }
         let size = frame.camera.imageResolution
         return CapturedFrame(
-            timestamp: frame.timestamp, pose: simd_double4x4(frame.camera.transform),
+            timestamp: frame.timestamp, pose: pose,
             intrinsics: NormalizedIntrinsics(
                 pixelMatrix: frame.camera.intrinsics, width: size.width, height: size.height),
             luma: textures[0], chroma: textures[1], planarDepth: textures[2], confidence: textures[3],
@@ -120,15 +134,17 @@ import Metal
 extension ARKitSource: @MainActor ARSessionDelegate {
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
         guard let sink, decimator.accepts(frame.timestamp) else { return }
-        let tracking: Tracking =
-            if case .normal = frame.camera.trackingState { .tracked(simd_double4x4(frame.camera.transform)) } else { .lost }
+        let tracking = track(frame)
         holdExposure(at: frame.timestamp, tracking)
-        guard case .tracked = tracking else {
-            sink(.trackingLimited(at: frame.timestamp))
-            return
-        }
         do {
-            if let captured = try capture(frame) { sink(.frame(captured)) }
+            switch tracking {
+            case .tracked(let pose):
+                if let captured = try capture(frame, pose: pose) { sink(.frame(captured)) }
+            case .held:
+                sink(try capture(frame, pose: nil).map(SourceEvent.frame) ?? .trackingLimited(at: frame.timestamp))
+            case .lost:
+                sink(.trackingLimited(at: frame.timestamp))
+            }
         } catch {
             sink(.failed(error.localizedDescription))
         }

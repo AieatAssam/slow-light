@@ -63,14 +63,17 @@ Prop the phone up, upright. Use `-stats YES`.
     If edges are doubled in check 16 but not in 15, note the distance of the chair. If both are doubled, compare `-smoothedDepth YES`.
 17. **Too fast.** Turn quickly. "Move more slowly for a fuller picture" appears, and goes away 1.5 s after you slow down.
     If it comes up in check 15, the limit in `TrackingGate.swift` is too low.
-18. **Lost tracking.** Cover the camera with a hand for 2 s, or point it at a blank wall. "Hold steady while your iPhone finds its place" appears and the
+18. **Lost tracking.** Hold the phone in your hand and cover the camera for 2 s. "Hold steady while your iPhone finds its place" appears and the
     picture stands still. Uncover it. The picture fills again. Do it once with a pulse running, which ends, and once while recording, which goes on.
-    Note whether a blank wall keeps the message up for more than a few seconds.
+19. **A plain wall.** With `-stats YES`, prop the phone up before a blank wall so that the line says "tracking limited". The picture still fills, at about 30 fps,
+    without the message, exposure locks, and a clip can be recorded. Wave in front of the wall. Now pick the phone up. The message appears until ARKit finds its place.
+    If the picture stops while the phone stands still, for example when somebody walks past, raise `mostTurning` or `mostAcceleration` in `Stillness.swift`.
+    If it smears while you turn the phone very slowly at the wall, lower `mostTurning`.
 
 ## Phase 4: release
 
-19. **VoiceOver.** Turn it on and swipe through every screen, the first run too. Each control says its name and value, swiping up and down on the
+20. **VoiceOver.** Turn it on and swipe through every screen, the first run too. Each control says its name and value, swiping up and down on the
     speed changes it, and messages such as "Saved to Photos" are read out.
-20. **Reduce Motion and larger text.** Turn on each in Settings. The pulse becomes a wide soft band. No text is cut off.
-21. **Icon.** On the Home Screen, touch and hold, choose Edit > Customise, and look at Dark, Clear and Tinted. The icon stays readable.
-22. **Name.** In App Store Connect, check that "Slow Light" is free.
+21. **Reduce Motion and larger text.** Turn on each in Settings. The pulse becomes a wide soft band. No text is cut off.
+22. **Icon.** On the Home Screen, touch and hold, choose Edit > Customise, and look at Dark, Clear and Tinted. The icon stays readable.
+23. **Name.** In App Store Connect, check that "Slow Light" is free.

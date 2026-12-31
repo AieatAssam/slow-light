@@ -69,7 +69,7 @@ extension GPUTests {
             var wrong = 0, missing = 0, low = 0
             for index in 0..<DepthGrid.count {
                 let ray = captured.intrinsics.ray(DepthGrid.uv(index))
-                let hit = try #require(caster.nearest(captured.pose.translation, captured.pose.rotate(ray)))
+                let hit = try #require(caster.nearest(captured.pose!.translation, captured.pose!.rotate(ray)))
                 switch SurfaceKind(primitives[hit.index].surface) {
                 case SurfaceBlackGlass:
                     missing += 1

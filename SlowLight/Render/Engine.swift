@@ -22,6 +22,7 @@ struct EngineStats: Equatable, Sendable {
     var ingested = 0
     /// Came while the GPU was still busy with three others.
     var dropped = 0
+    /// False also while the phone lies still in a place ARKit does not know.
     var trackingNormal = false
     var exposureLocked = false
 }
@@ -147,7 +148,7 @@ struct EngineStats: Equatable, Sendable {
             now = time
             stats.trackingNormal = false
             let previous = ring.newestFirst.first?.pose
-            if gate.check(pose: nil, previous: previous, at: time) == .restart { forget() } else { publish() }
+            if gate.check(.lost, previous: previous, at: time) == .restart { forget() } else { publish() }
         case .exposureLocked:
             stats.exposureLocked = true
             forget()
@@ -170,15 +171,17 @@ struct EngineStats: Equatable, Sendable {
         }
         guard let commands = queue.makeCommandBuffer() else { throw RenderError.outOfResources }
         now = frame.timestamp
-        stats.trackingNormal = true
+        stats.trackingNormal = frame.pose != nil
         stats.ingested += 1
-        if gate.check(pose: frame.pose, previous: ring.newestFirst.first?.pose, at: now) == .restart { forget() }
+        let previous = ring.newestFirst.first?.pose
+        if gate.check(frame.pose.map(Tracking.tracked) ?? .held, previous: previous, at: now) == .restart { forget() }
+        let pose = frame.pose ?? previous ?? matrix_identity_double4x4
         let slice = ring.push(
-            timestamp: frame.timestamp, pose: frame.pose, intrinsics: frame.intrinsics, colourScale: settings.colourScale)
+            timestamp: frame.timestamp, pose: pose, intrinsics: frame.intrinsics, colourScale: settings.colourScale)
         try renderer.encodeIngest(frame, into: slice, ring: ring, commands)
         let moment: Moment
         if let plan = MarchPlan(newestFirst: ring.newestFirst, speed: settings.speed, tolerance: settings.tolerance) {
-            if let oldest = plan.rows.last { gate.compare(frame.pose, withOldest: oldest.slice.pose, at: now) }
+            if let oldest = plan.rows.last { gate.compare(pose, withOldest: oldest.slice.pose, at: now) }
             _ = try renderer.encodeMarch(plan, ring: ring, slot: slot, commands)
             moment = .delayed(plan)
         } else {

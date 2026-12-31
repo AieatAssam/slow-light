@@ -13,36 +13,58 @@ struct ExposureLock {
     static let elsewhere = (metres: 0.5, degrees: 30.0)
 
     private var steadySince: Double?
-    private var lockedAt: simd_double4x4?
-    private var resting: (since: Double, at: simd_double4x4)?
-
-    var isLocked: Bool { lockedAt != nil }
+    private var isLocked = false
+    /// Since it was locked, ARKit lost the phone while it moved.
+    private var movedUnseen = false
+    /// Nil while ARKit has not known it.
+    private var lockedAt, lastSeenAt: simd_double4x4?
+    private var restingSince: Double?
+    private var restingAt: simd_double4x4?
 
     mutating func next(at time: Double, _ tracking: Tracking, isAdjusting: Bool) -> Step {
-        guard case .tracked(let pose) = tracking else {
-            steadySince = nil
-            resting = nil
-            return .none
-        }
-        guard let lockedAt else { return settles(at: time, pose, isAdjusting) ? .lock : .none }
-        if let resting, !pose.isBeyond(Self.rest, from: resting.at) {
-            guard time - resting.since >= Self.restTime, pose.isBeyond(Self.elsewhere, from: lockedAt) else { return .none }
+        follow(tracking, at: time)
+        if isLocked {
+            guard let restingSince, time - restingSince >= Self.restTime, isElsewhere else { return .none }
             self = ExposureLock()
             return .measureAgain
         }
-        resting = (time, pose)
-        return .none
+        let isUnsettled = if case .lost = tracking { true } else { isAdjusting }
+        if isUnsettled {
+            steadySince = nil
+        } else {
+            let since = steadySince ?? time
+            steadySince = since
+            isLocked = time - since >= Self.settleTime
+        }
+        guard isLocked else { return .none }
+        lockedAt = if case .tracked(let pose) = tracking { pose } else { nil }
+        lastSeenAt = lockedAt
+        movedUnseen = false
+        return .lock
     }
 
-    private mutating func settles(at time: Double, _ pose: simd_double4x4, _ isAdjusting: Bool) -> Bool {
-        guard !isAdjusting else {
-            steadySince = nil
-            return false
+    private var isElsewhere: Bool {
+        guard !movedUnseen, let lockedAt, let lastSeenAt else { return movedUnseen }
+        return lastSeenAt.isBeyond(Self.elsewhere, from: lockedAt)
+    }
+
+    private mutating func follow(_ tracking: Tracking, at time: Double) {
+        switch tracking {
+        case .lost:
+            movedUnseen = true
+            restingSince = nil
+            restingAt = nil
+        case .held:
+            restingSince = restingSince ?? time
+        case .tracked(let pose):
+            if lockedAt != nil { movedUnseen = false } else if !movedUnseen { lockedAt = pose }
+            lastSeenAt = pose
+            if restingSince == nil || restingAt.map({ pose.isBeyond(Self.rest, from: $0) }) ?? false {
+                restingSince = time
+                restingAt = pose
+            } else {
+                restingAt = restingAt ?? pose
+            }
         }
-        let since = steadySince ?? time
-        steadySince = since
-        guard time - since >= Self.settleTime else { return false }
-        lockedAt = pose
-        return true
     }
 }

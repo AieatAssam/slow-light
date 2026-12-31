@@ -22,7 +22,7 @@ AppModel (reducers, settings) ──RenderSettings──▶ Engine ──EngineR
 | Tracking rule | `TrackingGate`, private to `Engine` | `EngineReadout.notice` |
 | App stage, pauses, recording state, speed, delay map | `AppModel` | read-only observation |
 | Active pulse | `Engine` | `readout.pulseReach` |
-| `ARSession`, exposure lock | `ARKitSource` | `SourceEvent` |
+| `ARSession`, motion sensors, exposure lock | `ARKitSource` | `SourceEvent` |
 | `AVAssetWriter` | `actor VideoRecorder` | `RecordingInlet`, result |
 
 Derived, never stored: filling, countdown, N, eps, colour quality (from thermal state), legend range.
@@ -31,7 +31,7 @@ Derived, never stored: filling, countdown, N, eps, colour quality (from thermal 
 
 ```
 App/        SlowLightApp, AppModel, AppReducer, RecordingReducer, LaunchOptions, SystemServices
-Capture/    FrameSource, CapturedFrame, FrameClock, FrameDecimator, ARKitSource, ExposureLock, SyntheticSource, SyntheticScene
+Capture/    FrameSource, CapturedFrame, FrameClock, FrameDecimator, ARKitSource, ExposureLock, Stillness, SyntheticSource, SyntheticScene
 History/    HistoryRing, SliceRecord, TrackingGate
 Reference/  SpeedOfLight, Camera (conventions, NormalizedIntrinsics), MarchPlan, Marcher, DepthRepair
 Render/     ShaderTypes.h, Engine, Renderer, DisplayTransform, Synthetic.metal, Ingest.metal, March.metal,
@@ -138,12 +138,12 @@ Keeping raw low-confidence z stops a far wall, which is often low confidence, fr
 
 ```swift
 struct CapturedFrame {                  // not Sendable: never leaves the main actor
-    let timestamp: Double; let pose: simd_double4x4; let intrinsics: NormalizedIntrinsics
+    let timestamp: Double; let pose: simd_double4x4?; let intrinsics: NormalizedIntrinsics    // nil: place unknown, phone still
     let luma, chroma: any MTLTexture    // r8Unorm, rg8Unorm (BT.601 full range), any size
     let planarDepth, confidence: any MTLTexture     // r32Float, r8Uint, 256x192
     let keepAlive: [AnyObject]          // CVMetalTextures; empty for synthetic
 }
-enum SourceEvent { case frame(CapturedFrame), trackingLimited(at: Double), exposureLocked,      // limited comes in place of a frame
+enum SourceEvent { case frame(CapturedFrame), trackingLimited(at: Double), exposureLocked,      // limited comes in place of a frame, while moving
                         interrupted, interruptionEnded, failed(String) }
 
 @MainActor protocol FrameSource: AnyObject {
@@ -171,12 +171,17 @@ indirect enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double, f
   `confidenceMap`, emits `CapturedFrame` and returns. No property or closure captures the `ARFrame`.
 - **Decimator:** a grid, not "at least 33 ms since the last one", so the average never exceeds 30 fps and c = 1 (151 slices) always fits.
   `if t < due - 0.25*p {reject}; due = (t - due > 0.25*p) ? t + p : due + p`, with `p = 1/30`.
+- **Still but lost:** a phone propped up before a plain wall is the main use, and ARKit then reports limited tracking for as long as it stands
+  there. So `ARKitSource` also asks CoreMotion, which needs no permission. `Stillness`: rotation under 0.02 rad/s and acceleration under 0.02 g for
+  0.5 s. It is fed all the time, or its half second would outlast the gate's patience at every short loss. Limited and still gives a frame
+  with `pose == nil`. Limited and moving gives `.trackingLimited`. The sensors cannot see a slow slide at constant speed.
 - **Relocalisation:** refused. History is cleared at an interruption, so the old coordinates are worth nothing, and ARKit would report limited
   tracking while it looks for them.
-- **ExposureLock:** when tracking is normal and the device has not been adjusting exposure or white balance for 0.5 s, lock both and
+- **ExposureLock:** when the phone is tracked or still, and the device has not been adjusting exposure or white balance for 0.5 s, lock both and
   emit `.exposureLocked`; the engine clears history once so no slice predates the lock. Repeated after each interruption, and when the phone
   has been put down elsewhere: at rest (within 5 cm and 3 degrees of one pose for 2 s) over 0.5 m or 30 degrees from where it locked. An app
   opened over a dark desk and then propped up would otherwise stay wrongly exposed. A pan never rests, unless it is slower than 1.5 degrees/s.
+  Where the place is unknown, any movement that ARKit did not see counts as elsewhere.
 - **Synthetic:** primitives (boxes, capsules) come in groups with a bounding sphere, so most rays skip most of the room. Without that the
   room took longer than a frame on a busy Mac and the engine dropped frames. They are ray traced by a kernel into planar depth, confidence, Y and CbCr, on the
   engine's queue, from a pool of 3 texture sets. Its camera is rolled as a portrait phone's sensor is: camera x = world down,
@@ -433,15 +438,19 @@ All four phases are built in one run, so the phase 1 rule "2 cm or 1 degree rest
 marcher is there from the start. What remains is the first-run advice and one pure gate.
 ```swift
 struct TrackingGate {
-    mutating func check(pose: simd_double4x4?, previous: simd_double4x4?, at time: Double) -> TrackingVerdict   // nil pose: limited
+    mutating func check(_ tracking: Tracking, previous: simd_double4x4?, at time: Double) -> TrackingVerdict
     mutating func compare(_ pose: simd_double4x4, withOldest oldest: simd_double4x4, at time: Double)
     func notice(at time: Double) -> EngineNotice?
 }
-enum TrackingVerdict: Equatable { case accept, skip, restart }      // skip and restart show .holdSteady
+enum Tracking { case tracked(simd_double4x4), held, lost }
+enum TrackingVerdict: Equatable { case accept, skip, restart }      // skip and restart show .holdSteady, but not a restart after held
 ```
-Limited tracking skips frames, and after 0.25 s clears history once. A jump over 0.3 m or 15 degrees from the newest slice
+**Held:** a frame without a pose, from a phone that lies still, takes the newest slice's pose, or the identity. When a tracked pose follows, it
+must lie within 2 cm and 1 degree of the held one, the spec's stillness tolerance, or the history starts again. No notice, because frames flow.
+
+Limited tracking of a moving phone skips frames, and after 0.25 s clears history once. A jump over 0.3 m or 15 degrees from the newest slice
 (relocalisation) also clears it, and that frame starts the new one. Clearing ends the pulse. A recording goes on, with one long frame
-where tracking was limited. While tracking is limited nothing is drawn, so the picture stands still under the notice.
+where tracking was lost. While it is lost nothing is drawn, so the picture stands still under the notice.
 A stop, a change of source and an interruption do draw: one dark picture, because what was on screen belongs to a session that is over.
 - `.moveSlower` is a hint only, when now differs from the oldest marched slice by over 30 degrees or 0.5 m. It was 25 degrees, which is
   exactly what a slow pan of 10 degrees/s turns in the 2.5 s of c = 2, so the hint would have flickered in the case the app is made for.

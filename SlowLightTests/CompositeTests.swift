@@ -71,7 +71,7 @@ struct Picture {
             }
             do {
                 let slice = ring.push(
-                    timestamp: frame.timestamp, pose: frame.pose, intrinsics: frame.intrinsics, colourScale: colourScale)
+                    timestamp: frame.timestamp, pose: frame.pose!, intrinsics: frame.intrinsics, colourScale: colourScale)
                 let plan = MarchPlan(newestFirst: ring.newestFirst, speed: speed)
                 style.pulseAge = pulseStart.map { frame.timestamp - $0 }
                 try gpu.run {
