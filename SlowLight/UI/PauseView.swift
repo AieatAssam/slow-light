@@ -20,8 +20,8 @@ struct PauseView: View {
 
     private var explanation: String {
         switch reason {
-        case .thermal: "Your \(Device.name) is too hot to keep up. The picture comes back by itself."
-        case .interrupted, .background: "Something else is using the camera."
+        case .thermal: "The picture comes back by itself."
+        case .interrupted, .background: "Something else is using the camera. The picture comes back when it is free."
         }
     }
 }

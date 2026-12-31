@@ -240,7 +240,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Slow Light";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Slow Light shows your camera view with a finite light delay. Nothing leaves your device.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Slow Light shows your camera view with a finite light delay, so things further away appear later. Nothing leaves your device.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Slow Light saves the photos you take and the videos you record to your photo library.";
 				INFOPLIST_FILE = "SlowLight-Info.plist";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -262,7 +262,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Slow Light";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Slow Light shows your camera view with a finite light delay. Nothing leaves your device.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Slow Light shows your camera view with a finite light delay, so things further away appear later. Nothing leaves your device.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Slow Light saves the photos you take and the videos you record to your photo library.";
 				INFOPLIST_FILE = "SlowLight-Info.plist";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
