@@ -1,5 +1,13 @@
 import simd
 
+/// How far behind a surface the ray point may be and still count as a hit.
+struct HitTolerance: Equatable, Sendable {
+    /// Metres, for the noise in the depth.
+    var base = 0.1
+    /// Times the way light travels between two slices.
+    var gain = 1.5
+}
+
 /// Everything one frame's march needs, newest first. The CPU marcher and the GPU upload both read it.
 struct MarchPlan: Sendable {
     struct Row: Sendable {
@@ -20,7 +28,7 @@ struct MarchPlan: Sendable {
     /// False while the history is still filling.
     let reachesLimit: Bool
 
-    init?(newestFirst: [SliceRecord], speed: SpeedOfLight) {
+    init?(newestFirst: [SliceRecord], speed: SpeedOfLight, tolerance: HitTolerance = HitTolerance()) {
         guard case .finite(let c) = speed, let now = newestFirst.first else { return nil }
         var rows: [Row] = []
         var previous = now.timestamp
@@ -29,7 +37,7 @@ struct MarchPlan: Sendable {
             let age = now.timestamp - slice.timestamp
             let reach = c * age
             rows.append(Row(
-                age: age, reach: reach, eps: 1.5 * c * (previous - slice.timestamp) + 0.1,
+                age: age, reach: reach, eps: tolerance.gain * c * (previous - slice.timestamp) + tolerance.base,
                 sliceFromNow: rows.isEmpty ? matrix_identity_double4x4 : slice.pose.inverse * now.pose,
                 slice: slice))
             previous = slice.timestamp

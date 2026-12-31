@@ -14,6 +14,11 @@ struct SystemServices: Sendable {
     /// The drawn room stands in for the camera's pictures.
     var cameraIsDrawn = false
     var controlsPinned = false
+    /// How the drawn room's camera moves.
+    var demoCamera = CameraPath.still
+    var tolerance = HitTolerance()
+    var smoothedDepth = false
+    var showsStats = false
 
     private static let firstRunKey = "firstRunSeen"
 
@@ -40,6 +45,12 @@ struct SystemServices: Sendable {
     ///     -camera granted|denied|undecided   -cameraFeed drawn
     ///     -thermal serious|critical          -photos denied
     ///     -controls pinned                   -fresh YES (forgets the first run and any waiting clip)
+    ///     -pan <degrees a second>            -drift <metres a second> (the drawn room's camera, to and fro)
+    ///
+    /// These are for tuning on a phone, and do change what the app does:
+    ///
+    ///     -epsBase <metres>                  -epsGain <times c * dt>
+    ///     -smoothedDepth YES                 -stats YES
     static func fromLaunchArguments(_ defaults: UserDefaults = .standard) -> SystemServices {
         var services = phone
         services.startsInDemo = defaults.string(forKey: "source") == "demo"
@@ -62,6 +73,18 @@ struct SystemServices: Sendable {
         if defaults.string(forKey: "photos") == "denied" {
             services.photos = PhotosSaver { _ in throw PhotosSaver.AccessDenied() }
         }
+        func number(_ key: String) -> Double? { defaults.object(forKey: key).map { _ in defaults.double(forKey: key) } }
+        switch (number("pan"), number("drift")) {
+        case (nil, nil): break
+        case (let pan, let drift):
+            services.demoCamera = .backAndForth(.both(
+                .pan(degreesPerSecond: pan ?? 0, facingForwardAt: 0), .drift(metresPerSecond: drift ?? 0, centredAt: 0)),
+                seconds: 2)
+        }
+        services.tolerance.base = number("epsBase") ?? services.tolerance.base
+        services.tolerance.gain = number("epsGain") ?? services.tolerance.gain
+        services.smoothedDepth = defaults.bool(forKey: "smoothedDepth")
+        services.showsStats = defaults.bool(forKey: "stats")
         if defaults.bool(forKey: "fresh") {
             defaults.removeObject(forKey: firstRunKey)
             services.clips.waiting().forEach(services.clips.delete)

@@ -90,7 +90,7 @@ static bool blendAlongSurface(thread const Candidate (&candidates)[4], uint near
         high = max(high, t.distance);
         distance += candidates[i].weight * t.distance;
     }
-    if (high - low >= 0.05 + 0.04 * low) { return false; }
+    if (!isOneSurface(low, high)) { return false; }
 
     float age = distance / frame.speed;
     uint j = max(uint(candidates[nearest].texel.k), 1u);

@@ -22,16 +22,19 @@ import Metal
 
     private let session = ARSession()
     private let cache: CVMetalTextureCache
+    private let depthKind: ARConfiguration.FrameSemantics
     private let device = ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera
     private var decimator = FrameDecimator()
     private var exposure = ExposureLock()
     private var sink: (@MainActor (SourceEvent) -> Void)?
 
-    init(device: any MTLDevice) throws {
+    init(device: any MTLDevice, smoothedDepth: Bool) throws {
         var cache: CVMetalTextureCache?
         let code = CVMetalTextureCacheCreate(nil, nil, device, nil, &cache)
         guard let cache else { throw Failure.textureCache(code) }
         self.cache = cache
+        depthKind = smoothedDepth && ARWorldTrackingConfiguration.supportsFrameSemantics(.smoothedSceneDepth)
+            ? .smoothedSceneDepth : .sceneDepth
         super.init()
         session.delegate = self
         // nil means the main queue, which the main actor conformance below relies on.
@@ -44,7 +47,7 @@ import Metal
         decimator = FrameDecimator()
         adjustExposureAgain()
         let configuration = ARWorldTrackingConfiguration()
-        configuration.frameSemantics = .sceneDepth
+        configuration.frameSemantics = depthKind
         configuration.isLightEstimationEnabled = false
         session.run(configuration, options: [.resetTracking, .removeExistingAnchors])
     }
@@ -72,11 +75,10 @@ import Metal
         _ = setAdjusting(true)
     }
 
-    private func lockExposureOnceSettled(_ frame: ARFrame) {
+    private func lockExposureOnceSettled(at time: Double, trackingNormal: Bool) {
         guard let device else { return }
         let isAdjusting = device.isAdjustingExposure || device.isAdjustingWhiteBalance
-        let trackingNormal = if case .normal = frame.camera.trackingState { true } else { false }
-        guard exposure.shouldLock(at: frame.timestamp, trackingNormal: trackingNormal, isAdjusting: isAdjusting) else { return }
+        guard exposure.shouldLock(at: time, trackingNormal: trackingNormal, isAdjusting: isAdjusting) else { return }
         if setAdjusting(false) {
             sink?(.exposureLocked)
         } else {
@@ -86,7 +88,7 @@ import Metal
 
     /// Wraps the camera's buffers without copying. ARKit stalls if the `ARFrame` itself is kept.
     private func capture(_ frame: ARFrame) throws -> CapturedFrame? {
-        guard let depth = frame.sceneDepth, let confidence = depth.confidenceMap else { return nil }
+        guard let depth = depthKind == .smoothedSceneDepth ? frame.smoothedSceneDepth : frame.sceneDepth, let confidence = depth.confidenceMap else { return nil }
         let image = frame.capturedImage
         let wrapped = [
             try wrap(image, .r8Unorm, plane: 0), try wrap(image, .rg8Unorm, plane: 1),
@@ -117,13 +119,13 @@ import Metal
 
 extension ARKitSource: @MainActor ARSessionDelegate {
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
-        // Until tracking has started the pose means nothing.
-        switch frame.camera.trackingState {
-        case .notAvailable, .limited(.initializing): return
-        default: break
-        }
         guard let sink, decimator.accepts(frame.timestamp) else { return }
-        lockExposureOnceSettled(frame)
+        let trackingNormal = if case .normal = frame.camera.trackingState { true } else { false }
+        lockExposureOnceSettled(at: frame.timestamp, trackingNormal: trackingNormal)
+        guard trackingNormal else {
+            sink(.trackingLimited(at: frame.timestamp))
+            return
+        }
         do {
             if let captured = try capture(frame) { sink(.frame(captured)) }
         } catch {

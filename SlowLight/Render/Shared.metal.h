@@ -13,6 +13,8 @@ static inline float3 cameraRay(float2 uv, float4 intrinsics) {
     return normalize(float3((uv.x - intrinsics.z) / intrinsics.x, -(uv.y - intrinsics.w) / intrinsics.y, -1));
 }
 
+static inline bool isOneSurface(float a, float b) { return abs(a - b) < 0.05 + 0.04 * min(a, b); }
+
 // BT.601 full range, as ARKit delivers.
 static inline float3 yccFromRGB(float3 rgb) {
     float y = dot(rgb, float3(0.299, 0.587, 0.114));

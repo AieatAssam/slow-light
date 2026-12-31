@@ -49,6 +49,16 @@ concurrent ingest, and shows nothing new, since the image changes only when a sl
   matching the static marcher. "Behind" here means behind the camera.
 - *Low confidence with no good neighbours becomes unknown:* cleaner, but would blacken far walls. Keeping the raw value risks a wrong delay on glass. Revisit on device.
 
+## A clear view, when the camera moves
+
+- *A hit or swept surface must be seen by its slice, on our ray, and not beside a nearer outline (chosen):* one rule for both. With the next one it
+  removed the wrong distances: 816 to 1,126 of about 40,000 pixels before, none after, on a flat blocker before a wall.
+- *Also ask that a hit lies within a texel of our ray, unless the slice before saw the same surface ahead (chosen):* without it, drift alone
+  is the same, but pan with drift gets worse: near edges 6.6% to 7.3% without a match, and 2.5% to 2.6% without one within 4 px.
+- *Repair it in the composite:* tried three ways (the texel's own colour, pushing the lookup off the outline, darkening mismatches). Each
+  left ragged specks or worse numbers, because the cause is in the march.
+- Cost: about one more texel of dark beside near things while the phone drifts, and up to three more depth reads per hit.
+
 ## March output
 
 - *Chosen:* k, outcome and distance in a shared buffer. Distance gives the pulse, crossfade and per-pixel source uv.

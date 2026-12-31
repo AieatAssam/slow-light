@@ -129,11 +129,15 @@ struct RootView: View {
         case .saved: Text("Saved to Photos").caption()
         case .failed(let reason): Text(reason).caption()
         default:
-            if case .filling(let remaining) = model.screen {
+            if model.readout.notice == .holdSteady {
+                Text("Hold steady while your iPhone finds its place").caption()
+            } else if case .filling(let remaining) = model.screen {
                 Text("Light from 5 m arrives in \(remaining, format: .number.precision(.fractionLength(1))) s")
                     .monospacedDigit()
                     .caption()
                     .accessibilityIdentifier("countdown")
+            } else if model.readout.notice == .moveSlower {
+                Text("Move more slowly for a fuller picture").caption()
             } else if let reach = model.readout.pulseReach {
                 Text("The flash lights things \(reach, format: .number.precision(.fractionLength(1))) m away")
                     .monospacedDigit()

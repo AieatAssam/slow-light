@@ -21,6 +21,7 @@ import UIKit
     var screen: Screen { SlowLight.screen(state, readout, speed) }
     var hasDepthCamera: Bool { services.hasDepthCamera() }
     var controlsPinned: Bool { services.controlsPinned }
+    var stats: EngineStats { engine.stats }
 
     init(services: SystemServices) throws {
         guard let queue = MTLCreateSystemDefaultDevice()?.makeCommandQueue() else { throw RenderError.outOfResources }
@@ -28,13 +29,14 @@ import UIKit
         self.queue = queue
         engine = try Engine(queue: queue)
         engine.settings.speed = speed
+        engine.settings.tolerance = services.tolerance
         engine.onReadout = { [weak self] in self?.readout = $0 }
         engine.onSourceEvent = { [weak self] event in
             switch event {
             case .interrupted: self?.send(.interrupted)
             case .interruptionEnded: self?.send(.interruptionEnded)
             case .failed(let reason): self?.send(.sourceFailed(reason))
-            case .frame, .exposureLocked: break
+            case .frame, .trackingLimited, .exposureLocked: break
             }
         }
         NotificationCenter.default.addObserver(
@@ -155,8 +157,8 @@ import UIKit
 
     private func makeSource(_ kind: SourceKind) throws -> any FrameSource {
         switch kind {
-        case .camera where !services.cameraIsDrawn: try ARKitSource(device: queue.device)
-        default: try SyntheticSource(queue: queue, clock: LiveClock(), scene: .room, camera: .still)
+        case .camera where !services.cameraIsDrawn: try ARKitSource(device: queue.device, smoothedDepth: services.smoothedDepth)
+        default: try SyntheticSource(queue: queue, clock: LiveClock(), scene: .room, camera: services.demoCamera)
         }
     }
 }

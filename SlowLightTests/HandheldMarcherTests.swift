@@ -103,4 +103,38 @@ import Testing
         }
         #expect(marchAll(plan, depth)[96 * 256 + 128].outcome == .horizon(75))
     }
+
+    /// Seen from the older positions the blocker is elsewhere. Showing it there, or what covered the wall there, doubles
+    /// its edge.
+    @Test(arguments: [0.1, -0.1, 0.3]) func aStillRoomIsMeasuredOnTheRayItself(metresPerSecond: Double) throws {
+        let plan = try #require(MarchPlan(newestFirst: slices(at: timestamps(80)) { time in
+            translation(metresPerSecond * (time - 1000), 0, 0)
+        }, speed: .finite(2)))
+        let blocker = -0.25...0.0
+        let depth = depthImages(plan) { origin, ray, _ in min(panel(1, blocker, origin, ray), wall(3.5, origin, ray)) }
+        var resolved = 0, wrong = 0, covered = 0
+        for (index, sample) in marchAll(plan, depth).enumerated() {
+            let ray = testIntrinsics.ray(DepthGrid.uv(index))
+            let atBlocker = ray.x / -ray.z
+            // Two depth texels: the blocker's outline is no better known than that.
+            let texels = 2 / (testIntrinsics.fu * 256)
+            guard min(abs(atBlocker - blocker.lowerBound), abs(atBlocker - blocker.upperBound)) > texels else { continue }
+            guard sample.outcome != .noData else { continue }
+            resolved += 1
+            let truth = min(panel(1, blocker, .zero, ray), wall(3.5, .zero, ray))
+            if abs(sample.distance - truth) > 0.05 { wrong += 1 }
+            // What is shown there must have been in sight of that slice.
+            if case .swept(let k) = sample.outcome {
+                let row = plan.rows[k]
+                let point = row.sliceFromNow.translation + row.sliceFromNow.rotate(ray) * sample.distance
+                let uv = row.slice.intrinsics.project(point)
+                let seen = depth.slices[k][Int(uv.y * 192) * 256 + Int(uv.x * 256)]
+                if Double(seen) < simd_length(point) - 0.2 { covered += 1 }
+            }
+        }
+        print("STILL ROOM \(metresPerSecond) m/s: \(resolved) resolved, \(wrong) at a wrong distance, \(covered) covered")
+        #expect(resolved > DepthGrid.count / 2)
+        #expect(wrong == 0)
+        #expect(covered == 0)
+    }
 }

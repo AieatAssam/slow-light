@@ -17,6 +17,9 @@ struct SlowLightApp: App {
         WindowGroup {
             if let model {
                 RootView(model: model)
+                #if DEBUG
+                    .overlay(alignment: .leading) { if Self.services.showsStats { StatsLine(model: model) } }
+                #endif
             } else {
                 Text(Self.hostsUnitTests ? "Running tests" : "Slow Light cannot use the graphics chip on this iPhone.")
             }
