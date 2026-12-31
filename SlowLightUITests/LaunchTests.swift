@@ -39,6 +39,27 @@ import XCTest
         startDemo(in: app)
     }
 
+    private func answerCameraQuestion(_ button: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.resetAuthorizationStatus(for: .camera)
+        app.launchArguments = ["-capability", "lidar"]
+        app.launch()
+        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons[button].firstMatch.tap()
+        return app
+    }
+
+    func testTheCameraQuestionLeadsToTheCameraOrTheDemo() {
+        let refused = answerCameraQuestion("Don\u{2019}t Allow")
+        XCTAssertTrue(refused.staticTexts["Slow Light needs the camera"].waitForExistence(timeout: 5))
+        refused.terminate()
+        // The simulator has no depth camera, so starting it fails, and that must be said.
+        let allowed = answerCameraQuestion("Allow")
+        XCTAssertTrue(allowed.staticTexts["The camera stopped"].waitForExistence(timeout: 5))
+        XCTAssertTrue(allowed.buttons["Try the demo"].exists)
+    }
+
     func testComingBackFromTheBackgroundFillsAgain() {
         let app = launch("-source", "demo")
         let countdown = app.staticTexts["countdown"]

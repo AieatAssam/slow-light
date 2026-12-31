@@ -155,20 +155,19 @@ extension GPUTests {
 
         /// Behind a mover the picture comes from the slice just before it crossed, when its edge was already close.
         @Test func aMoverLeavesNoSpecksBehind() throws {
-            let now = 5.0
+            let now = 5.0, speed = 0.55, end = 0.3, half = 0.07
             let scene = plainScene { time in
-                let x = 0.55 * (time - now) + 0.45
-                return [backdrop(4, green), .box(SIMD3(x, 1.27, -1.0), SIMD3(0.14, 0.3, 0.02), red, SurfaceUnlit)]
+                [backdrop(4, green), .box(SIMD3(speed * (time - now) + end, 1.27, -1.0), SIMD3(2 * half, 0.3, 0.02), red, SurfaceUnlit)]
             }
             let view = try OffscreenView(width: 720, height: 960)
             try view.play(scene, frames((now - 3)...now))
             let picture = try view.picture()
             // Seen where it was half a second ago, with a trail as long as the hit tolerance of 0.2 m of light.
-            let trailEnd = 0.55 * -0.6 + 0.45 - 0.07 - 0.02
+            let trail = (end - 0.6 * speed - half - 0.02)...(end - 0.5 * speed + half + 0.02)
             var specks = 0, seen = 0
             for index in picture.pixels.indices where picture.rgb(index).x > 0.3 {
-                let x = (Double(index % 720) / 720 - 0.5) * 0.75
-                if x < trailEnd { specks += 1 } else { seen += 1 }
+                let x = Double(index % 720) / 720 - 0.5
+                if trail.contains(x) { seen += 1 } else { specks += 1 }
             }
             #expect(seen > 5000)
             #expect(specks == 0)
