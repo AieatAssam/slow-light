@@ -42,7 +42,7 @@ import UIKit
         self.services = services
         self.queue = queue
         self.recorder = recorder
-        let engine = try Engine(queue: queue, colourHeight: services.colourHeight)
+        let engine = try Engine(queue: queue, colourHeight: services.colourHeight())
         self.engine = engine
         timer = ShotTimer(services: services)
         photos = PhotoTaker(services: services) { try await engine.takePhoto() }

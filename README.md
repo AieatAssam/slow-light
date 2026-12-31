@@ -1,8 +1,8 @@
 # Slow Light
 
-Slow Light is a camera app for iPhone that shows the room as if light travelled at about 2 metres a second. Each part of the picture shows the past, and things further away appear later. Wave from 4 metres away and you see it two seconds later.
+Slow Light is a camera app for iPhone and iPad that shows the room as if light travelled at about 2 metres a second. Each part of the picture shows the past, and things further away appear later. Wave from 4 metres away and you see it two seconds later.
 
-The live camera view needs an iPhone Pro or Pro Max with a LiDAR sensor (iPhone 12 Pro or later) and iOS 17 or later. Every other iPhone gets Demo mode, which shows the same effect in a drawn room.
+The live camera view needs a LiDAR sensor and iOS 17 or later: an iPhone Pro or Pro Max from the iPhone 12 Pro on, or an iPad Pro from 2020 on. Every other device gets Demo mode, which shows the same effect in a drawn room.
 
 The app shows a finite light delay. You can add three light effects to it, which are simplified and exaggerated. It is not a relativity simulator: it leaves out aberration, length contraction and time dilation.
 
@@ -29,9 +29,10 @@ Both pictures show Demo mode. The two clocks run in step, so the difference betw
 - **Timer:** waits 3 or 10 seconds before a photo or a recording. The phone ticks each second and plays a higher sound at the end, unless it is on silent.
 - **Kept files:** if you refuse access to Photos, the app keeps the photo or clip so that you can share it, keep it for later or delete it. If the app ends in the middle of a recording, it saves the part before that when you next open it.
 - **Demo:** switches to the drawn room. **Camera** switches back.
+- **1×, 2× and Front:** choose the camera. 2× shows the middle of the back camera's picture twice as large. The other lenses on the back have no depth sensor that matches their picture, so the app does not use them. The front camera shows a mirror image, and its depth is best within about 2 metres.
 - **Move:** turn the iPhone slowly. Places whose light has not reached the new view stay dark.
 
-Everything stays on the iPhone. The app has no ads, purchases, accounts, analytics or network use.
+Everything stays on your device. The app has no ads, purchases, accounts, analytics or network use.
 
 ## Download and install
 
@@ -47,7 +48,7 @@ You need a Mac with Xcode 27 and its Metal toolchain. If the toolchain is missin
 xcodebuild -downloadComponent MetalToolchain
 ```
 
-Open `SlowLight.xcodeproj`, choose an iPhone simulator and press Run. The simulator has no LiDAR sensor, so the app opens on a screen that says **This iPhone has no depth camera**. Tap **Try the demo** there.
+Open `SlowLight.xcodeproj`, choose an iPhone simulator and press Run. The simulator has no LiDAR sensor, so the app opens on a screen that says **This iPhone has no depth camera** (or iPad). Tap **Try the demo** there.
 
 ### Put it on your iPhone
 

@@ -112,3 +112,12 @@ Prop the phone up. Use `-stats YES`. Checks 24 to 28 need a second person.
 34. **Timer sound.** Set the timer to 3 s, tap Photo and stand 4 m away. You hear three ticks and then a higher, longer sound as the photo is taken. Repeat with Record and with 10 s.
     Set the phone to silent and repeat. You hear nothing, and the photo is still taken. Set it back, play music and repeat. The music does not stop or get quieter.
     Note whether the ticks can be heard at half of the ringer volume. If not, change the pitch or length in `tools/sound/make_sounds.swift`.
+
+## Cameras and iPad
+
+35. **Each camera.** With `-stats YES`, tap 2×, Front and 1×. The picture fills again each time and holds about 30 fps. With Delay map on, a hand moving from 0.3 m to 1 m changes
+    colour smoothly on all three. In the front camera your right hand is on the right of the picture, and touch and hold flashes at the place you touched.
+36. **Turning with the front camera.** Turn the device slowly without moving it sideways. The wall behind you stays whole. Moving sideways smears near things; that is expected.
+37. **iPad, all four ways round.** With each back and front camera, hold the iPad in each orientation. The picture is upright and fills the screen. Record in landscape, and turn the iPad
+    while recording. The clip stays wide. Freeze, then turn. The frozen picture turns with the screen.
+38. **iPad with other windows.** Make the window small and tall, then wide. The picture fills it without stretching, and the buttons can be reached.

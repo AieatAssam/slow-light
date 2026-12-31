@@ -27,7 +27,7 @@ struct SystemServices: Sendable {
     var second = Duration.seconds(1)
     var startsInDemo = false
     var firstCamera = CameraChoice.back
-    var colourHeight = HistoryRing.smallColour
+    var colourHeight: @MainActor @Sendable () -> Int = { HistoryRing.smallColour }
     /// Nil when the controls stay.
     var controlsFadeAfter: Duration? = .seconds(3)
     var demoCamera = CameraPath.still
@@ -70,11 +70,15 @@ struct SystemServices: Sendable {
         saveFirstRunSeen: { UserDefaults.standard.set(true, forKey: firstRunKey) },
         photos: .photos,
         clips: .app,
-        // Those with 8 GB. The drawn room of the simulator is no sharper than the small size.
-        colourHeight: ProcessInfo.processInfo.physicalMemory > 7_000_000_000 && !isSimulator
-            ? HistoryRing.sharpColour : HistoryRing.smallColour)
-
-    private static var isSimulator: Bool { ProcessInfo.processInfo.environment["SIMULATOR_UDID"] != nil }
+        // An iPad's large screen shows the difference, and those with 8 GB have the memory. The simulator draws too slowly.
+        colourHeight: {
+            #if targetEnvironment(simulator)
+            HistoryRing.smallColour
+            #else
+            Device.isPad && ProcessInfo.processInfo.physicalMemory > 7_000_000_000
+                ? HistoryRing.sharpColour : HistoryRing.smallColour
+            #endif
+        })
 
     #if DEBUG
     /// Launch arguments that stand in for the phone's answers. They change what the app is told, never what it does with it.

@@ -7,7 +7,7 @@ import simd
     nonisolated static let aspect = 4.0 / 3
     /// 160 MB for the whole ring.
     nonisolated static let smallColour = 720
-    /// 630 MB, for a phone or tablet with memory to spare.
+    /// 630 MB, for an iPad with memory to spare.
     nonisolated static let sharpColour = 1440
 
     let luma, chroma, radialDepth: any MTLTexture
