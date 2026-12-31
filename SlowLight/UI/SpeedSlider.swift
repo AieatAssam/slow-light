@@ -9,9 +9,9 @@ struct SpeedSlider: View {
     var body: some View {
         VStack(spacing: 2) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Speed of light").foregroundStyle(.white.opacity(0.8))
+                Text("Speed of light").foregroundStyle(Dimmed())
                 Spacer()
-                Text(speed.label).fontWeight(.semibold).monospacedDigit()
+                Text(speed.label).fontWeight(.semibold).monospacedDigit().fixedSize()
             }
             .font(.subheadline)
             .accessibilityHidden(true)
@@ -53,6 +53,7 @@ extension SpeedOfLight {
 
     var spoken: String {
         switch self {
+        case .finite(1): "1 metre per second"
         case .finite(let c): "\(c.formatted(.number.precision(.fractionLength(0...1)))) metres per second"
         case .real: "Real, no delay"
         }

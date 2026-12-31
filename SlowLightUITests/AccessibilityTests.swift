@@ -1,0 +1,127 @@
+import XCTest
+
+@MainActor final class AccessibilityTests: AppTestCase {
+    private let drawnCamera = ["-capability", "lidar", "-camera", "granted", "-cameraFeed", "drawn", "-fresh", "YES"]
+    private let demo = ["-source", "demo", "-controls", "pinned", "-fresh", "YES"]
+
+    private func audit(_ app: XCUIApplication, _ screen: String) throws {
+        continueAfterFailure = true
+        defer { continueAfterFailure = false }
+        try app.performAccessibilityAudit { issue in
+            guard let element = issue.element else { return false }
+            // At the largest text the line about the flash leaves no room for the demo caption, which is then left out whole.
+            if screen == "pulse", element.label.hasPrefix("Demo room."), [.dynamicType, .textClipped].contains(issue.auditType) {
+                return true
+            }
+            print("AUDIT \(screen): \(issue.compactDescription): \(element.label)")
+            return switch issue.auditType {
+            case .contrast: self.contrast(of: element) >= 4.5
+            case .dynamicType: self.isBarLabel(element.label)
+            default: false
+            }
+        }
+        keepScreenshot("audit-\(screen)")
+    }
+
+    /// Four buttons in a row stop growing at the first accessibility size, and show their names large when held.
+    private func isBarLabel(_ label: String) -> Bool {
+        ["Pulse", "Delay map", "Record", "Camera", "Demo"].contains(label) || label.wholeMatch(of: /\d:\d\d/) != nil
+    }
+
+    /// The audit misjudges small text on a translucent bar, so its contrast findings are measured again: WCAG's ratio
+    /// between the strongest text pixels and the median, which is background.
+    private func contrast(of element: XCUIElement) -> Double {
+        guard let image = element.screenshot().image.cgImage else { return 0 }
+        let width = image.width, height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        CGContext(
+            data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        )?.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        func linear(_ byte: UInt8) -> Double {
+            let v = Double(byte) / 255
+            return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
+        let levels = stride(from: 0, to: pixels.count, by: 4).map {
+            0.2126 * linear(pixels[$0]) + 0.7152 * linear(pixels[$0 + 1]) + 0.0722 * linear(pixels[$0 + 2])
+        }.sorted()
+        func ratio(_ a: Double, _ b: Double) -> Double { (max(a, b) + 0.05) / (min(a, b) + 0.05) }
+        let background = levels[levels.count / 2]
+        return max(ratio(levels[levels.count / 100], background), ratio(levels[levels.count * 99 / 100], background))
+    }
+
+    func testMessageScreens() throws {
+        let screens: [(name: String, arguments: [String], title: String)] = [
+            ("unsupported", ["-capability", "none"], "This iPhone has no depth camera"),
+            ("camera-denied", ["-capability", "lidar", "-camera", "denied"], "Slow Light needs the camera"),
+            ("camera-failed", ["-capability", "lidar", "-camera", "granted", "-fresh", "YES"], "The camera stopped"),
+            ("first-run", drawnCamera, "Prop up your phone. Stand 4 metres away. Wave."),
+            ("too-hot", ["-source", "demo", "-thermal", "critical"], "Paused to let your phone cool down"),
+        ]
+        for screen in screens {
+            let app = launch(screen.arguments)
+            XCTAssertTrue(app.staticTexts[screen.title].waitForExistence(timeout: 5), screen.name)
+            try audit(app, screen.name)
+        }
+    }
+
+    func testTheFillingPictureAndThePulse() throws {
+        let app = launch(demo)
+        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        // At 1 m/s the picture takes five seconds to fill again, which leaves time for an audit.
+        drag(app, from: 0.24, to: 0)
+        XCTAssertTrue(hasValue("1 metre per second", speed(app)))
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["countdown"].waitForExistence(timeout: 3))
+        try audit(app, "filling")
+        XCTAssertTrue(app.staticTexts["countdown"].exists, "The audit outlasted the countdown")
+        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        app.buttons["Pulse"].tap()
+        try audit(app, "pulse")
+        XCTAssertEqual(app.buttons["Pulse"].value as? String, "Crossing the room")
+    }
+
+    func testLiveScreens() throws {
+        let app = launch(demo + ["-capability", "lidar"])
+        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        try audit(app, "running")
+        app.buttons["Delay map"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 2))
+        try audit(app, "delay-map")
+        app.buttons["Record"].tap()
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        try audit(app, "recording")
+        drag(app, from: 0.24, to: 1.05)
+        XCTAssertTrue(hasValue("Real, no delay", speed(app)))
+        try audit(app, "real")
+    }
+
+    func testTheDemoAtTheLargestText() {
+        let app = launch(demo + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let caption = app.staticTexts["Demo room. The two clocks are in step. The far one looks 2 seconds behind."]
+        XCTAssertTrue(caption.waitForExistence(timeout: 8))
+        keepScreenshot("largest-text-demo")
+        app.buttons["Delay map"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 2))
+        keepScreenshot("largest-text-demo-delay-map")
+        drag(app, from: 0.24, to: 0.34)
+        XCTAssertFalse(hasValue("2 metres per second", speed(app), timeout: 1))
+        keepScreenshot("largest-text-long-key")
+        app.buttons["Delay map"].tap()
+        app.buttons["Pulse"].tap()
+        keepScreenshot("largest-text-pulse")
+    }
+
+    func testUnsavedClip() throws {
+        let app = launch(demo + ["-photos", "denied"])
+        app.buttons["Record"].tap()
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        app.buttons["Stop recording"].tap()
+        XCTAssertTrue(app.staticTexts["Your clip is not in Photos yet"].waitForExistence(timeout: 5))
+        try audit(app, "unsaved-clip")
+        app.buttons["Delete the clip"].tap()
+    }
+}

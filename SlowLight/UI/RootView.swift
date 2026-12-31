@@ -21,12 +21,14 @@ struct RootView: View {
                 .accessibilityHidden(!showsPicture)
                 .accessibilityIdentifier("picture")
             VStack(spacing: 0) {
-                message.frame(maxWidth: .infinity, maxHeight: .infinity)
                 if case .unsaved(let clip, let reason) = model.recording {
+                    // The words over the picture would leave too little room for large text.
+                    if showsPicture { Spacer(minLength: 0) } else { fullMessage }
                     UnsavedClipPanel(clip: clip, reason: reason) { model.send(RecordingEvent.dismissed) }
                         .background { barBackground }
-                } else if showsPicture, controlsShown {
-                    controls.transition(.opacity)
+                } else {
+                    fullMessage
+                    if showsPicture, controlsShown { controls.transition(.opacity) }
                 }
             }
         }
@@ -54,6 +56,9 @@ struct RootView: View {
             switch model.recording {
             case .saved: announce("Saved to Photos")
             case .failed(let reason): announce(reason)
+            case .unsaved:
+                announce("Your clip is not in Photos yet")
+                return
             default: return
             }
             if (try? await Task.sleep(for: .seconds(3))) != nil { model.send(RecordingEvent.dismissed) }
@@ -91,8 +96,10 @@ struct RootView: View {
         let place = model.state.stage == .live(.demo) ? "Drawn room" : "Live view"
         return model.speed == .real
             ? "\(place). Everything appears at once."
-            : "\(place). Things 5 metres away appear \(model.speed.fillTime.seconds) seconds late."
+            : "\(place). Things 5 metres away appear \(model.speed.fillTime.inSeconds) late."
     }
+
+    private var fullMessage: some View { message.frame(maxWidth: .infinity, maxHeight: .infinity) }
 
     @ViewBuilder private var message: some View {
         switch model.screen {
@@ -103,25 +110,25 @@ struct RootView: View {
             FirstRunCard(start: { model.send(.dismissedFirstRun) }, startDemo: { model.send(.choseDemo) })
         case .filling, .running:
             VStack(spacing: 10) {
-                if model.state.stage == .live(.demo), controlsShown { demoCaption }
-                Spacer()
-                notice
-                if model.delayMap { DelayLegend(speed: model.speed) }
+                if model.state.stage == .live(.demo), controlsShown { demoCaption.layoutPriority(1) }
+                Spacer(minLength: 0)
+                Group {
+                    notice
+                    if model.delayMap { DelayLegend(speed: model.speed) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.vertical, 12)
             .allowsHitTesting(false)
         }
     }
 
+    /// Left out where it does not fit, because half a sentence helps nobody.
     private var demoCaption: some View {
-        Text(model.speed == .real
-            ? "Demo room, shown as it is now."
-            : "Demo room. The wave is 4 metres away, so you see it \(delay(of: 4)) seconds late.")
-            .caption()
-    }
-
-    private func delay(of distance: Double) -> String {
-        (distance * model.speed.fillTime / MarchPlan.dmax).formatted(.number.precision(.fractionLength(0...1)))
+        ViewThatFits(in: .vertical) {
+            Text(DemoCaption.text(speed: model.speed, isFilling: isFilling)).caption()
+            Color.clear.frame(height: 0)
+        }
     }
 
     @ViewBuilder private var notice: some View {
@@ -154,7 +161,7 @@ struct RootView: View {
     }
 
     private var barBackground: some View {
-        Rectangle().fill(.black.opacity(0.45)).background(.ultraThinMaterial).ignoresSafeArea()
+        Rectangle().fill(Shade(opacity: 0.6)).background(.ultraThinMaterial).ignoresSafeArea()
     }
 
     private func announce(_ words: String) { AccessibilityNotification.Announcement(words).post() }

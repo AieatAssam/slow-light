@@ -29,4 +29,18 @@ import XCTest
         let expected = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: element)
         return XCTWaiter().wait(for: [expected], timeout: timeout) == .completed
     }
+
+    func speed(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["speed"].firstMatch
+    }
+
+    /// `position` is a fraction of the slider's track.
+    func drag(_ app: XCUIApplication, from: Double, to: Double) {
+        let slider = speed(app)
+        // The track is 44 points high at the bottom, whatever the text size above it.
+        func point(_ x: Double) -> XCUICoordinate {
+            slider.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 1)).withOffset(CGVector(dx: 0, dy: -22))
+        }
+        point(from).press(forDuration: 0.1, thenDragTo: point(to), withVelocity: .slow, thenHoldForDuration: 0.1)
+    }
 }

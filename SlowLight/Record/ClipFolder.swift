@@ -16,6 +16,9 @@ struct ClipFolder: Sendable {
         return unfinished
     }
 
+    /// Deletes what is left of a recording that the end of the app cut off. It cannot be played.
+    func discardUnfinished() { delete(unfinished) }
+
     /// Gives a complete clip its own name, so that `waiting` finds it.
     func keep(_ clip: URL, now: Date = .now) throws -> URL {
         let formatter = DateFormatter()

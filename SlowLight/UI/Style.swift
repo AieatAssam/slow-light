@@ -5,6 +5,23 @@ extension Color {
     static let active = Color(red: 1, green: 0.74, blue: 0.3)
 }
 
+/// Text of less weight. White when the user asks for more contrast.
+struct Dimmed: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> Color {
+        environment.colorSchemeContrast == .increased ? .white : .white.opacity(0.8)
+    }
+}
+
+/// What text over the picture lies on. The picture shows through less, or not at all, when the user asks for that.
+struct Shade: ShapeStyle {
+    let opacity: Double
+
+    func resolve(in environment: EnvironmentValues) -> Color {
+        if environment.accessibilityReduceTransparency { return .black }
+        return .black.opacity(environment.colorSchemeContrast == .increased ? max(opacity, 0.85) : opacity)
+    }
+}
+
 extension View {
     /// Hides the last picture behind a message. Scrolls when the text is large.
     func cover() -> some View {
@@ -28,7 +45,7 @@ extension View {
             .multilineTextAlignment(.center)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .background(.black.opacity(0.65), in: .rect(cornerRadius: 18))
+            .background(Shade(opacity: 0.65), in: .rect(cornerRadius: 18))
             .padding(.horizontal, 16)
     }
 }
@@ -56,6 +73,13 @@ struct PlainButtonStyle: ButtonStyle {
     }
 }
 
+/// Leaves a disabled button's look to its label. The plain style would dim it until it cannot be read.
+struct BarButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
 struct SettingsButton: View {
     @Environment(\.openURL) private var openURL
 
@@ -69,4 +93,7 @@ struct SettingsButton: View {
 extension Double {
     /// "2.5", or "0.25" when a tenth would hide too much.
     var seconds: String { formatted(.number.precision(.fractionLength(0...2))) }
+
+    /// "2.5 seconds", or "1 second".
+    var inSeconds: String { "\(seconds) \(self == 1 ? "second" : "seconds")" }
 }

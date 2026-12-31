@@ -9,7 +9,7 @@ Must match the build you choose, e.g. build 2026.12.31 (26123101) needs:
 ```
 
 ## Screenshots
-Run `tools/store_shots.sh` first: the folders below do not exist until then. Its pictures show Demo mode. Take camera pictures on a LiDAR iPhone as well and put them first, as [../README.md](../README.md#taking-the-pictures) explains. Upload the rest in filename order.
+The pictures below show Demo mode. After a visual change, run `tools/store_shots.sh` to take them again. Take camera pictures on a LiDAR iPhone as well and put them first, as [../README.md](../README.md#taking-the-pictures) explains. Upload the rest in filename order.
 - **iPhone with Dynamic Island (medium display):** `screenshots/iphone-6.3`, 1206 × 2622. Required.
 - **iPhone with Dynamic Island (large display):** `screenshots/iphone-6.9`, 1320 × 2868. Optional, if you add that size in Media Manager.
 - **iPad, iPhone Duo and Apple Watch:** leave empty. The app is made for iPhone, has no Watch app, and hasn't been tested on the iPhone Duo.
@@ -75,22 +75,22 @@ Not asked for the first version. For updates, list what changed in plain words.
 ## App Review information
 - **Sign-in required:** untick it. The app has no accounts.
 - **Contact:** your own name, phone number and email. Only Apple sees these. Don't save them in this repo.
-- **Notes:** check these against the finished app before you paste them, above all the way into Demo mode.
+- **Notes:**
 ```text
 Slow Light shows the live camera view with a finite light delay: the further away something is, the later it appears. It needs no account, sign-in, purchase or internet connection, and it collects no data.
 
 The live camera effect needs an iPhone with a LiDAR sensor (iPhone 12 Pro or a later Pro model). On any other device, please use Demo mode. It runs the same effect in a drawn room and does not use the camera.
 
 To reach Demo mode:
-- On a device without LiDAR, the app opens on a screen that says the live view is not available. Tap the Demo button there.
-- On a LiDAR iPhone, tap the Demo button on the first instructions, or tap the screen to show the controls and tap Demo there.
-- If camera access is declined, the screen that follows also has the Demo button.
+- On a device without LiDAR, the app opens on a screen titled "This iPhone has no depth camera". Tap "Try the demo".
+- On a LiDAR iPhone, tap "Try the demo" on the first instructions. Later, tap the screen to show the controls and tap "Demo".
+- If camera access is declined, the screen that follows also has "Try the demo".
 
 To test the live view: prop up the iPhone, allow camera access, stand about 4 metres away and wave. The wave appears about two seconds later. The picture is dark for the first moments and fills in from near to far. That is the effect, not a fault.
 
-A still room looks normal. Press the pulse button to see a flash cross the room, or turn on the delay map to see how old each part of the picture is.
+A still room looks normal. Tap "Pulse" to see a flash cross the room, or tap "Delay map" to see how old each part of the picture is.
 
-The camera picture is processed on the device and never leaves it. Photos access is add-only and is asked for the first time a recorded clip is saved. Clips have no sound, and the microphone is never used.
+The app has no networking code. The camera picture is processed on the device and is not stored unless you record a clip. Photos access is add-only and is asked for the first time a recorded clip is saved. If it is declined, the clip stays in the app until it is shared or deleted. Clips have no sound, and the microphone is never used.
 ```
 
 ## Release

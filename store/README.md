@@ -49,7 +49,7 @@ These answers should give **4+**. App Store Connect shows the result before you 
 
 Then press **Publish**. Using the camera on the device does not count as collecting data, because no picture leaves the iPhone.
 
-The answer follows the design. The app was still being built when this was written, so check the finished code for networking before you publish the answer.
+The code and the built app have been checked. The app's own code makes no network calls and links no networking framework, and its privacy manifest (`SlowLight/PrivacyInfo.xcprivacy`) declares no tracking and no collected data. The manifest also gives the reason for the one listed API the app uses, `UserDefaults`, which remembers that the first instructions were seen.
 
 ## 5. Pricing and Availability
 
@@ -70,7 +70,7 @@ The answer follows the design. The app was still being built when this was writt
 - **Agreements:** accept the free apps agreement under **Business**. Tax and bank details are only for paid apps.
 - **EU trader status:** you have to declare it even for a free app. Apple says a hobbyist with no commercial aim may not count as a trader, but the choice is yours to make. Traders must publish an address, phone number and email.
 - **Encryption:** already answered inside the builds, so you shouldn't be asked.
-- **Accessibility labels:** optional. Leave them for later; each needs testing on a device first.
+- **Accessibility labels:** optional. The app passes Apple's automatic audit and supports VoiceOver, larger text, Reduce Motion and Increase Contrast. Test each on a device before you claim it.
 
 ## 7. Signing secrets and TestFlight
 The release workflow uses the same secret names as letter-game and cyber-race. Once the repository exists, add them under **Settings → Secrets and variables → Actions → Repository secrets**. There are no repository variables to set.
@@ -95,12 +95,12 @@ base64 -i Slow_Light_App_Store.mobileprovision | gh secret set APPLE_IOS_PROFILE
 Once the secrets are set, a build goes to TestFlight after each push to `main`. Create an internal group, add yourself and install through the TestFlight app. Internal testing doesn't need a public listing.
 
 ## 8. Submit
-Before you submit, use the TestFlight build on a LiDAR iPhone and compare it with the listing, the privacy policy, the support page and the review notes. They were written from the design, so check the button names and the way into Demo mode.
+The listing, the privacy policy, the support page and the review notes were checked against the app in the simulator, in Demo mode. Nobody has checked them against the live camera view. Before you submit, use the TestFlight build on a LiDAR iPhone and read them once more beside it.
 
 On the version page, fill in the listing, pick a build and press **Add for Review**. **The version number must match the build**: App Store Connect starts at 1.0, but builds are numbered by date, such as 2026.12.31.
 
 ## Taking the pictures
-Run `tools/store_shots.sh` on a Mac, and again after visual changes. It runs the UI test class `StoreShots` in a new simulator for each size and saves every picture at Apple's exact size. To retake only some, name them: `tools/store_shots.sh store/app-store 04-speed:iphone-6.9`. The `screenshots` folder does not exist until the first run. App Store Connect accepts at most ten screenshots per size, as JPEG or PNG without transparency.
+Run `tools/store_shots.sh` on a Mac, and again after visual changes. It runs the UI test class `StoreShots` in a new simulator for each size and saves every picture at Apple's exact size. To retake only some, name them: `tools/store_shots.sh store/app-store 04-speed:iphone-6.9`. The pictures in the `screenshots` folder are from the last run. App Store Connect accepts at most ten screenshots per size, as JPEG or PNG without transparency.
 
 The simulator has no camera, so these pictures all show Demo mode.
 

@@ -14,9 +14,12 @@ struct FirstRunCard: View {
                 Text("Wave.")
             }
             .font(.largeTitle.bold())
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Prop up your phone. Stand 4 metres away. Wave.")
+            .accessibilityAddTraits(.isHeader)
             Text("You will see it two seconds later.")
                 .font(.title3)
-                .foregroundStyle(.white.opacity(0.85))
+                .foregroundStyle(Dimmed())
                 .padding(.top, 16)
             Spacer(minLength: 32)
             VStack(spacing: 8) {
@@ -29,6 +32,6 @@ struct FirstRunCard: View {
         }
         .padding(24)
         .scrollsWhenTall()
-        .background(.black.opacity(0.6))
+        .background(Shade(opacity: 0.7))
     }
 }

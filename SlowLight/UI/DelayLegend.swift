@@ -18,23 +18,28 @@ struct DelayLegend: View {
                     LinearGradient(colors: Self.ramp, startPoint: .leading, endPoint: .trailing)
                         .frame(height: 10)
                         .clipShape(.capsule)
-                    HStack {
-                        Text("0 s")
-                        Spacer()
-                        Text("\((speed.fillTime / 2).seconds) s")
-                        Spacer()
-                        Text("\(speed.fillTime.seconds) s")
+                    ViewThatFits(in: .horizontal) {
+                        scale([0, speed.fillTime / 2, speed.fillTime])
+                        scale([0, speed.fillTime])
                     }
                     .monospacedDigit()
                 }
             }
         }
         .caption()
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Delay map key")
         .accessibilityValue(
-            speed == .real ? "No delay" : "Yellow is no delay, blue is \(speed.fillTime.seconds) seconds late")
+            speed == .real ? "No delay" : "Yellow is no delay, blue is \(speed.fillTime.inSeconds) late")
         .accessibilityIdentifier("legend")
+    }
+
+    private func scale(_ marks: [Double]) -> some View {
+        HStack {
+            ForEach(marks, id: \.self) { mark in
+                if mark > 0 { Spacer() }
+                Text("\(mark.seconds) s").fixedSize()
+            }
+        }
     }
 }
