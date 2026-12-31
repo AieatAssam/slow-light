@@ -33,7 +33,7 @@ You need a Mac with Xcode 27 and its Metal toolchain. If the toolchain is missin
 xcodebuild -downloadComponent MetalToolchain
 ```
 
-Open `SlowLight.xcodeproj`, choose an iPhone simulator and press Run. The simulator has no camera, so it runs Demo mode.
+Open `SlowLight.xcodeproj`, choose an iPhone simulator and press Run. The simulator has no LiDAR sensor, so the app opens on a screen that says the live view is not available. Tap the Demo button there.
 
 ### Put it on your iPhone
 
