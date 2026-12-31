@@ -135,10 +135,11 @@ static float3 tintByDelay(float3 colour, float seconds, constant FrameUniforms &
     return mix(float3(dot(colour, lumaWeights)), delayColour(fraction), 0.7);
 }
 
-/// The flash has gone out and come back, so it lights what is `distance` away after twice the travel time.
-static float pulseLight(float distance, constant FrameUniforms &frame) {
+/// The flash has gone from where it was fired to what is seen, and come from there to the phone.
+static float pulseLight(float3 ray, float distance, constant FrameUniforms &frame) {
     if (frame.pulseAge < 0) { return 0; }
-    float late = (frame.pulseAge - 2 * distance / frame.speed) / frame.pulseWidth;
+    float way = length(ray * distance - frame.pulseOrigin) + distance;
+    float late = (frame.pulseAge - way / frame.speed) / frame.pulseWidth;
     return exp(-late * late);
 }
 
@@ -247,7 +248,7 @@ fragment float4 composite_fragment(ViewVertex in [[stage_in]],
     }
 
     Appearance seen = appearance(uv, ray, { frame, march, recession, history });
-    float3 colour = seen.colour, resolved = seen.resolved, light = pulseLight(seen.distance, frame);
+    float3 colour = seen.colour, resolved = seen.resolved, light = pulseLight(ray, seen.distance, frame);
     if (frame.layerCount == 3) {
         uint texels = radialDepth.get_width() * radialDepth.get_height();
         for (uint i = 1; i < 3; i++) {
@@ -258,7 +259,7 @@ fragment float4 composite_fragment(ViewVertex in [[stage_in]],
             uint channel = 2 - i;
             colour[channel] = other.colour[channel];
             resolved[channel] = other.resolved;
-            light[channel] = pulseLight(other.distance, frames[i]);
+            light[channel] = pulseLight(ray, other.distance, frames[i]);
         }
     }
     if (all(resolved <= 0)) { return float4(0, 0, 0, 1); }

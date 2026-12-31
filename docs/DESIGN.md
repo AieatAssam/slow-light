@@ -218,7 +218,7 @@ tracking orders an overwrite after earlier frames' reads. c = 1 uses 151 slices,
 ```swift
 struct RenderSettings: Equatable, Sendable { var speed: SpeedOfLight; var delayMap: Bool; var reduceMotion: Bool; var colourScale: ColourScale; var tolerance: HitTolerance;
                                             var effects: LightEffects }
-struct EngineReadout: Equatable, Sendable { var span: Double; var notice: EngineNotice?; var pulseReach: Double? }   // metres
+struct EngineReadout: Equatable, Sendable { var span: Double; var notice: EngineNotice?; var pulseReach: Double?; var isPulsing: Bool }   // metres
 enum EngineNotice: Sendable { case holdSteady, moveSlower }
 
 @MainActor final class Engine {
@@ -230,7 +230,7 @@ enum EngineNotice: Sendable { case holdSteady, moveSlower }
                                                                // because MTKView renews its drawable only inside its own draw
     func run(_ source: any FrameSource) throws                 // replaces any current source, clears history
     func stop()                                                // stops source, clears history and pulse
-    func firePulse()
+    func firePulse(at viewPoint: CGPoint? = nil)               // from the phone, or from what is seen at a point in 0...1
     func beginRecording(into inlet: RecordingInlet, size: CGSize) throws
     func endRecording() async                                  // returns after in-flight video frames are yielded
 }
@@ -265,7 +265,8 @@ typedef struct { simd_float4 nowIntrinsics;       // 0
                  simd_float2 sensorOffset;        // 32
                  uint32_t rowCount, flags;        // 40  flags: delayMap, real, reduceMotion
                  float dmax, speed, pulseAge, pulseWidth;  // 48  pulseAge < 0 = no pulse
-                 float legendSeconds; uint32_t firstRow, layerCount, pad; } FrameUniforms;     // 64, stride 80
+                 float legendSeconds; uint32_t firstRow, layerCount;  // 64
+                 simd_float3 pulseOrigin; } FrameUniforms;        // 80, stride 96
 typedef struct { simd_float4 intrinsics; float dmax; uint32_t layer, colourWidth, colourHeight; } IngestUniforms; // 32
 typedef struct { uint16_t k; uint16_t outcome; float distance; } MarchTexel;   // 8; outcome 0 noData 1 hit 2 swept 3 horizon
 ```
@@ -328,11 +329,15 @@ colour *= smoothstep(0, 0.5, sum of bilinear weights of resolved candidates)   /
   depth-resolution uv would make colour blocky.
 - **Delay map:** tint by `D / c`, over `0...dmax/c`; the legend uses the same number. `Real` shows a flat 0 s. It is not the age of the
   slice shown. Where something crossed in front, a swept pixel shows a newer stand-in slice, and its age drew stripes over an even wall.
-- **Pulse:** lit by `exp(-((pulseAge - 2*D/c) / width)^2)`, a warm light. The width is `max(0.06, 0.24/c)` s, a band about 0.12 m deep:
+- **Pulse:** lit by `exp(-((pulseAge - (|P - S| + |P|)/c) / width)^2)`, a warm light, for a flash at S that lights P. From the phone
+  that is `2*D/c`. The width is `max(0.06, 0.24/c)` s, a band about 0.12 m deep:
   0.06 s was a hairline at 1 m/s. `noData` is not lit.
-  `t0` is the newest slice's timestamp at the press, so it is on the frame clock. It ends at `2*dmax/c + 3*width`. A speed change, clear or
+  `t0` is the newest slice's timestamp at the press, so it is on the frame clock. It ends at `(|S| + 2*dmax)/c + 3*width`. A speed change, clear or
   stop cancels it. The button is disabled at `Real`. Reduce Motion: 2.5 times as wide, a dim tint with no brightness spike.
-  While it runs a line says how far away the flash lights things, because near the phone there is often nothing in view.
+  A touch can fire it from any place. The next march to finish says how far away what is seen there was, and that frame's pose makes it a
+  place in the room, which stays put when the phone moves. Until then the touch waits, a frame or two. Where no light has arrived nothing
+  happens. Such a flash ends `|S|/c` later and has no reach, because what it lights lies on an ellipsoid and not at one distance.
+  While one from the phone runs a line says how far away the flash lights things, because near the phone there is often nothing in view.
 
 ### Light effects
 
@@ -557,12 +562,13 @@ The recession is compared in the same runs, on the shader's own march: within 0.
 `DopplerTests` compares moving walls with the formulas, and still ones, exact and with 1 cm of noise in the depth, with no effects.
 
 **Other GPU tests**
-- `layout_echo`: every struct field written in Swift comes back from the shader; `MemoryLayout` strides are 112, 80, 32, 8.
+- `layout_echo`: every struct field written in Swift comes back from the shader; `MemoryLayout` strides are 112, 96, 32, 8.
 - `ingest_depth` against `DepthRepair` on hand-made textures with known radial values: within one half-float step (4 mm at 5 m), including
   0, NaN, low confidence, an unrepairable hole and off-axis pixels. This does not go through the synthetic scene.
 - Composite: a red object before a green wall has no blended hue at the edge; a tilted wall whose colour encodes time has no step larger than
   one slice's change; half-scale slices do not bleed; filling pixels are dark; upright orientation (red ball left, floor at the bottom).
-- Pulse: brightest distance is `c*(now - t0)/2` within one frame. Recorder: 60 frames give a playable upright file with increasing PTS;
+- Pulse: brightest distance is `c*(now - t0)/2` within one frame, and brightest `|P - S| + |P|` is `c*(now - t0)` for one from elsewhere,
+  also through the engine with a turning phone. Recorder: 60 frames give a playable upright file with increasing PTS;
   a blocked consumer drops frames while the display path still completes.
 
 **Moving phone, still room (`PanningTests`)**, at c = 2, pan 10 degrees/s, drift 0.1 m/s and both, four moments each, 720x960.

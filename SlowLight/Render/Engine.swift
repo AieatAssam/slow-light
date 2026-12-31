@@ -1,5 +1,6 @@
 import MetalKit
 import OSLog
+import simd
 
 struct RenderSettings: Equatable, Sendable {
     var speed = SpeedOfLight.standard
@@ -13,8 +14,9 @@ struct RenderSettings: Equatable, Sendable {
 struct EngineReadout: Equatable, Sendable {
     /// Seconds of history held.
     var span = 0.0
-    /// How far away the flash can be seen now, to 0.1 m. Nil without one.
+    /// How far away the flash can be seen now, to 0.1 m. Nil without one, and for one that was not fired from the phone.
     var pulseReach: Double?
+    var isPulsing = false
     var notice: EngineNotice?
 }
 
@@ -32,7 +34,7 @@ struct EngineStats: Equatable, Sendable {
 
 @MainActor final class Engine {
     var settings = RenderSettings() {
-        didSet { if settings.speed != oldValue.speed { pulseStart = nil } }
+        didSet { if settings.speed != oldValue.speed { endPulse() } }
     }
     /// Called when the notice changes, and when the pulse has moved or the span has changed by a tenth or more.
     var onReadout: (@MainActor (EngineReadout) -> Void)?
@@ -49,6 +51,8 @@ struct EngineStats: Equatable, Sendable {
     private struct InFlight {
         let frame: CapturedFrame
         let video: VideoOutput.Target?
+        /// The newest slice of the march in this slot. Nil without one, and once the history is forgotten.
+        var marched: SliceRecord?
     }
     private var inFlight = [InFlight?](repeating: nil, count: Renderer.framesInFlight)
     private var video: VideoOutput?
@@ -60,8 +64,15 @@ struct EngineStats: Equatable, Sendable {
     private var gate = TrackingGate()
     /// Of the latest event, on the frame clock.
     private var now = 0.0
-    /// On the frame clock.
-    private var pulseStart: Double?
+    private struct Pulse {
+        /// On the frame clock.
+        let start: Double
+        /// In the world. Nil for the phone, wherever it is.
+        let origin: SIMD3<Double>?
+    }
+    private var pulse: Pulse?
+    /// Where in the view a flash was asked for. The next march to finish tells what is there.
+    private var touch: CGPoint?
 
     init(queue: any MTLCommandQueue) throws {
         self.queue = queue
@@ -96,11 +107,33 @@ struct EngineStats: Equatable, Sendable {
         goDark()
     }
 
-    /// Does nothing at the real speed, where the flash would be over at once.
-    func firePulse() {
+    /// From the phone, or from what the view shows at a point in 0...1. Does nothing where no light has arrived yet, or at
+    /// the real speed, where the flash would be over at once.
+    func firePulse(at viewPoint: CGPoint? = nil) {
         guard case .finite = settings.speed, let newest = ring.newestFirst.first else { return }
-        pulseStart = newest.timestamp
+        touch = viewPoint
+        guard viewPoint == nil else { return }
+        pulse = Pulse(start: newest.timestamp, origin: nil)
         publish()
+    }
+
+    private func fireTouchedPulse(_ slot: Int) {
+        guard let point = touch, let marched = inFlight[slot]?.marched, let newest = ring.newestFirst.first else { return }
+        touch = nil
+        let size = viewSize.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil } ?? VideoOutput.size(showing: nil)
+        let transform = DisplayTransform(
+            viewAspect: size.width / size.height,
+            sensorAspect: Double(HistoryRing.colourWidth) / Double(HistoryRing.colourHeight))
+        let uv = transform.sensorUV(fromView: SIMD2(point.x, point.y))
+        guard let distance = renderer.distance(at: uv, slot: slot) else { return }
+        let origin = marched.pose.translation + marched.pose.rotate(marched.intrinsics.ray(uv) * distance)
+        pulse = Pulse(start: newest.timestamp, origin: origin)
+        publish()
+    }
+
+    private func endPulse() {
+        pulse = nil
+        touch = nil
     }
 
     /// Stopping the source does not end the recording.
@@ -122,6 +155,7 @@ struct EngineStats: Equatable, Sendable {
     private var hasVideoInFlight: Bool { inFlight.contains { $0?.video != nil } }
 
     private func release(_ slot: Int, droppedVideo: Bool) {
+        fireTouchedPulse(slot)
         inFlight[slot] = nil
         if droppedVideo { droppedVideoFrames += 1 }
         if !hasVideoInFlight {
@@ -132,17 +166,20 @@ struct EngineStats: Equatable, Sendable {
 
     private func forget() {
         ring.clear()
-        pulseStart = nil
+        for slot in inFlight.indices { inFlight[slot]?.marched = nil }
+        endPulse()
         publish()
     }
 
-    /// Seconds since the flash, until its light from the furthest depth is back.
-    private func pulseAge(at time: Double) -> Double? {
-        guard let start = pulseStart, case .finite(let speed) = settings.speed else { return nil }
-        let age = time - start
+    /// Seconds since the flash and where it was fired, as `newest` sees it, until its light from the furthest depth is here.
+    private func pulse(seenFrom newest: SliceRecord) -> (age: Double, origin: SIMD3<Double>)? {
+        guard let pulse, case .finite(let speed) = settings.speed else { return nil }
+        let age = newest.timestamp - pulse.start
+        let camera = newest.pose.inverse
+        let origin = pulse.origin.map { camera.translation + camera.rotate($0) } ?? .zero
         let width = CompositeStyle.pulseWidth(speed: speed, reduceMotion: settings.reduceMotion)
-        let end = 2 * MarchPlan.dmax / speed + 3 * width
-        return age <= end ? age : nil
+        let end = (simd_length(origin) + 2 * MarchPlan.dmax) / speed + 3 * width
+        return age <= end ? (age, origin) : nil
     }
 
     private func receive(_ event: SourceEvent) {
@@ -191,21 +228,26 @@ struct EngineStats: Equatable, Sendable {
             timestamp: frame.timestamp, pose: pose, intrinsics: frame.intrinsics, colourScale: settings.colourScale)
         try renderer.encodeIngest(frame, into: slice, ring: ring, commands)
         let moment: Moment
+        var marched: SliceRecord?
         if let plan = LayeredPlan(
             newestFirst: ring.newestFirst, speed: settings.speed, effects: settings.effects, tolerance: settings.tolerance) {
             if let oldest = plan.layers[0].rows.last { gate.compare(pose, withOldest: oldest.slice.pose, at: now) }
             try renderer.encodeMarch(plan, ring: ring, slot: slot, commands)
             moment = .delayed(plan)
+            marched = slice
         } else {
             moment = .newest(slice)
         }
-        let pulseAge = pulseAge(at: frame.timestamp)
-        if pulseAge == nil { pulseStart = nil }
-        let style = CompositeStyle(
-            delayMap: settings.delayMap, reduceMotion: settings.reduceMotion, pulseAge: pulseAge)
+        var style = CompositeStyle(delayMap: settings.delayMap, reduceMotion: settings.reduceMotion)
+        if let (age, origin) = pulse(seenFrom: slice) {
+            style.pulseAge = age
+            style.pulseOrigin = origin
+        } else {
+            pulse = nil
+        }
         try paint(moment, style, slot: slot, commands)
         let target = try paintVideo(moment, style, slot: slot, at: frame.timestamp, commands)
-        inFlight[slot] = InFlight(frame: frame, video: target)
+        inFlight[slot] = InFlight(frame: frame, video: target, marched: marched)
         commands.addCompletedHandler { [weak self, inlet = video?.inlet, picture = target?.frame] finished in
             if let error = finished.error { Logger().error("GPU frame failed: \(error)") }
             var dropped = false
@@ -260,13 +302,14 @@ struct EngineStats: Equatable, Sendable {
     }
 
     private func publish() {
+        let seen = ring.newestFirst.first.flatMap { pulse(seenFrom: $0) }
         var pulseReach: Double?
-        if let newest = ring.newestFirst.first, let age = pulseAge(at: newest.timestamp),
-           case .finite(let speed) = settings.speed {
-            pulseReach = (min(age * speed / 2, MarchPlan.dmax) * 10).rounded() / 10
+        if let seen, pulse?.origin == nil, case .finite(let speed) = settings.speed {
+            pulseReach = (min(seen.age * speed / 2, MarchPlan.dmax) * 10).rounded() / 10
         }
-        let new = EngineReadout(span: ring.span, pulseReach: pulseReach, notice: gate.notice(at: now))
-        guard new.pulseReach != readout.pulseReach || new.notice != readout.notice
+        let new = EngineReadout(
+            span: ring.span, pulseReach: pulseReach, isPulsing: seen != nil, notice: gate.notice(at: now))
+        guard new.pulseReach != readout.pulseReach || new.isPulsing != readout.isPulsing || new.notice != readout.notice
             || (new.span * 10).rounded() != (readout.span * 10).rounded()
         else { return }
         readout = new

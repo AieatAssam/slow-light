@@ -13,14 +13,16 @@ private let slant = plainScene { _ in
 }
 
 extension OffscreenView {
-    func distance(_ index: Int, in scene: SyntheticScene) -> Double? {
+    func distance(_ index: Int, in scene: SyntheticScene) -> Double? { point(index, in: scene).map { simd_length($0) } }
+
+    /// In the camera's space.
+    func point(_ index: Int, in scene: SyntheticScene) -> SIMD3<Double>? {
         let view = SIMD2(
             (Double(index % target.width) + 0.5) / Double(target.width),
             (Double(index / target.width) + 0.5) / Double(target.height))
         let transform = DisplayTransform(viewAspect: Double(target.width) / Double(target.height), sensorAspect: 4.0 / 3)
-        let pose = CameraPath.still.pose(at: 0)
-        return SceneCaster(primitives: scene.primitives(0))
-            .nearest(pose.translation, pose.rotate(SyntheticSource.intrinsics.ray(transform.sensorUV(fromView: view))))?.distance
+        let pose = CameraPath.still.pose(at: 0), ray = SyntheticSource.intrinsics.ray(transform.sensorUV(fromView: view))
+        return SceneCaster(primitives: scene.primitives(0)).nearest(pose.translation, pose.rotate(ray)).map { ray * $0.distance }
     }
 }
 
@@ -60,6 +62,27 @@ extension GPUTests {
                 checked += 1
             }
             #expect(checked > 50)
+        }
+
+        @Test func aFlashFromElsewhereLightsWhatIsOnItsEllipsoid() throws {
+            let view = try OffscreenView(), origin = SIMD3(0.4, -0.5, -2.2)
+            view.pulseStart = 5
+            view.style.pulseOrigin = origin
+            var checked = 0
+            try view.play(slant, frames(2...5) + frames(5.034...9)) { time, picture in
+                let expected = 2 * (time - 5)
+                guard (3.5...6.5).contains(expected) else { return }
+                let levels = picture.pixels.indices.map { picture.rgb($0).y }
+                let peak = levels.max()!
+                let brightest = levels.indices.filter { levels[$0] > 0.95 * peak }
+                let ways = brightest.compactMap { index in
+                    view.point(index, in: slant).map { simd_length($0 - origin) + simd_length($0) }
+                }
+                let mean = ways.reduce(0, +) / Double(ways.count)
+                #expect(abs(mean - expected) < 4.0 / 30, "\(mean) m, not \(expected) m")
+                checked += 1
+            }
+            #expect(checked > 40)
         }
 
         @Test func reduceMotionTintsInsteadOfFlashing() throws {
@@ -136,6 +159,52 @@ extension GPUTests {
             #expect(try #require(film.map(\.y).max()) > 0.6)
         }
 
+        /// The camera turns, so a place that did not stay where it is in the room would light the middle at another time.
+        @Test(arguments: [CGPoint(x: 0.5, y: 0.5), CGPoint(x: 0.8, y: 0.8)])
+        func aTouchedPlaceSendsOutTheFlashAndStaysInTheRoom(touch: CGPoint) async throws {
+            let camera = CameraPath.pan(degreesPerSecond: 15, facingForwardAt: 1.6)
+            let run = try EngineRun(scene: plainScene { _ in [backdrop(2, grey)] }, camera: camera)
+            var last = EngineReadout()
+            run.engine.onReadout = { last = $0 }
+            try await run.play(frames(0...1.6))
+            run.engine.firePulse(at: touch)
+            let times = frames(1.634...3.8)
+            var start: Double?
+            let film = try await filmed(run.engine) {
+                for time in times {
+                    try await run.play([time])
+                    if last.isPulsing, start == nil { start = time }
+                    #expect(last.pulseReach == nil)
+                }
+            }
+            #expect(film.count == times.count)
+            func seen(_ view: CGPoint, at time: Double) throws -> (point: SIMD3<Double>, distance: Double) {
+                let uv = DisplayTransform(viewAspect: 9.0 / 16, sensorAspect: 4.0 / 3).sensorUV(fromView: SIMD2(view.x, view.y))
+                let pose = camera.pose(at: time), ray = pose.rotate(SyntheticSource.intrinsics.ray(uv))
+                let hit = try #require(SceneCaster(primitives: [backdrop(2, grey)]).nearest(pose.translation, ray))
+                return (pose.translation + ray * hit.distance, hit.distance)
+            }
+            let brightest = times[try #require(film.indices.max { film[$0].y < film[$1].y })]
+            #expect(film.map(\.y).max()! > 0.5)
+            let from = try seen(touch, at: 1.6), lit = try seen(CGPoint(x: 0.5, y: 0.5), at: brightest)
+            let way = simd_length(lit.point - from.point) + lit.distance
+            #expect(abs(way - 2 * (brightest - (try #require(start)))) < 0.2, "\(way) m, lit at \(brightest)")
+        }
+
+        @Test func aTouchedPlaceWithoutLightSendsOutNothing() async throws {
+            let run = try EngineRun(scene: plainScene { _ in [backdrop(3, grey)] })
+            var last = EngineReadout()
+            run.engine.onReadout = { last = $0 }
+            try await run.play(frames(0...1.2))
+            run.engine.firePulse(at: CGPoint(x: 0.5, y: 0.5))
+            try await run.play(frames(1.234...1.8))
+            #expect(!last.isPulsing, "its light needs 1.5 s, and a touch does not wait for it")
+            run.engine.firePulse(at: CGPoint(x: 0.5, y: 0.5))
+            run.engine.settings.speed = .finite(4)
+            try await run.play(frames(1.834...2))
+            #expect(!last.isPulsing, "a new speed cancels the touch")
+        }
+
         @Test func theEngineEndsAPulseWhenItsLightIsBack() async throws {
             let run = try EngineRun(scene: slant)
             run.engine.settings.speed = .finite(10)
@@ -188,10 +257,13 @@ extension GPUTests {
     private let clock = ScriptedClock()
 
     /// `altering` stands for what ARKit makes of a frame.
-    init(scene: SyntheticScene, altering: @escaping @MainActor (CapturedFrame) -> SourceEvent = { .frame($0) }) throws {
+    init(
+        scene: SyntheticScene, camera: CameraPath = .still,
+        altering: @escaping @MainActor (CapturedFrame) -> SourceEvent = { .frame($0) }
+    ) throws {
         let gpu = try GPU()
         engine = try Engine(queue: gpu.queue)
-        let source = try SyntheticSource(queue: gpu.queue, clock: clock, scene: scene, camera: .still)
+        let source = try SyntheticSource(queue: gpu.queue, clock: clock, scene: scene, camera: camera)
         try engine.run(AlteredSource(source: source, altering: altering))
     }
 

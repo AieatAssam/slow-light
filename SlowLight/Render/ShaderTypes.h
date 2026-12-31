@@ -51,7 +51,7 @@ typedef struct {
     float dmax, speed, pulseAge, pulseWidth;  // pulseAge < 0: no pulse
     float legendSeconds;
     uint32_t firstRow, layerCount;
-    uint32_t pad;
+    simd_float3 pulseOrigin;  // in the current camera's space
 } FrameUniforms;
 
 typedef struct {

@@ -9,8 +9,10 @@ enum Moment {
 struct CompositeStyle: Equatable, Sendable {
     var delayMap = false
     var reduceMotion = false
-    /// Seconds since the flash left the phone.
+    /// Seconds since the flash.
     var pulseAge: Double?
+    /// Where the flash was fired, in the current camera's space. Zero is the phone.
+    var pulseOrigin = SIMD3<Double>.zero
 
     /// Seconds. A band about 0.12 m deep, but never so brief that it falls between two frames.
     static func pulseWidth(speed: Double, reduceMotion: Bool) -> Double {
@@ -118,6 +120,15 @@ struct CompositeStyle: Equatable, Sendable {
         return slot
     }
 
+    /// How far away the thing is that a finished march found at a place on the sensor. Nil while its light is on the way.
+    func distance(at uv: SIMD2<Double>, slot: Int) -> Double? {
+        let size = SIMD2(Double(DepthGrid.width), Double(DepthGrid.height))
+        let texel = simd_clamp((uv * size).rounded(.down), .zero, size - 1)
+        let found = slots[slot].march.contents().assumingMemoryBound(to: MarchTexel.self)[
+            Int(texel.y) * DepthGrid.width + Int(texel.x)]
+        return UInt32(found.outcome) == OutcomeNoData.rawValue ? nil : Double(found.distance)
+    }
+
     /// A delayed `moment` must have been marched in `slot`.
     func encodeComposite(
         _ moment: Moment, _ style: CompositeStyle = CompositeStyle(), ring: HistoryRing, slot: Int,
@@ -141,6 +152,7 @@ struct CompositeStyle: Equatable, Sendable {
                 if plan.effects.contains(.redShift) { uniforms.flags |= FrameFlagRedShift.rawValue }
                 if plan.effects.contains(.headlight) { uniforms.flags |= FrameFlagHeadlight.rawValue }
                 if let pulseAge = style.pulseAge { uniforms.pulseAge = Float(pulseAge) }
+                uniforms.pulseOrigin = SIMD3<Float>(style.pulseOrigin)
                 uniforms.pulseWidth = Float(
                     CompositeStyle.pulseWidth(speed: layer.speed, reduceMotion: style.reduceMotion))
                 return uniforms
@@ -171,14 +183,14 @@ extension FrameUniforms {
             nowIntrinsics: SIMD4<Float>(plan.rows[0].slice.intrinsics), sensorFromView: SIMD4(1, 0, 0, 1),
             sensorOffset: .zero, rowCount: UInt32(plan.rows.count), flags: 0, dmax: Float(MarchPlan.dmax),
             speed: Float(plan.speed), pulseAge: -1, pulseWidth: 0, legendSeconds: Float(MarchPlan.dmax / plan.speed),
-            firstRow: 0, layerCount: 1, pad: 0)
+            firstRow: 0, layerCount: 1, pulseOrigin: .zero)
     }
 
     init(newest slice: SliceRecord) {
         self.init(
             nowIntrinsics: SIMD4<Float>(slice.intrinsics), sensorFromView: SIMD4(1, 0, 0, 1), sensorOffset: .zero,
             rowCount: 1, flags: FrameFlagReal.rawValue, dmax: Float(MarchPlan.dmax), speed: 0, pulseAge: -1,
-            pulseWidth: 0, legendSeconds: 0, firstRow: 0, layerCount: 1, pad: 0)
+            pulseWidth: 0, legendSeconds: 0, firstRow: 0, layerCount: 1, pulseOrigin: .zero)
     }
 }
 
