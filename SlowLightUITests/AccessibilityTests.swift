@@ -4,18 +4,23 @@ import XCTest
     private let drawnCamera = ["-capability", "lidar", "-camera", "granted", "-cameraFeed", "drawn", "-fresh", "YES"]
     private let demo = ["-source", "demo", "-controls", "pinned", "-fresh", "YES"]
 
-    private func audit(_ app: XCUIApplication, _ screen: String) throws {
+    /// `measured` holds texts of a list whose contrast the test measures by itself, in view. A row that the list cuts off has no
+    /// pixels to measure.
+    private func audit(_ app: XCUIApplication, _ screen: String, measured: Set<String> = []) throws {
         continueAfterFailure = true
         defer { continueAfterFailure = false }
         try auditOnceKnown(app) { issue in
-            guard let element = issue.element else { return false }
+            guard let element = issue.element else {
+                print("AUDIT \(screen): \(issue.detailedDescription): no element")
+                return false
+            }
             // At the largest text these lines leave no room for the demo caption, which is then left out whole.
             if ["pulse", "hold-steady", "move-slower"].contains(screen), element.label.hasPrefix("Demo room."), [.dynamicType, .textClipped].contains(issue.auditType) {
                 return true
             }
             print("AUDIT \(screen): \(issue.compactDescription): \(element.label)")
             return switch issue.auditType {
-            case .contrast: self.isScrolledAway(element, in: app) || self.contrast(of: element) >= 4.5
+            case .contrast: measured.contains(element.label) || self.isReadable(element)
             case .dynamicType: self.isBarLabel(element.label)
             default: false
             }
@@ -41,17 +46,18 @@ import XCTest
         ["Pulse", "Photo", "Effects", "Record", "Freeze", "Unfreeze", "Try this", "Self-timer", "Timer", "Cancel", "Camera", "Demo"].contains(label) || label.wholeMatch(of: /\d:\d\d|(3|10) s/) != nil
     }
 
-    /// What a list cuts off has no pixels to measure. Audit both ends of a list.
-    private func isScrolledAway(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
-        let list = app.scrollViews.firstMatch
-        guard list.exists, list.staticTexts[element.label].exists || list.buttons[element.label].exists else { return false }
-        return element.frame.maxY > list.frame.maxY + 1 || element.frame.minY < list.frame.minY - 1
+    private func isReadable(_ element: XCUIElement) -> Bool {
+        let ratio = contrast(of: element)
+        if ratio < 4.5 { print("AUDIT contrast \(ratio): \(element.label)") }
+        return ratio >= 4.5
     }
 
     /// The audit misjudges small text on a translucent bar, so its contrast findings are measured again: WCAG's ratio
     /// between the strongest text pixels and the median, which is background.
-    private func contrast(of element: XCUIElement) -> Double {
-        guard let image = element.screenshot().image.cgImage else { return 0 }
+    private func contrast(of element: XCUIElement, below part: Double = 0) -> Double {
+        guard let whole = element.screenshot().image.cgImage,
+            let image = whole.cropping(to: CGRect(x: 0, y: Double(whole.height) * part, width: Double(whole.width), height: Double(whole.height) * (1 - part)))
+        else { return 0 }
         let width = image.width, height = image.height
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         CGContext(
@@ -138,12 +144,30 @@ import XCTest
         XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
         app.buttons["Try this"].tap()
         XCTAssertTrue(app.buttons["Late by 2 seconds"].waitForExistence(timeout: 2))
-        try audit(app, "experiments")
-        for _ in 0..<3 { app.scrollViews.firstMatch.swipeUp() }
-        XCTAssertTrue(app.buttons["Freeze a jump"].isHittable)
+        let list = app.scrollViews.firstMatch
+        var measured: Set<String> = []
+        for title in [
+            "Late by 2 seconds", "Step out of the picture", "Race the light", "Red in retreat", "Rainbow hands", "Light a corner",
+            "Freeze a jump",
+        ] {
+            let row = app.buttons[title]
+            for _ in 0..<8 {
+                let isBelow = row.frame.maxY > list.frame.maxY + 1
+                guard isBelow || row.frame.minY < list.frame.minY - 1 else { break }
+                list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+                    forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: isBelow ? 0.2 : 0.7)),
+                    withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
+            XCTAssertTrue(row.frame.minY >= list.frame.minY - 1 && row.frame.maxY <= list.frame.maxY + 1, title)
+            // The title is brighter than the words under it.
+            XCTAssertGreaterThanOrEqual(contrast(of: row), 4.5, title)
+            XCTAssertGreaterThanOrEqual(contrast(of: row, below: 0.45), 4.5, title)
+            measured.formUnion([title, row.value as? String ?? ""])
+        }
         keepScreenshot("experiments-end")
-        try audit(app, "experiments-end")
-        for _ in 0..<3 { app.scrollViews.firstMatch.swipeDown() }
+        try audit(app, "experiments", measured: measured)
+        list.swipeDown()
+        list.swipeDown()
         app.buttons["Late by 2 seconds"].tap()
         XCTAssertTrue(app.staticTexts["experiment"].waitForExistence(timeout: 2))
         try audit(app, "experiment")

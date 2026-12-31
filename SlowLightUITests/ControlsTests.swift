@@ -219,10 +219,10 @@ import XCTest
         XCTAssertTrue(stop.isHittable)
         keepScreenshot("photo-kept-while-recording")
         stop.tap()
-        let clip = app.staticTexts["Your clip is not in Photos yet"], photo = app.staticTexts["Your photo is not in Photos yet"]
-        for _ in 0..<2 where !clip.waitForExistence(timeout: 1) { app.buttons["Keep it for later"].tap() }
-        XCTAssertTrue(clip.exists)
+        let photo = app.staticTexts["Your photo is not in Photos yet"]
+        XCTAssertTrue(app.staticTexts["Your clip is not in Photos yet"].waitForExistence(timeout: 5))
         app.buttons["Delete the clip"].tap()
+        XCTAssertTrue(photo.waitForExistence(timeout: 2))
         app.terminate()
 
         _ = launch("-source", "demo", "-controls", "pinned", "-photos", "denied")

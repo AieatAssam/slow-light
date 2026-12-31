@@ -451,10 +451,12 @@ enum RecordingState: Equatable { case idle, starting, cancelling, recording(sinc
 takes no buffer from the clip. A held moment is painted again for it. It always finishes. A stop, a new source, an interruption, a failure and
 the end of a freeze make it throw, and so does a second without a picture, as while tracking is lost. A freeze that comes first paints for it.
 - `PhotoWriter` encodes HEIC off the main actor with the sRGB profile. The view's layer names sRGB too, so the screen and the photo are the
-  same by construction. In the simulator a layer that names nothing looks the same.
+  same by construction. A layer that names nothing is not colour matched, so on a phone's wider
+  display the live picture may have been more saturated before.
 - `PhotoTaker` writes the file before it asks Photos, for the reason that clips have, into a `ClipFolder` of its own, and deletes it once
   Photos has it. What Photos refused is offered like a clip, tried again at launch and, once allowed, on a return to the app.
-- The panel for a refused photo waits until a recording is over, because it takes the place of the button that stops it. A line says so.
+- The panel for a refused photo waits until a recording is over and its clip saved or refused. It takes the place of the button that stops the
+  recording, and must not turn into the clip's panel under a finger. A line says that the photo is kept.
 - The screen blinks white when the picture is taken, not when the button is pressed, and the phone taps. With Reduce Motion it only taps.
 - A photo keeps the app running in the background until it is saved, as a clip does, under the one background task they share.
 
@@ -528,7 +530,8 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
 - **Things to try:** `Experiment.all` holds a title, a symbol, settings and two texts: one for the camera and one for the demo room, which has
   nobody to ask. Choosing one sets the speed, the effects and the delay map, lets go of a held moment and shows the text over the picture
   until it is closed. What it set stays. The subject faces the back of the phone and cannot see the screen, so each text says who watches.
-  Someone who is as fast as the flash is never lit by it, so "Race the light" sends a walker and a runner off 2 m ahead of a light at 3 m/s.
+  Someone who is as fast as the flash is never lit by it, so "Race the light" sends someone off 2 m ahead of a light at 3 m/s, first walking
+  (caught within the 5 m that the camera sees, up to 1.8 m/s) and then running.
   The list keeps to 290 points, except at accessibility text sizes, where it takes all the room there is.
 - **Self-timer:** `ShotTimer` waits 3 or 10 s before a photo or the start of a recording, because the subject stands 4 m from the phone. The
   number is large on the picture and VoiceOver hears the start and the last three. The button that was pressed becomes **Cancel**, and the

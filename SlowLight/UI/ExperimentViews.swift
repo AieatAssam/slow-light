@@ -16,7 +16,10 @@ struct ExperimentsPanel: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Experiment.all) { experiment in
-                    Button { choose(experiment) } label: { row(experiment) }.buttonStyle(BarButtonStyle())
+                    Button { choose(experiment) } label: { row(experiment) }
+                        .buttonStyle(BarButtonStyle())
+                        .accessibilityLabel(experiment.title)
+                        .accessibilityValue(words(experiment))
                 }
             }
             .fitsOrScrolls()
@@ -37,9 +40,6 @@ struct ExperimentsPanel: View {
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(.rect)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(experiment.title)
-        .accessibilityValue(words(experiment))
     }
 }
 

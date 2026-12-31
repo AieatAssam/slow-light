@@ -5,6 +5,7 @@ struct SpeedSlider: View {
     let isDragging: (Bool) -> Void
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var textSize
+    @ScaledMetric(relativeTo: .subheadline) private var paceHeight = 20
     /// Where the finger holds the thumb, nil without one. Rounding it to the speed's own place meanwhile would push the thumb away.
     @State private var held: Double?
 
@@ -18,7 +19,7 @@ struct SpeedSlider: View {
                     Text(speed.label).fontWeight(.semibold).monospacedDigit().fixedSize()
                 }
                 // Always there, so that the slider does not move under the finger at the real speed.
-                if textSize.isAccessibilitySize { pace }
+                if textSize.isAccessibilitySize { ZStack { pace }.frame(height: paceHeight) }
             }
             .font(.subheadline)
             .accessibilityHidden(true)
@@ -44,8 +45,10 @@ struct SpeedSlider: View {
         }
     }
 
-    private var pace: some View {
-        Text(SpeedScale.pace(of: speed) ?? " ").foregroundStyle(Dimmed()).lineLimit(1).minimumScaleFactor(0.5)
+    @ViewBuilder private var pace: some View {
+        if let words = SpeedScale.pace(of: speed) {
+            Text(words).foregroundStyle(Dimmed()).lineLimit(1).minimumScaleFactor(0.5)
+        }
     }
 
     private func hold(_ position: Double?) {

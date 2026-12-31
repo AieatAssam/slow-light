@@ -19,7 +19,7 @@
 Preconditions: the build is current.
 
 - **Save.** Run `drive.sh test ControlsTests/testAPhotoIsSavedToPhotosAlsoOfAHeldMoment`. `drive.sh files` lists no photo afterwards.
-- **Refuse.** Run `drive.sh test ControlsTests/testARefusedPhotoWaitsUntilTheRecordingIsOver`. In `photo-kept-while-recording.png` the button that stops the recording is still there, and `photo-refused.png` shows the panel after the next launch.
+- **Refuse.** Run `drive.sh test ControlsTests/testARefusedPhotoWaitsUntilTheRecordingIsOver`. The clip is offered first and the photo after it. In `photo-kept-while-recording.png` the button that stops the recording is still there, and `photo-refused.png` shows the panel after the next launch.
 
 - **Timer.** Run `drive.sh test ControlsTests/testTheSelfTimerCountsDownAndCanBeCancelled`.
 

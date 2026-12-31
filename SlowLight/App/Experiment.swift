@@ -25,8 +25,8 @@ struct Experiment: Equatable, Identifiable {
             inDemo: "Watch the clock on the far wall. It is 5 metres away and shows the time of 5 seconds ago."),
         Experiment(
             title: "Race the light", symbol: "figure.run", speed: .finite(3),
-            instruction: "Ask someone to hurry away from 2 metres in front of you as you tap Pulse. The light goes at a jog: it catches "
-                + "a walker, and a faster runner only once they stop.",
+            instruction: "Ask someone to walk away from 2 metres in front of you as you tap Pulse, and the next time to run. The light "
+                + "goes at a jog: it catches a walker, and a faster runner only once they stop.",
             inDemo: "Tap Pulse. The flash goes at a jog, and lights the near clock long before the one on the far wall."),
         Experiment(
             title: "Red in retreat", symbol: "arrow.up.and.down.circle", speed: .finite(2), effects: .redShift,
@@ -39,8 +39,10 @@ struct Experiment: Equatable, Identifiable {
             inDemo: "Watch the waving hand and the ball. Red light arrives first and blue last, so what moves gets coloured edges."),
         Experiment(
             title: "Light a corner", symbol: "hand.tap", speed: .finite(2),
-            instruction: "Touch and hold a far corner in the picture. A flash starts there and spreads through the room.",
-            inDemo: "Touch and hold the clock on the far wall. A flash starts there and spreads through the room."),
+            instruction: "Touch and hold a far corner in the picture. A flash starts there, and you see it about 2 seconds later as it "
+                + "spreads through the room.",
+            inDemo: "Touch and hold the clock on the far wall. A flash starts there, and you see it 2.5 seconds later as it spreads "
+                + "through the room."),
         Experiment(
             title: "Freeze a jump", symbol: "figure.jumprope", speed: .finite(2),
             instruction: "Ask someone 4 metres away to jump, and tap Freeze when you see it. Slower light then shows an earlier moment, "

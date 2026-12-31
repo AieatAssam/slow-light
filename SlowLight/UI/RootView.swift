@@ -117,8 +117,8 @@ struct RootView: View {
             : "\(place). Things 5 metres away appear \(model.speed.fillTime.inSeconds) late."
     }
 
-    /// One at a time, the clip first. A photo waits until a recording is over, because the panel takes the place of the
-    /// button that stops it.
+    /// One at a time, the clip first. A photo waits until a recording is over and its clip saved: the panel takes the place
+    /// of the button that stops it, and must not turn into the clip's panel under a finger.
     private var unsavedPanel: UnsavedPanel? {
         if case .unsaved(let clip, let reason) = model.recording {
             return UnsavedPanel(
@@ -126,7 +126,7 @@ struct RootView: View {
                 retry: { model.send(.retry) }, keep: { model.send(.keptForLater) },
                 delete: { model.send(RecordingEvent.dismissed) })
         }
-        guard !model.recording.needsLivePicture, let photo = model.photos.unsaved.first else { return nil }
+        guard !model.recording.needsLivePicture, !model.recording.isWorking, let photo = model.photos.unsaved.first else { return nil }
         return UnsavedPanel(
             kind: "photo", file: photo.file, reason: photo.reason, othersWaiting: model.photos.unsaved.count - 1,
             retry: model.photos.retry, keep: model.photos.keepForLater, delete: model.photos.delete)
