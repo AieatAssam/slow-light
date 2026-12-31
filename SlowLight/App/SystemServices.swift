@@ -26,6 +26,7 @@ struct SystemServices: Sendable {
     /// Seconds until time stands still in the drawn room.
     var demoLastsFor = Double.infinity
     var tolerance = HitTolerance()
+    var effects = LightEffects()
     var smoothedDepth = false
     var showsStats = false
 
@@ -70,6 +71,7 @@ struct SystemServices: Sendable {
     ///
     ///     -epsBase <metres>                  -epsGain <times c * dt>
     ///     -smoothedDepth YES                 -stats YES
+    ///     -effects redShift,headlight,splitColours (any of them)
     static func fromLaunchArguments(_ defaults: UserDefaults = .standard) -> SystemServices {
         var services = phone
         services.startsInDemo = defaults.string(forKey: "source") == "demo"
@@ -118,6 +120,12 @@ struct SystemServices: Sendable {
         }
         services.tolerance.base = number("epsBase") ?? services.tolerance.base
         services.tolerance.gain = number("epsGain") ?? services.tolerance.gain
+        let effects: [String: LightEffects] = [
+            "redShift": .redShift, "headlight": .headlight, "splitColours": .splitColours,
+        ]
+        for name in defaults.string(forKey: "effects")?.split(separator: ",") ?? [] {
+            services.effects.formUnion(effects[String(name)] ?? [])
+        }
         services.smoothedDepth = defaults.bool(forKey: "smoothedDepth")
         services.showsStats = defaults.bool(forKey: "stats")
         if defaults.bool(forKey: "fresh") {

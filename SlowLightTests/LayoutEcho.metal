@@ -24,7 +24,7 @@ kernel void layout_echo(constant SliceRow *rows [[buffer(0)]],
     out[n++] = frame.sensorOffset.x; out[n++] = frame.sensorOffset.y;
     out[n++] = frame.rowCount; out[n++] = frame.flags;
     out[n++] = frame.dmax; out[n++] = frame.speed; out[n++] = frame.pulseAge; out[n++] = frame.pulseWidth;
-    out[n++] = frame.legendSeconds;
+    out[n++] = frame.legendSeconds; out[n++] = frame.firstRow; out[n++] = frame.layerCount;
 
     constant IngestUniforms &ingest = ingests[1];
     for (uint i = 0; i < 4; i++) { out[n++] = ingest.intrinsics[i]; }

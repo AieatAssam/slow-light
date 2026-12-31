@@ -4,7 +4,7 @@
 
 One `@MainActor` `Engine` owns the history ring, the renderer and the in-flight slots. **One accepted camera frame drives one
 GPU command buffer**: ingest, march, composite to screen, composite to video. There is no second render loop.
-All per-pixel work is on the GPU. The main actor only builds a table of at most 152 rows and encodes.
+All per-pixel work is on the GPU. The main actor only builds a table of at most 152 rows for each colour of light and encodes.
 
 ```
 FrameSource ──CapturedFrame──▶ Engine ──▶ HistoryRing (textures + SliceRecords)
@@ -33,7 +33,7 @@ Derived, never stored: filling, countdown, N, eps, colour quality (from thermal 
 App/        SlowLightApp, AppModel, AppReducer, RecordingReducer, SystemServices
 Capture/    FrameSource, CapturedFrame, FrameClock, FrameDecimator, ARKitSource, ExposureLock, Stillness, SyntheticSource, SyntheticScene
 History/    HistoryRing, SliceRecord, TrackingGate
-Reference/  SpeedOfLight, Camera (conventions, NormalizedIntrinsics), MarchPlan, Marcher, DepthRepair
+Reference/  SpeedOfLight, LightEffects (and LayeredPlan), Camera (conventions, NormalizedIntrinsics), MarchPlan, Marcher, DepthRepair
 Render/     ShaderTypes.h, Engine, Renderer, DisplayTransform, Synthetic.metal, Ingest.metal, March.metal,
             Composite.metal (delay, delay map tint and pulse), VideoOutput, Shared.metal.h
 Record/     VideoRecorder, PhotosSaver, ClipFolder
@@ -215,7 +215,8 @@ tracking orders an overwrite after earlier frames' reads. c = 1 uses 151 slices,
 ## 6. Engine and concurrency
 
 ```swift
-struct RenderSettings: Equatable, Sendable { var speed: SpeedOfLight; var delayMap: Bool; var reduceMotion: Bool; var colourScale: ColourScale; var tolerance: HitTolerance }
+struct RenderSettings: Equatable, Sendable { var speed: SpeedOfLight; var delayMap: Bool; var reduceMotion: Bool; var colourScale: ColourScale; var tolerance: HitTolerance;
+                                            var effects: LightEffects }
 struct EngineReadout: Equatable, Sendable { var span: Double; var notice: EngineNotice?; var pulseReach: Double? }   // metres
 enum EngineNotice: Sendable { case holdSteady, moveSlower }
 
@@ -234,7 +235,7 @@ enum EngineNotice: Sendable { case holdSteady, moveSlower }
 }
 @MainActor final class Renderer {                              // stateless apart from pipelines and 3 frame buffers
     func encodeIngest(_ f: CapturedFrame, into s: SliceRecord, ring: HistoryRing, _ cb: any MTLCommandBuffer)
-    func encodeMarch(_ plan: MarchPlan, ring: HistoryRing, slot: Int, _ cb: any MTLCommandBuffer) -> any MTLBuffer
+    func encodeMarch(_ plan: LayeredPlan, ring: HistoryRing, slot: Int, _ cb: any MTLCommandBuffer) -> any MTLBuffer
     func encodeComposite(_ moment: Moment, _ style: CompositeStyle, ring: HistoryRing, slot: Int, to target: any MTLTexture, _ cb: any MTLCommandBuffer)
 }
 ```
@@ -263,13 +264,13 @@ typedef struct { simd_float4 nowIntrinsics;       // 0
                  simd_float2 sensorOffset;        // 32
                  uint32_t rowCount, flags;        // 40  flags: delayMap, real, reduceMotion
                  float dmax, speed, pulseAge, pulseWidth;  // 48  pulseAge < 0 = no pulse
-                 float legendSeconds; float pad[3]; } FrameUniforms;     // 64, stride 80
+                 float legendSeconds; uint32_t firstRow, layerCount, pad; } FrameUniforms;     // 64, stride 80
 typedef struct { simd_float4 intrinsics; float dmax; uint32_t layer, colourWidth, colourHeight; } IngestUniforms; // 32
 typedef struct { uint16_t k; uint16_t outcome; float distance; } MarchTexel;   // 8; outcome 0 noData 1 hit 2 swept 3 horizon
 ```
-Per slot, one shared `MTLBuffer`: `FrameUniforms` at 0, `SliceRow[152]` at 256 (17,024 bytes, over the 4 KB `setBytes` limit), and
-one shared `MarchTexel[256*192]` buffer (384 KB). The march result is a buffer, not a texture, so tests read it directly.
-The two composites differ in view transform, so each passes its own `FrameUniforms` with `setFragmentBytes`.
+Per slot, two shared `MTLBuffer`s with room for three layers each: `SliceRow[160]` (over the 4 KB `setBytes` limit; 160, so that a layer
+starts on a multiple of 256 bytes) and `MarchTexel[256*192]` (384 KB). Without split colours only the first layer is written and read. The march result is a buffer, not a texture, so tests read it directly.
+The two composites differ in view transform, so each passes its own `FrameUniforms`, one for each layer, with `setFragmentBytes`.
 
 | Entry point | Kind | Inputs → output |
 |---|---|---|
@@ -329,6 +330,18 @@ colour *= smoothstep(0, 0.5, sum of bilinear weights of resolved candidates)   /
   `t0` is the newest slice's timestamp at the press, so it is on the frame clock. It ends at `2*dmax/c + 3*width`. A speed change, clear or
   stop cancels it. The button is disabled at `Real`. Reduce Motion: 2.5 times as wide, a dim tint with no brightness spike.
   While it runs a line says how far away the flash lights things, because near the phone there is often nothing in view.
+
+### Light effects
+
+`LightEffects` is an option set in `RenderSettings`. `LayeredPlan` turns it into marches. With none on there is one march and one layer,
+and the picture is byte for byte what it was before effects existed. `Real` has no effects. In DEBUG `-effects redShift,headlight,splitColours`
+turns them on.
+
+- **Split colours:** red outruns green and green outruns blue, as in glass. Blue keeps the set speed, because the slowest light decides how
+  much history is needed and 1 m/s just fits the ring. Green is 1.14 and red 1.3 times as fast, which may be more than the slider's 20 m/s.
+  Each has its own `MarchPlan`, rows and march, and the pixel is `(red.r, green.g, blue.b)`. So the picture fills with red first, a mover has
+  coloured fringes, the flash is a rainbow, and what stands still keeps its colour. The delay map tints by the set speed alone, and what only
+  faster light has brought stays dark there.
 
 ## 10. Q3: orientation
 

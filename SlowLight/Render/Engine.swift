@@ -7,6 +7,7 @@ struct RenderSettings: Equatable, Sendable {
     var reduceMotion = false
     var colourScale = ColourScale.full
     var tolerance = HitTolerance()
+    var effects = LightEffects()
 }
 
 struct EngineReadout: Equatable, Sendable {
@@ -190,8 +191,9 @@ struct EngineStats: Equatable, Sendable {
             timestamp: frame.timestamp, pose: pose, intrinsics: frame.intrinsics, colourScale: settings.colourScale)
         try renderer.encodeIngest(frame, into: slice, ring: ring, commands)
         let moment: Moment
-        if let plan = MarchPlan(newestFirst: ring.newestFirst, speed: settings.speed, tolerance: settings.tolerance) {
-            if let oldest = plan.rows.last { gate.compare(pose, withOldest: oldest.slice.pose, at: now) }
+        if let plan = LayeredPlan(
+            newestFirst: ring.newestFirst, speed: settings.speed, effects: settings.effects, tolerance: settings.tolerance) {
+            if let oldest = plan.layers[0].rows.last { gate.compare(pose, withOldest: oldest.slice.pose, at: now) }
             _ = try renderer.encodeMarch(plan, ring: ring, slot: slot, commands)
             moment = .delayed(plan)
         } else {

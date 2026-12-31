@@ -47,7 +47,8 @@ typedef struct {
     uint32_t rowCount, flags;
     float dmax, speed, pulseAge, pulseWidth;  // pulseAge < 0: no pulse
     float legendSeconds;
-    float pad[3];
+    uint32_t firstRow, layerCount;
+    uint32_t pad;
 } FrameUniforms;
 
 typedef struct {

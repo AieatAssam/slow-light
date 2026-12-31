@@ -34,6 +34,7 @@ import UIKit
         engine = try Engine(queue: queue)
         engine.settings.speed = speed
         engine.settings.tolerance = services.tolerance
+        engine.settings.effects = services.effects
         engine.onReadout = { [weak self] in self?.readout = $0 }
         engine.onSourceEvent = { [weak self] event in
             switch event {

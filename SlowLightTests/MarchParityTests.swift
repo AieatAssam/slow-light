@@ -149,7 +149,7 @@ extension GPUTests {
                 let truth = marchAll(plan, depth)
 
                 var output: (any MTLBuffer)?
-                try gpu.run { output = try renderer.encodeMarch(plan, ring: ring, slot: 0, $0) }
+                try gpu.run { output = try renderer.encodeMarch(LayeredPlan(layers: [plan], effects: []), ring: ring, slot: 0, $0) }
                 let texels = UnsafeRawBufferPointer(start: try #require(output).contents(), count: DepthGrid.count * 8)
                     .bindMemory(to: MarchTexel.self)
                 let shader = texels.map { MarchSample(outcome: MarchOutcome($0), distance: Double($0.distance)) }
@@ -207,7 +207,7 @@ extension GPUTests {
             let plan = try #require(MarchPlan(newestFirst: ring.newestFirst, speed: .finite(2)))
             let after = try #require(plan.rows.lastIndex { $0.slice.timestamp > left })
             var output: (any MTLBuffer)?
-            try gpu.run { output = try renderer.encodeMarch(plan, ring: ring, slot: 0, $0) }
+            try gpu.run { output = try renderer.encodeMarch(LayeredPlan(layers: [plan], effects: []), ring: ring, slot: 0, $0) }
             let texels = UnsafeRawBufferPointer(start: try #require(output).contents(), count: DepthGrid.count * 8)
                 .bindMemory(to: MarchTexel.self)
             #expect(texels.allSatisfy { MarchOutcome($0) == .swept(after) && $0.distance > 3.5 })

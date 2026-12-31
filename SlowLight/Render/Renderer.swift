@@ -2,7 +2,7 @@ import Metal
 import simd
 
 enum Moment {
-    case delayed(MarchPlan)
+    case delayed(LayeredPlan)
     case newest(SliceRecord)
 }
 
@@ -20,11 +20,16 @@ struct CompositeStyle: Equatable, Sendable {
 
 @MainActor final class Renderer {
     static let framesInFlight = 3
-    private static let rowsOffset = 256
-
+    /// Buffers of `layerCount` layers each, the first at the set speed.
     private struct Slot {
-        let table, march: any MTLBuffer
+        let rows, march: any MTLBuffer
     }
+
+    private static let layerCount = LayeredPlan.colourSpeeds.count
+    /// Enough for the ring, and 256 bytes divide it, as the simulator asks of an offset.
+    private static let rowsPerLayer = 160
+    private static let rowsLength = rowsPerLayer * MemoryLayout<SliceRow>.stride
+    private static let marchLength = DepthGrid.count * MemoryLayout<MarchTexel>.stride
 
     static let targetFormat = MTLPixelFormat.bgra8Unorm
 
@@ -43,12 +48,10 @@ struct CompositeStyle: Equatable, Sendable {
         descriptor.colorAttachments[0].pixelFormat = Self.targetFormat
         composite = try device.makeRenderPipelineState(descriptor: descriptor)
         slots = try (0..<Self.framesInFlight).map { _ in
-            let tableLength = Self.rowsOffset + HistoryRing.capacity * MemoryLayout<SliceRow>.stride
-            guard let table = device.makeBuffer(length: tableLength, options: .storageModeShared),
-                  let march = device.makeBuffer(
-                    length: DepthGrid.count * MemoryLayout<MarchTexel>.stride, options: .storageModeShared)
+            guard let rows = device.makeBuffer(length: Self.layerCount * Self.rowsLength, options: .storageModeShared),
+                  let march = device.makeBuffer(length: Self.layerCount * Self.marchLength, options: .storageModeShared)
             else { throw RenderError.outOfResources }
-            return Slot(table: table, march: march)
+            return Slot(rows: rows, march: march)
         }
     }
 
@@ -69,21 +72,22 @@ struct CompositeStyle: Equatable, Sendable {
         encoder.endEncoding()
     }
 
-    /// Returns `DepthGrid.count` `MarchTexel`s, valid once `commands` completes and until the slot is used again.
+    /// Returns `DepthGrid.count` `MarchTexel`s for each layer, valid once `commands` completes and until the slot is used again.
     func encodeMarch(
-        _ plan: MarchPlan, ring: HistoryRing, slot: Int, _ commands: any MTLCommandBuffer
+        _ plan: LayeredPlan, ring: HistoryRing, slot: Int, _ commands: any MTLCommandBuffer
     ) throws -> any MTLBuffer {
         let slot = slots[slot]
-        slot.table.contents().storeBytes(of: FrameUniforms(plan), as: FrameUniforms.self)
-        let rows = slot.table.contents().advanced(by: Self.rowsOffset).assumingMemoryBound(to: SliceRow.self)
-        for (k, row) in plan.rows.enumerated() { rows[k] = SliceRow(row) }
-
         guard let encoder = commands.makeComputeCommandEncoder() else { throw RenderError.outOfResources }
-        encoder.setBuffer(slot.table, offset: 0, index: 0)
-        encoder.setBuffer(slot.table, offset: Self.rowsOffset, index: 1)
-        encoder.setBuffer(slot.march, offset: 0, index: 2)
         encoder.setTexture(ring.radialDepth, index: 0)
-        encoder.dispatch(march, width: DepthGrid.width, height: DepthGrid.height)
+        for (index, layer) in plan.layers.enumerated() {
+            let rows = slot.rows.contents().assumingMemoryBound(to: SliceRow.self) + index * Self.rowsPerLayer
+            for (k, row) in layer.rows.enumerated() { rows[k] = SliceRow(row) }
+            var uniforms = FrameUniforms(layer)
+            encoder.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
+            encoder.setBuffer(slot.rows, offset: index * Self.rowsLength, index: 1)
+            encoder.setBuffer(slot.march, offset: index * Self.marchLength, index: 2)
+            encoder.dispatch(march, width: DepthGrid.width, height: DepthGrid.height)
+        }
         encoder.endEncoding()
         return slot.march
     }
@@ -101,24 +105,30 @@ struct CompositeStyle: Equatable, Sendable {
         let transform = DisplayTransform(
             viewAspect: Double(target.width) / Double(target.height),
             sensorAspect: Double(HistoryRing.colourWidth) / Double(HistoryRing.colourHeight))
-        var uniforms: FrameUniforms
+        var layers: [FrameUniforms]
         switch moment {
         case .delayed(let plan):
-            uniforms = FrameUniforms(plan)
-            encoder.setFragmentBuffer(slots[slot].table, offset: Self.rowsOffset, index: 1)
-            if let pulseAge = style.pulseAge { uniforms.pulseAge = Float(pulseAge) }
-            uniforms.pulseWidth = Float(CompositeStyle.pulseWidth(speed: plan.speed, reduceMotion: style.reduceMotion))
+            layers = plan.layers.enumerated().map { index, layer in
+                var uniforms = FrameUniforms(layer)
+                uniforms.firstRow = UInt32(index * Self.rowsPerLayer)
+                uniforms.layerCount = UInt32(plan.layers.count)
+                if let pulseAge = style.pulseAge { uniforms.pulseAge = Float(pulseAge) }
+                uniforms.pulseWidth = Float(
+                    CompositeStyle.pulseWidth(speed: layer.speed, reduceMotion: style.reduceMotion))
+                return uniforms
+            }
+            encoder.setFragmentBuffer(slots[slot].rows, offset: 0, index: 1)
         case .newest(let slice):
-            uniforms = FrameUniforms(newest: slice)
+            layers = [FrameUniforms(newest: slice)]
             var row = SliceRow(newest: slice)
             encoder.setFragmentBytes(&row, length: MemoryLayout<SliceRow>.stride, index: 1)
         }
-        if style.delayMap { uniforms.flags |= FrameFlagDelayMap.rawValue }
-        if style.reduceMotion { uniforms.flags |= FrameFlagReduceMotion.rawValue }
-        uniforms.sensorFromView = SIMD4(lowHalf: transform.matrix.columns.0, highHalf: transform.matrix.columns.1)
-        uniforms.sensorOffset = transform.offset
+        if style.delayMap { layers[0].flags |= FrameFlagDelayMap.rawValue }
+        if style.reduceMotion { layers[0].flags |= FrameFlagReduceMotion.rawValue }
+        layers[0].sensorFromView = SIMD4(lowHalf: transform.matrix.columns.0, highHalf: transform.matrix.columns.1)
+        layers[0].sensorOffset = transform.offset
         encoder.setRenderPipelineState(composite)
-        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
+        encoder.setFragmentBytes(&layers, length: layers.count * MemoryLayout<FrameUniforms>.stride, index: 0)
         encoder.setFragmentBuffer(slots[slot].march, offset: 0, index: 2)
         encoder.setFragmentTextures([ring.luma, ring.chroma, ring.radialDepth], range: 0..<3)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -132,14 +142,14 @@ extension FrameUniforms {
             nowIntrinsics: SIMD4<Float>(plan.rows[0].slice.intrinsics), sensorFromView: SIMD4(1, 0, 0, 1),
             sensorOffset: .zero, rowCount: UInt32(plan.rows.count), flags: 0, dmax: Float(MarchPlan.dmax),
             speed: Float(plan.speed), pulseAge: -1, pulseWidth: 0, legendSeconds: Float(MarchPlan.dmax / plan.speed),
-            pad: (0, 0, 0))
+            firstRow: 0, layerCount: 1, pad: 0)
     }
 
     init(newest slice: SliceRecord) {
         self.init(
             nowIntrinsics: SIMD4<Float>(slice.intrinsics), sensorFromView: SIMD4(1, 0, 0, 1), sensorOffset: .zero,
             rowCount: 1, flags: FrameFlagReal.rawValue, dmax: Float(MarchPlan.dmax), speed: 0, pulseAge: -1,
-            pulseWidth: 0, legendSeconds: 0, pad: (0, 0, 0))
+            pulseWidth: 0, legendSeconds: 0, firstRow: 0, layerCount: 1, pad: 0)
     }
 }
 

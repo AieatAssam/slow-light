@@ -63,6 +63,7 @@ struct Picture {
     let target: any MTLTexture
     private let speed: SpeedOfLight
     var style = CompositeStyle()
+    var effects = LightEffects()
     var pulseStart: Double?
 
     init(width: Int = 360, height: Int = 480, speed: SpeedOfLight = .finite(2)) throws {
@@ -88,7 +89,7 @@ struct Picture {
             do {
                 let slice = ring.push(
                     timestamp: frame.timestamp, pose: frame.pose!, intrinsics: frame.intrinsics, colourScale: colourScale)
-                let plan = MarchPlan(newestFirst: ring.newestFirst, speed: speed)
+                let plan = LayeredPlan(newestFirst: ring.newestFirst, speed: speed, effects: effects)
                 style.pulseAge = pulseStart.map { frame.timestamp - $0 }
                 try gpu.run {
                     try renderer.encodeIngest(frame, into: slice, ring: ring, $0)

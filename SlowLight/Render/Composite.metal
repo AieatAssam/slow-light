@@ -71,7 +71,7 @@ struct History {
     }
 };
 
-/// The room as one light shows it.
+/// The room as one colour of light shows it, or all of them when they are equally fast.
 struct Layer {
     constant FrameUniforms &frame;
     const device MarchTexel *march;
@@ -124,10 +124,13 @@ static float3 tintByDelay(float3 colour, float seconds, constant FrameUniforms &
 }
 
 /// The flash has gone out and come back, so it lights what is `distance` away after twice the travel time.
-static float3 lightByPulse(float3 colour, float distance, constant FrameUniforms &frame) {
-    if (frame.pulseAge < 0) { return colour; }
+static float pulseLight(float distance, constant FrameUniforms &frame) {
+    if (frame.pulseAge < 0) { return 0; }
     float late = (frame.pulseAge - 2 * distance / frame.speed) / frame.pulseWidth;
-    float light = exp(-late * late);
+    return exp(-late * late);
+}
+
+static float3 lightByPulse(float3 colour, float3 light, constant FrameUniforms &frame) {
     if (frame.flags & FrameFlagReduceMotion) { return mix(colour, float3(1.0, 0.8, 0.5), 0.25 * light); }
     return colour + light * float3(1.0, 0.88, 0.66) * (0.3 + 1.1 * colour);
 }
@@ -176,12 +179,13 @@ static Appearance appearance(float2 uv, float3 ray, thread const Layer &layer) {
 }
 
 fragment float4 composite_fragment(ViewVertex in [[stage_in]],
-                                   constant FrameUniforms &frame [[buffer(0)]],
+                                   constant FrameUniforms *frames [[buffer(0)]],
                                    constant SliceRow *rows [[buffer(1)]],
                                    const device MarchTexel *march [[buffer(2)]],
                                    texture2d_array<float> luma [[texture(0)]],
                                    texture2d_array<float> chroma [[texture(1)]],
                                    texture2d_array<float, access::read> radialDepth [[texture(2)]]) {
+    constant FrameUniforms &frame = frames[0];
     History history = { rows, luma, chroma, radialDepth };
     float2x2 sensorFromView = float2x2(frame.sensorFromView.xy, frame.sensorFromView.zw);
     float2 uv = sensorFromView * in.uv + frame.sensorOffset;
@@ -193,9 +197,24 @@ fragment float4 composite_fragment(ViewVertex in [[stage_in]],
     }
 
     Appearance seen = appearance(uv, ray, { frame, march, history });
-    if (seen.resolved <= 0) { return float4(0, 0, 0, 1); }
-    float3 colour = seen.colour;
-    if (showsDelay) { colour = tintByDelay(colour, seen.distance / frame.speed, frame); }
-    colour = lightByPulse(colour, seen.distance, frame);
-    return float4(saturate(colour) * smoothstep(0.0, 0.5, seen.resolved), 1);
+    float3 colour = seen.colour, resolved = seen.resolved, light = pulseLight(seen.distance, frame);
+    if (frame.layerCount == 3) {
+        uint texels = radialDepth.get_width() * radialDepth.get_height();
+        for (uint i = 1; i < 3; i++) {
+            Appearance other = appearance(
+                uv, ray, { frames[i], march + i * texels, { rows + frames[i].firstRow, luma, chroma, radialDepth } });
+            uint channel = 2 - i;
+            colour[channel] = other.colour[channel];
+            resolved[channel] = other.resolved;
+            light[channel] = pulseLight(other.distance, frames[i]);
+        }
+    }
+    if (all(resolved <= 0)) { return float4(0, 0, 0, 1); }
+    if (showsDelay) {
+        // The legend is for the set speed, so what only faster light has brought stays dark.
+        colour = tintByDelay(colour, seen.distance / frame.speed, frame);
+        resolved = seen.resolved;
+    }
+    colour = lightByPulse(colour, light, frame);
+    return float4(saturate(colour) * smoothstep(0.0, 0.5, resolved), 1);
 }
