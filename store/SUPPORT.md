@@ -23,7 +23,7 @@
 
 **Where have the controls gone?** They fade after 3 seconds. Tap the screen to bring them back.
 
-**My clip did not save.** The app keeps it and says **Your clip is not in Photos yet**. Tap **Share the clip** to send it somewhere else. To save it to Photos instead, tap **Open Settings** and allow Slow Light to add photos. iOS may close the app when you change that. Open Slow Light again, and it saves the clip.
+**My clip did not save.** The app keeps it and says **Your clip is not in Photos yet**. Tap **Share the clip** to send it somewhere else. To save it to Photos instead, tap **Open Settings** and allow Slow Light to add photos. iOS may close the app when you change that. Open Slow Light again, and it saves the clip. To decide another time, tap **Keep it for later**. The app offers the clip again the next time it starts. Sharing does not remove the app's copy. **Delete the clip** does.
 
 **It says it paused to let my phone cool down.** The effect works the iPhone hard. Let it rest out of the sun, and it carries on when it is cooler.
 

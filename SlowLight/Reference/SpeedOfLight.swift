@@ -5,6 +5,8 @@ enum SpeedOfLight: Equatable, Sendable {
     case real
 
     static let range = 1.0...20.0
+    /// The first-run card counts on it: two seconds for the 4 metres it asks for.
+    static let standard = SpeedOfLight.finite(2)
 
     init(metresPerSecond: Double) {
         self = .finite(min(max(metresPerSecond, Self.range.lowerBound), Self.range.upperBound))

@@ -108,6 +108,23 @@ extension GPUTests {
             #expect(abs(result.duration - 0.567) < 0.05)
         }
 
+        /// What is left behind when the engine cannot make its video buffers after the recorder has started.
+        @Test func aRecordingThatWasNeverFedDoesNotSpoilTheNext() async throws {
+            let folder = ClipFolder(directory: .temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory))
+            defer { try? FileManager.default.removeItem(at: folder.directory) }
+            let run = try EngineRun(scene: marked)
+            let recorder = VideoRecorder()
+            _ = try await recorder.start(writing: folder.startClip(), size: size)
+            try run.engine.beginRecording(into: await recorder.start(writing: folder.startClip(), size: size), size: size)
+            try await run.play(frames(0...1))
+            await run.engine.endRecording()
+            let result = try await recorder.finish()
+            #expect(result.framesWritten >= 25)
+            let asset = AVURLAsset(url: result.url)
+            #expect(try await asset.load(.isPlayable))
+            #expect(abs(try await asset.load(.duration).seconds - result.duration) < 0.05)
+        }
+
         @Test func aRecordingWithoutFramesFailsAndLeavesNoFile() async throws {
             let url = temporaryClip()
             let recorder = VideoRecorder()

@@ -34,4 +34,16 @@ import Testing
         #expect(SpeedScale.step(from: .real, up: false) == .finite(20))
         #expect(SpeedScale.step(from: .finite(1), up: false) == .finite(1))
     }
+
+    @Test func oneIsSingularWhereverTheFingerStops() {
+        #expect(SpeedOfLight.finite(1.003).spoken == "1 metre per second")
+        #expect(SpeedOfLight.finite(1.3).spoken == "1.3 metres per second")
+        #expect((5 / 4.99).inSeconds == "1 second" && 1.25.inSeconds == "1.25 seconds")
+        for position in stride(from: 0, through: 1, by: 0.0001) {
+            let speed = SpeedScale.speed(at: position)
+            for words in [speed.spoken, speed.fillTime.inSeconds] {
+                #expect(!words.hasPrefix("1 metres") && !words.hasPrefix("1 seconds"), "\(speed)")
+            }
+        }
+    }
 }

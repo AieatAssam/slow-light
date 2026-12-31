@@ -6,7 +6,9 @@ import UIKit
     private(set) var state = AppState()
     private(set) var recording = RecordingState.idle
     private(set) var readout = EngineReadout()
-    var speed = SpeedOfLight.finite(2) { didSet { engine.settings.speed = speed } }
+    /// Clips from earlier launches that have not been offered yet, oldest first.
+    private(set) var waitingClips: [URL] = []
+    var speed = SpeedOfLight.standard { didSet { engine.settings.speed = speed } }
     var delayMap = false { didSet { engine.settings.delayMap = delayMap } }
     var reduceMotion = false { didSet { engine.settings.reduceMotion = reduceMotion } }
 
@@ -53,7 +55,13 @@ import UIKit
         checkThermalState()
         send(services.startsInDemo ? .choseDemo : .launched(cameraAccess, firstRunSeen: services.firstRunSeen()))
         services.clips.discardUnfinished()
-        if let clip = services.clips.waiting().first { send(.foundClip(clip)) }
+        waitingClips = services.clips.waiting()
+        offerNextClip()
+    }
+
+    private func offerNextClip() {
+        guard recording == .idle, !waitingClips.isEmpty else { return }
+        send(.foundClip(waitingClips.removeFirst()))
     }
 
     func enterForeground() {
@@ -68,6 +76,7 @@ import UIKit
     func send(_ event: AppEvent) {
         for effect in reduce(&state, event) { perform(effect) }
         engine.settings.colourScale = state.colourScale
+        if screen == .firstRun { speed = .standard }
         // The phone is propped up and nobody touches it.
         UIApplication.shared.isIdleTimerDisabled = state.running != nil
     }
@@ -76,6 +85,7 @@ import UIKit
         let effects = reduce(&recording, event)
         keepRunningInBackground(recording.isWorking)
         for effect in effects { perform(effect) }
+        offerNextClip()
     }
 
     private var cameraAccess: CameraAccess {

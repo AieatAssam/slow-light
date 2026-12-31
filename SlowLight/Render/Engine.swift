@@ -2,7 +2,7 @@ import MetalKit
 import OSLog
 
 struct RenderSettings: Equatable, Sendable {
-    var speed = SpeedOfLight.finite(2)
+    var speed = SpeedOfLight.standard
     var delayMap = false
     var reduceMotion = false
     var colourScale = ColourScale.full
@@ -86,6 +86,7 @@ struct EngineStats: Equatable, Sendable {
         stats = EngineStats()
         gate = TrackingGate()
         forget()
+        goDark()
     }
 
     /// Does nothing at the real speed, where the flash would be over at once.
@@ -154,6 +155,7 @@ struct EngineStats: Equatable, Sendable {
             stats.exposureLocked = false
             gate = TrackingGate()
             forget()
+            goDark()
             onSourceEvent?(event)
         case .failed:
             onSourceEvent?(event)
@@ -227,6 +229,19 @@ struct EngineStats: Equatable, Sendable {
         view?.draw()
         painter.paint = nil
         try result.get()
+    }
+
+    /// A new session can report limited tracking for seconds, and would otherwise do so under the old one's last picture.
+    private func goDark() {
+        painter.paint = { [queue] view in
+            guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
+                  let commands = queue.makeCommandBuffer() else { return }
+            commands.makeRenderCommandEncoder(descriptor: pass)?.endEncoding()
+            commands.present(drawable)
+            commands.commit()
+        }
+        view?.draw()
+        painter.paint = nil
     }
 
     private func publish() {
