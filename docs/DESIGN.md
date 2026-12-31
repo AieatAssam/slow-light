@@ -338,9 +338,10 @@ The delay map's palette is one inline function in `ShaderTypes.h`, used by the s
 - **Per pixel:** the plan stops at the oldest slice. A ray that has not met anything by then is `noData` and is drawn dark. So the picture
   fills outwards: near things first, the 5 m wall last.
 - **Only the opening is dark.** Once the picture has been full, or the history has started again for lost tracking, a jump or the end of a
-  freeze, the oldest slice stands in for light that is still on the way (`withStandIn`). It used to be dark each time, because a stand-in is
-  too new. On an iPad in the hand that looked like the screen failing now and then. What should have arrived and has not, such as the band beside
-  a pan, fades to dark over the last 0.5 s. A new session and an interruption open in the dark again.
+  freeze, a stand-in is shown wherever light is missing (`withStandIn`): the oldest of eight moments, spread over the history, that saw the
+  surface which the newest slice has there, or else the newest slice. It used to be dark, because a stand-in is too new. On an iPad in the
+  hand that looked like the screen failing: each new start blacked it out, and so did a turn of 25 degrees/s. A new session and an
+  interruption open in the dark again.
 - **Countdown:** `remaining = max(0, dmax/c - span)`, a pure function of `readout.span` and the speed. Shown to 0.1 s as "Light from 5 m
   arrives in 1.4 s". Lowering c can bring it back, raising c can end it at once. `Real` never fills.
 - Handheld "unknown everywhere" gives the same `noData` and darkness, but no countdown once `remaining` is 0.
@@ -379,7 +380,7 @@ colour *= smoothstep(0, 0.5, sum of bilinear weights of resolved candidates)   /
   stop cancels it. The button is disabled at `Real`. Reduce Motion: 2.5 times as wide, a dim tint with no brightness spike.
   A touch can fire it from any place. The next march to finish says how far away what is seen there was, and that frame's pose makes it a
   place in the room, which stays put when the phone moves. Until then the touch waits, a frame or two. Where no light has arrived nothing
-  happens, nor in the dark band on the leading side of a pan. Such a flash ends `|S|/c` later and has no reach, because what it lights lies on an ellipsoid and not at one distance.
+  happens, nor in the band on the leading side of a pan. Such a flash ends `|S|/c` later and has no reach, because what it lights lies on an ellipsoid and not at one distance.
   While one from the phone runs a line says how far away the flash lights things, because near the phone there is often nothing in view.
 
 ### Freeze
@@ -618,8 +619,8 @@ A stop, a change of source and an interruption do draw: one dark picture, becaus
   the case the app is made for reaches in the 2.5 s of c = 2: 25 degrees at 10 degrees/s and 0.25 m at 0.1 m/s. The 0.5 m it was before let
   a drift of 0.19 m/s double the edges without a word. See the sweep in section 14.
 - A notice stays for 1.5 s after its cause, long enough to read.
-- **Known limit:** a surface hidden from an older camera position cannot be recovered. It shows dark, and is not filled in.
-  Panning leaves a dark band on the leading side: at c = 2, 10 degrees/s and a wall 3 m away, about a third of the picture. Slow panning is the use case.
+- **Known limit:** a surface hidden from an older camera position cannot be recovered. A newer moment stands in for it.
+  Panning leaves such a band on the leading side: at c = 2, 10 degrees/s and a wall 3 m away, about a third of the picture. Slow panning is the use case.
 
 ## 14. Q7: tests
 

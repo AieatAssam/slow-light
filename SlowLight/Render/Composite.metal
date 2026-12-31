@@ -160,25 +160,28 @@ struct Appearance {
     float resolved;
 };
 
-/// While the history fills again, the oldest moment in it stands where older light is still missing. `found` is what the
-/// march has for the rest of the pixel.
+/// Where light is missing, the oldest moment that saw what is there now stands in, and the newest if none did. `found` is
+/// what the march has for the rest of the pixel.
 static Appearance withStandIn(Appearance found, float2 uv, float3 ray, thread const Layer &layer) {
     constant FrameUniforms &frame = layer.frame;
-    uint k = frame.rowCount - 1;
-    float age = layer.history.rows[k].age, full = frame.dmax / frame.speed;
-    if (!(frame.flags & FrameFlagStandIn) || found.resolved >= 1 || age >= full) { return found; }
-    float distance = abs(layer.history.depth(k, uv));
+    if (!(frame.flags & FrameFlagStandIn) || found.resolved >= 1) { return found; }
+    thread const History &history = layer.history;
+    float distance = abs(history.depth(0, uv));
     if (distance == unknownDepth) { distance = frame.dmax; }
-    float2 there = layer.history.uvInSlice(k, ray, distance);
-    // What should have arrived has another reason to be dark, such as a turn of the phone. It gets there without a jump.
-    bool isLate = distance / frame.speed > age - 0.1;
-    float strength = isLate ? 1 : 1 - smoothstep(full - 0.5, full, age);
-    float missing = (1 - found.resolved) * strength, sum = found.resolved + missing;
-    if (sum <= 0) { return found; }
-    float3 colour = saturate(layer.history.colour(k, there));
-    return {
-        (found.colour * found.resolved + colour * missing) / sum, found.resolved > 0.5 ? found.distance : distance, sum,
-    };
+    float3 there = ray * distance;
+    // Eight steps through the history find a moment nearly as old as the oldest, at a cost that a phone can bear.
+    uint k = 0;
+    for (uint step = 8; step > 0; step--) {
+        uint older = (frame.rowCount - 1) * step / 8;
+        constant SliceRow &row = history.rows[older];
+        float3 point = (row.sliceFromNow * float4(there, 1)).xyz;
+        float2 seenAt = project(point, row.intrinsics);
+        if (point.z >= 0 || any(seenAt < 0) || any(seenAt > 1)) { continue; }
+        float seen = abs(history.depth(older, seenAt));
+        if (seen == unknownDepth || abs(seen - length(point)) < max(0.2, 0.1 * distance)) { k = older; break; }
+    }
+    float3 colour = saturate(history.colour(k, history.uvInSlice(k, ray, distance)));
+    return { mix(colour, found.colour, found.resolved), found.resolved > 0.5 ? found.distance : distance, 1 };
 }
 
 static Appearance appearance(float2 uv, float3 ray, thread const Layer &layer) {

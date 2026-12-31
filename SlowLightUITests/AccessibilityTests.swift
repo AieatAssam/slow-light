@@ -246,7 +246,7 @@ import XCTest
     func testTheMovementNotices() throws {
         let notices = [
             (name: "hold-steady", pan: "500", words: "Hold steady while your iPhone finds its place"),
-            (name: "move-slower", pan: "25", words: "Move more slowly for a fuller picture"),
+            (name: "move-slower", pan: "25", words: "Move more slowly to see the delay"),
         ]
         for notice in notices {
             let app = launch(demo + ["-pan", notice.pan])

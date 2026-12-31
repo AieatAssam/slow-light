@@ -210,7 +210,7 @@ struct RootView: View {
                     .caption()
                     .accessibilityIdentifier("countdown")
             } else if model.readout.notice == .moveSlower {
-                Text("Move more slowly for a fuller picture").caption()
+                Text("Move more slowly to see the delay").caption()
             } else if let reach = model.readout.pulseReach {
                 Text("The flash lights things \(reach, format: .number.precision(.fractionLength(1))) m away")
                     .monospacedDigit()

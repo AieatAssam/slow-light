@@ -10,7 +10,7 @@ enum Moment {
 struct CompositeStyle: Equatable, Sendable {
     var delayMap = false
     var reduceMotion = false
-    /// While the history fills, show its oldest moment where light is still on the way, instead of black.
+    /// Show the oldest moment there is where light is missing, instead of black.
     var standsIn = false
     /// Seconds since the flash.
     var pulseAge: Double?

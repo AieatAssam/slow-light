@@ -61,11 +61,11 @@ Prop the phone up, upright. Use `-stats YES`.
 ## Phase 3: in the hand
 
 15. **Slow pan.** At 2.0 m/s, turn slowly over a still room, about 10 degrees a second, which is a quarter turn in 9 s.
-    Nothing swims, and no edge is doubled. A dark band on the side you turn towards is right. That light has not arrived yet.
-16. **Slow sideways step.** Move 0.1 m a second past a chair with a wall behind it. The chair has one outline. A thin dark line beside it is right.
+    Nothing swims, and no edge is doubled. The side you turn towards comes with less delay, because its light has not arrived yet. Nothing goes black.
+16. **Slow sideways step.** Move 0.1 m a second past a chair with a wall behind it. The chair has one outline. A thin line beside it may come with less delay.
     An outline a few pixels off, or a hair-thin line of the wrong background, is a known limit of the depth picture. A second chair edge is not.
     If edges are doubled in check 16 but not in 15, note the distance of the chair. If both are doubled, compare `-smoothedDepth YES`.
-17. **Too fast.** Turn quickly. "Move more slowly for a fuller picture" appears, and goes away 1.5 s after you slow down.
+17. **Too fast.** Turn quickly. "Move more slowly to see the delay" appears, and goes away 1.5 s after you slow down.
     Then step sideways at about 0.2 m a second. It appears again.
     If it comes up in check 15 or 16, the limit in `TrackingGate.swift` is too low.
 18. **Lost tracking.** Hold the phone in your hand and cover the camera for 2 s. "Hold steady while your iPhone finds its place" appears and the

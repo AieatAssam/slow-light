@@ -100,8 +100,8 @@ struct EngineStats: Equatable, Sendable {
     /// Where in the view a flash was asked for. The next march to finish tells what is there.
     private var touch: CGPoint?
     private var isFrozen = false
-    /// The room is dark until its light arrives, but only once: a history that starts again later must not black out the
-    /// picture.
+    /// The room is dark until its light arrives, but only once. Later, neither a history that starts again nor a turn of
+    /// the phone may black out the picture.
     private var hasOpened = false
     /// One was asked for while every slot was busy.
     private var owesRepaint = false

@@ -156,6 +156,19 @@ extension GPUTests {
             #expect(dark.last!.pixels == filled.last!.pixels, "a full history needs none")
         }
 
+        /// Fast enough that hardly anything in view was in view when its light left. The drawn room has little that is this dark.
+        @Test func aQuickTurnDoesNotBlackOutThePicture() throws {
+            func blackShare(standsIn: Bool) throws -> Double {
+                let view = try OffscreenView()
+                view.style.standsIn = standsIn
+                try view.play(.room, frames(0...3), camera: .pan(degreesPerSecond: 40, facingForwardAt: 3))
+                let picture = try view.picture()
+                return Double(picture.pixels.filter { max($0.x, $0.y, $0.z) < 4 }.count) / Double(picture.pixels.count)
+            }
+            #expect(try blackShare(standsIn: false) > 0.5)
+            #expect(try blackShare(standsIn: true) < 0.05)
+        }
+
         @Test func aWaveIsSeenLateInProportionToItsDistance() throws {
             let scene = plainScene { time in
                 let arrived = time >= 3 - 1e-6
