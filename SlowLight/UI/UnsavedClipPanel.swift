@@ -7,21 +7,16 @@ struct UnsavedClipPanel: View {
     let retry: () -> Void
     let keep: () -> Void
     let delete: () -> Void
-    @State private var fullHeight = CGFloat.infinity
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                words
-                buttons
-            }
-            .multilineTextAlignment(.center)
-            .padding(20)
-            .frame(maxWidth: .infinity)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
+        VStack(spacing: 16) {
+            words
+            buttons
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(maxHeight: fullHeight)
+        .multilineTextAlignment(.center)
+        .padding(20)
+        .frame(maxWidth: .infinity)
+        .fitsOrScrolls()
     }
 
     private var words: some View {

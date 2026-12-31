@@ -19,5 +19,6 @@ Read this index, then use the matching feature file.
 - [Demo mode and first run](./demo-and-first-run.md): every way into the drawn room, and the first instructions.
 - [Speed of light](./speed.md): the slider, the countdown and the real speed.
 - [Pulse](./pulse.md): the flash that crosses the room.
+- [Effects](./effects.md): the panel, the red shift, the headlight and the split colours.
 - [Delay map](./delay-map.md): the tint and its key.
 - [Recording](./recording.md): saving a clip, and keeping one that Photos refused.

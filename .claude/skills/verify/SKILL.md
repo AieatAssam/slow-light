@@ -63,7 +63,8 @@ The command launches the app itself, with the arguments in the test. It runs the
 | Control | How a test finds it |
 |---|---|
 | Speed slider | identifier `speed`. Its value reads "2 metres per second" |
-| Buttons | `Pulse`, `Delay map`, `Record`, `Stop recording`, `Demo`, `Camera`, `Start`, `Try the demo`, `Try again`, `Open Settings`, `Share the clip`, `Keep it for later`, `Delete the clip` |
+| Buttons | `Pulse`, `Effects`, `Done`, `Record`, `Stop recording`, `Demo`, `Camera`, `Start`, `Try the demo`, `Try again`, `Open Settings`, `Share the clip`, `Keep it for later`, `Delete the clip` |
+| Switches in the Effects panel | `Delay map`, `Red shift`, `Headlight`, `Split colours`, as `app.switches`. `openEffects` and `flip` in `AppTestCase` use them |
 | Countdown | static text `countdown`, only while the picture fills |
 | Delay map key | identifier `legend` |
 | Picture | identifier `picture` |

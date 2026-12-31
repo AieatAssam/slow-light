@@ -61,15 +61,51 @@ import XCTest
         XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
         let legend = app.descendants(matching: .any)["legend"].firstMatch
         XCTAssertFalse(legend.exists)
-        app.buttons["Delay map"].tap()
+        toggleDelayMap(app)
         XCTAssertTrue(legend.waitForExistence(timeout: 2))
         XCTAssertEqual(legend.value as? String, "Yellow is no delay, blue is 2.5 seconds late")
-        XCTAssertEqual(app.buttons["Delay map"].value as? String, "On")
+        XCTAssertEqual(app.buttons["Effects"].value as? String, "Delay map")
         keepScreenshot("delay-map")
         drag(app, from: 0.24, to: 1.05)
         XCTAssertTrue(hasValue("No delay", legend))
-        app.buttons["Delay map"].tap()
+        toggleDelayMap(app)
         XCTAssertTrue(legend.waitForNonExistence(timeout: 2))
+    }
+
+    func testTheEffectsStayOnThroughASpeedChangeAndRestAtTheRealSpeed() {
+        let app = launchDemo()
+        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        XCTAssertEqual(app.buttons["Effects"].value as? String, "None on")
+        openEffects(app)
+        XCTAssertFalse(app.buttons["Pulse"].exists)
+        for name in ["Red shift", "Headlight", "Split colours"] {
+            flip(name, app)
+            XCTAssertTrue(hasValue("1", app.switches[name]), name)
+        }
+        keepScreenshot("effects-panel")
+        flip("Headlight", app)
+        let needsSlower = app.staticTexts["The next three need a slower speed of light."]
+        XCTAssertFalse(needsSlower.exists)
+        drag(app, from: 0.24, to: 1.05)
+        XCTAssertTrue(needsSlower.waitForExistence(timeout: 2))
+        XCTAssertFalse(app.switches["Red shift"].isEnabled)
+        XCTAssertTrue(app.switches["Delay map"].isEnabled)
+        keepScreenshot("effects-panel-real")
+        drag(app, from: 0.95, to: 0.24)
+        XCTAssertTrue(app.switches["Red shift"].isEnabled)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(hasValue("Red shift and Split colours", app.buttons["Effects"]))
+        keepScreenshot("effects-on")
+    }
+
+    func testAnOpenPanelKeepsTheControlsUp() {
+        let app = launch("-source", "demo")
+        XCTAssertTrue(app.buttons["Effects"].waitForExistence(timeout: 5))
+        openEffects(app)
+        Thread.sleep(forTimeInterval: 4)
+        XCTAssertTrue(app.switches["Delay map"].isHittable)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Effects"].waitForNonExistence(timeout: 6))
     }
 
     func testTheControlsFadeAndATapBringsThemBack() {

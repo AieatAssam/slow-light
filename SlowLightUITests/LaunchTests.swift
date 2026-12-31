@@ -119,10 +119,10 @@ import XCTest
         keepScreenshot("largest-text-first-run")
         for _ in 0..<4 where !start.isHittable { app.swipeUp() }
         start.tap()
-        for name in ["Pulse", "Delay map", "Record", "Demo"] {
+        for name in ["Pulse", "Effects", "Record", "Demo"] {
             XCTAssertTrue(app.buttons[name].waitForExistence(timeout: 3) && app.buttons[name].isHittable, name)
         }
-        app.buttons["Delay map"].tap()
+        toggleDelayMap(app)
         Thread.sleep(forTimeInterval: 2.5)
         keepScreenshot("largest-text-controls")
         app.buttons["Record"].tap()

@@ -20,7 +20,7 @@ AppModel (reducers, settings) ──RenderSettings──▶ Engine ──EngineR
 | Slices, textures, ring head | `HistoryRing`, private to `Engine` | `MarchPlan` value |
 | In-flight slots, ARKit buffer lifetime | `Engine` | nothing |
 | Tracking rule | `TrackingGate`, private to `Engine` | `EngineReadout.notice` |
-| App stage, pauses, recording state, speed, delay map | `AppModel` | read-only observation |
+| App stage, pauses, recording state, speed, delay map, effects | `AppModel` | read-only observation |
 | Active pulse, freeze | `Engine` | `readout.isPulsing`, `pulseReach`, `isFrozen` |
 | `ARSession`, motion sensors, exposure lock | `ARKitSource` | `SourceEvent` |
 | `AVAssetWriter` | `actor VideoRecorder` | `RecordingInlet`, result |
@@ -38,7 +38,7 @@ Reference/  SpeedOfLight, LightEffects (and LayeredPlan), Camera (conventions, N
 Render/     ShaderTypes.h, Engine, Renderer, DisplayTransform, Synthetic.metal, Ingest.metal, March.metal, Recession.metal,
             Composite.metal (delay, delay map tint and pulse), VideoOutput, Shared.metal.h
 Record/     VideoRecorder, PhotosSaver, ClipFolder
-UI/         RootView, LiveView (MTKView), ControlsView, SpeedSlider, DelayLegend, DemoCaption, FirstRunCard, BlockedView, PauseView,
+UI/         RootView, LiveView (MTKView), ControlsView, SpeedSlider, EffectsPanel, DelayLegend, DemoCaption, FirstRunCard, BlockedView, PauseView,
             UnsavedClipPanel, Style
 ```
 `Reference/` imports only Foundation and simd. `UI/` sees only `AppModel`. Only `Render/`, `History/`, `Capture/` import Metal.
@@ -463,7 +463,7 @@ func screen(_ s: AppState, _ r: EngineReadout, _ speed: SpeedOfLight) -> Screen 
 
 @MainActor @Observable final class AppModel {
     private(set) var state: AppState; private(set) var recording: RecordingState; private(set) var readout: EngineReadout
-    var speed: SpeedOfLight; var delayMap: Bool
+    var speed: SpeedOfLight; var delayMap: Bool; var effects: LightEffects
     func send(_ e: AppEvent); func toggleRecording(); func firePulse()
 }
 ```
@@ -498,10 +498,14 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
   first accessibility size and have the large content viewer; everything else grows, and scrolls or gives way.
   The unsaved clip panel scrolls as a whole when it is too tall, and goes before the message of a blocked screen. Reduce Transparency puts plain black behind text, and
   Increase Contrast a darker shade. Black launch screen: the app is always dark.
+- **Effects panel:** the switches take the place of the buttons, under the slider, so the picture stays in view while its look is chosen, and
+  the demo caption makes room. It scrolls where it does not fit. At `Real` the three light effects cannot do anything, so their switches rest
+  and a line says why, but what was chosen is kept and comes back with a slower speed. Delay map works at every speed. Nothing is kept
+  between launches. **Effects** in the bar is amber while any is on, and VoiceOver reads their names.
 - **Demo caption:** the room's two clocks run in step at 0.97 m and 4.93 m from the lens, so the far one looks `3.96 / c` seconds behind the
   near one. `DemoCaption` holds the two distances, and a test measures them in `SyntheticScene.room`. While filling, the far clock is
   not on screen and nothing is said about it. The caption is left out where it does not fit whole.
-- **Controls:** fade after 3 s and return on tap; they never fade while VoiceOver or Switch Control is on, while a recording runs or is saved, or during a drag.
+- **Controls:** fade after 3 s and return on tap; they never fade while VoiceOver or Switch Control is on, while a recording runs or is saved, while a panel is open, or during a drag.
   The slider maps x in 0...0.9 to `20^(x/0.9)` m/s, stays at 20 until 0.97, and is `Real` from there; VoiceOver steps through 1, 2, 3, 5, 10, 20, Real with spoken values. The canvas label is "Live view. Things 5 metres away
   appear 2.5 seconds late". The countdown is announced once at the start and once at the end.
   `AppModel` announces what became of a clip and takes the words away after 3 s. The view cannot: SwiftUI drops the second of two changes in one frame.

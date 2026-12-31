@@ -9,6 +9,7 @@ struct RootView: View {
     @State private var controlsShown = true
     @State private var dragging = false
     @State private var touches = 0
+    @State private var panel: ControlPanel?
 
     var body: some View {
         ZStack {
@@ -53,6 +54,7 @@ struct RootView: View {
             default: break
             }
         }
+        .onChange(of: showsPicture) { panel = nil }
         .task(id: Hold(isHeld: controlsHeld, touches: touches)) {
             withAnimation(.easeOut(duration: 0.15)) { controlsShown = true }
             guard !controlsHeld, let wait = model.controlsFadeAfter, (try? await Task.sleep(for: wait)) != nil else { return }
@@ -74,6 +76,7 @@ struct RootView: View {
 
     private var controlsHeld: Bool {
         voiceOver || switchControl || dragging || model.recording != .idle || !showsPicture
+            || panel != nil
     }
 
     private var showsPicture: Bool {
@@ -105,7 +108,7 @@ struct RootView: View {
             FirstRunCard(start: { model.send(.dismissedFirstRun) }, startDemo: { model.send(.choseDemo) })
         case .filling, .running:
             VStack(spacing: 10) {
-                if model.state.stage == .live(.demo), controlsShown { demoCaption.layoutPriority(1) }
+                if model.state.stage == .live(.demo), controlsShown, panel == nil { demoCaption.layoutPriority(1) }
                 Spacer(minLength: 0)
                 Group {
                     notice
@@ -150,7 +153,7 @@ struct RootView: View {
     }
 
     private var controls: some View {
-        ControlsView(model: model) { dragging = $0 }
+        ControlsView(model: model, panel: $panel) { dragging = $0 }
             .simultaneousGesture(TapGesture().onEnded { touches += 1 })
             .background { barBackground }
     }

@@ -1,25 +1,36 @@
 import SwiftUI
 
+/// What stands in the place of the buttons.
+enum ControlPanel { case effects }
+
 struct ControlsView: View {
     @Bindable var model: AppModel
+    @Binding var panel: ControlPanel?
     let isDragging: (Bool) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(spacing: 14) {
             SpeedSlider(speed: $model.speed, isDragging: isDragging)
-            HStack(spacing: 4) {
-                pulse.padding(.trailing, 8)
-                delay
-                record
-                source
+            switch panel {
+            case .effects: EffectsPanel(model: model) { panel = nil }
+            case nil: buttons
             }
-            // Four buttons in a row cannot grow further. Holding one shows its name large.
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
         .padding(.horizontal, 20)
         .padding(.top, 14)
         .padding(.bottom, 6)
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 4) {
+            pulse.padding(.trailing, 8)
+            effects
+            record
+            source
+        }
+        // Four buttons in a row cannot grow further. Holding one shows its name large.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     private var pulse: some View {
@@ -44,12 +55,12 @@ struct ControlsView: View {
         .accessibilityShowsLargeContentViewer { Label("Pulse", systemImage: "dot.radiowaves.left.and.right") }
     }
 
-    private var delay: some View {
-        BarButton(title: "Delay map", symbol: "circle.lefthalf.filled", isActive: model.delayMap) {
-            model.delayMap.toggle()
-        }
-        .accessibilityValue(model.delayMap ? "On" : "Off")
-        .accessibilityHint("Colours the picture by how late each part is")
+    private var effects: some View {
+        let on = (model.delayMap ? ["Delay map"] : [])
+            + LightEffects.choices.filter { model.effects.contains($0.effect) }.map(\.title)
+        return BarButton(title: "Effects", symbol: "wand.and.stars", isActive: !on.isEmpty) { panel = .effects }
+            .accessibilityValue(on.isEmpty ? "None on" : on.formatted())
+            .accessibilityHint("Shows what slow light does to colours and brightness")
     }
 
     @ViewBuilder private var record: some View {

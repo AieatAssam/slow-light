@@ -16,7 +16,7 @@ import XCTest
     func testRoomAndDelayMap() {
         let app = launchRoom()
         keepScreenshot("01-room")
-        app.buttons["Delay map"].tap()
+        toggleDelayMap(app)
         XCTAssertTrue(app.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 2))
         keepScreenshot("03-delay-map")
     }

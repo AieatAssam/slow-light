@@ -10,6 +10,7 @@ import UIKit
     private(set) var waitingClips: [URL] = []
     var speed = SpeedOfLight.standard { didSet { engine.settings.speed = speed } }
     var delayMap = false { didSet { engine.settings.delayMap = delayMap } }
+    var effects = LightEffects() { didSet { engine.settings.effects = effects } }
     var reduceMotion = false { didSet { engine.settings.reduceMotion = reduceMotion } }
 
     @ObservationIgnored private let services: SystemServices
@@ -34,7 +35,8 @@ import UIKit
         engine = try Engine(queue: queue)
         engine.settings.speed = speed
         engine.settings.tolerance = services.tolerance
-        engine.settings.effects = services.effects
+        effects = services.effects
+        engine.settings.effects = effects
         engine.onReadout = { [weak self] in self?.readout = $0 }
         engine.onSourceEvent = { [weak self] event in
             switch event {

@@ -38,7 +38,7 @@ import XCTest
 
     /// Four buttons in a row stop growing at the first accessibility size, and show their names large when held.
     private func isBarLabel(_ label: String) -> Bool {
-        ["Pulse", "Delay map", "Record", "Camera", "Demo"].contains(label) || label.wholeMatch(of: /\d:\d\d/) != nil
+        ["Pulse", "Effects", "Record", "Camera", "Demo"].contains(label) || label.wholeMatch(of: /\d:\d\d/) != nil
     }
 
     /// The audit misjudges small text on a translucent bar, so its contrast findings are measured again: WCAG's ratio
@@ -97,7 +97,7 @@ import XCTest
         let app = launch(demo + ["-capability", "lidar"])
         XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
         try audit(app, "running")
-        app.buttons["Delay map"].tap()
+        toggleDelayMap(app)
         XCTAssertTrue(app.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 2))
         try audit(app, "delay-map")
         app.buttons["Record"].tap()
@@ -108,18 +108,36 @@ import XCTest
         try audit(app, "real")
     }
 
+    func testTheEffectsPanel() throws {
+        let app = launch(demo)
+        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        openEffects(app)
+        try audit(app, "effects")
+        drag(app, from: 0.24, to: 1.05)
+        try audit(app, "effects-real")
+
+        let large = launch(demo + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(large.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        openEffects(large)
+        keepScreenshot("largest-text-effects")
+        flip("Split colours", large)
+        XCTAssertTrue(hasValue("1", large.switches["Split colours"]))
+        keepScreenshot("largest-text-effects-end")
+        XCTAssertTrue(large.buttons["Done"].isHittable && speed(large).isHittable)
+    }
+
     func testTheDemoAtTheLargestText() {
         let app = launch(demo + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         let caption = app.staticTexts["Demo room. The two clocks are in step. The far one looks 2 seconds behind."]
         XCTAssertTrue(caption.waitForExistence(timeout: 8))
         keepScreenshot("largest-text-demo")
-        app.buttons["Delay map"].tap()
+        toggleDelayMap(app)
         XCTAssertTrue(app.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 2))
         keepScreenshot("largest-text-demo-delay-map")
         drag(app, from: 0.24, to: 0.34)
         XCTAssertFalse(hasValue("2 metres per second", speed(app), timeout: 1))
         keepScreenshot("largest-text-long-key")
-        app.buttons["Delay map"].tap()
+        toggleDelayMap(app)
         app.buttons["Pulse"].tap()
         keepScreenshot("largest-text-pulse")
     }
@@ -139,7 +157,7 @@ import XCTest
                 demo + ["-pan", notice.pan, "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
             let words = large.staticTexts[notice.words]
             XCTAssertTrue(words.waitForExistence(timeout: 10))
-            large.buttons["Delay map"].tap()
+            toggleDelayMap(large)
             XCTAssertTrue(large.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 2))
             XCTAssertTrue(words.waitForExistence(timeout: 5))
             XCTAssertLessThanOrEqual(words.frame.maxY, speed(large).frame.minY)

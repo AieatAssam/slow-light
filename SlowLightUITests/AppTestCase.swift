@@ -30,6 +30,26 @@ import XCTest
         return XCTWaiter().wait(for: [expected], timeout: timeout) == .completed
     }
 
+    /// Leaves the panel open, where `flip` finds the switches.
+    func openEffects(_ app: XCUIApplication) {
+        app.buttons["Effects"].tap()
+        XCTAssertTrue(app.switches["Delay map"].waitForExistence(timeout: 2))
+    }
+
+    func flip(_ name: String, _ app: XCUIApplication) {
+        let row = app.switches[name].firstMatch
+        for _ in 0..<4 where !row.isHittable { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
+        // The words beside a switch do not flip it.
+        row.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -30, dy: 0)).tap()
+    }
+
+    func toggleDelayMap(_ app: XCUIApplication) {
+        openEffects(app)
+        flip("Delay map", app)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Effects"].waitForExistence(timeout: 2))
+    }
+
     func speed(_ app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)["speed"].firstMatch
     }
