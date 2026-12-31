@@ -41,6 +41,8 @@ import UIKit
             case .frame, .trackingLimited, .exposureLocked: break
             }
         }
+        // The phone reports changes only to an app that has read the state before it registers.
+        _ = services.thermalState()
         NotificationCenter.default.addObserver(
             forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -78,7 +80,7 @@ import UIKit
         engine.settings.colourScale = state.colourScale
         if screen == .firstRun { speed = .standard }
         // The phone is propped up and nobody touches it.
-        UIApplication.shared.isIdleTimerDisabled = state.running != nil
+        services.keepScreenOn(state.running != nil)
     }
 
     func send(_ event: RecordingEvent) {
@@ -157,19 +159,17 @@ import UIKit
     /// Leaving the app ends a recording, and the clip still has to be written and saved.
     private func keepRunningInBackground(_ needed: Bool) {
         if needed, backgroundTask == .invalid {
-            backgroundTask = UIApplication.shared.beginBackgroundTask { [weak self] in
-                MainActor.assumeIsolated { self?.keepRunningInBackground(false) }
-            }
+            backgroundTask = services.beginBackgroundTask { [weak self] in self?.keepRunningInBackground(false) }
         } else if !needed, backgroundTask != .invalid {
-            UIApplication.shared.endBackgroundTask(backgroundTask)
+            services.endBackgroundTask(backgroundTask)
             backgroundTask = .invalid
         }
     }
 
     private func makeSource(_ kind: SourceKind) throws -> any FrameSource {
         switch kind {
-        case .camera where !services.cameraIsDrawn: try ARKitSource(device: queue.device, smoothedDepth: services.smoothedDepth)
-        default: try SyntheticSource(queue: queue, clock: LiveClock(), scene: .room, camera: services.demoCamera)
+        case .camera: try services.makeCamera(queue, services.smoothedDepth)
+        case .demo: try SyntheticSource(queue: queue, clock: LiveClock(), scene: .room, camera: services.demoCamera)
         }
     }
 }
