@@ -430,7 +430,7 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
 - `SystemServices` (capability, permission, the camera source, heat, idle timer, background task, VoiceOver announcements, first-run
   flag, Photos) is a struct of closures,
   and `AppModelTests` puts a `FakePhone` there. In DEBUG, launch arguments replace them:
-  `-source demo -capability none|lidar -camera denied -cameraFeed drawn -thermal critical -photos denied|failing -controls pinned -fresh YES`.
+  `-source demo -capability none|lidar -camera denied -cameraFeed drawn -thermal critical -photos denied|failing -controls pinned|10 -fresh YES`.
   `-pan 10 -drift 0.1` moves the drawn room's camera to and fro. `-epsBase`, `-epsGain`, `-smoothedDepth YES` and `-stats YES` are for
   tuning on a phone, see DEVICE-CHECKS.md.
   `-freeze 1` stops time in the drawn room after a second, so that an audit cannot outlast what it looks at.

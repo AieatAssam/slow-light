@@ -7,7 +7,7 @@ import XCTest
     private func audit(_ app: XCUIApplication, _ screen: String) throws {
         continueAfterFailure = true
         defer { continueAfterFailure = false }
-        try app.performAccessibilityAudit { issue in
+        try auditOnceKnown(app) { issue in
             guard let element = issue.element else { return false }
             // At the largest text these lines leave no room for the demo caption, which is then left out whole.
             if ["pulse", "hold-steady", "move-slower"].contains(screen), element.label.hasPrefix("Demo room."), [.dynamicType, .textClipped].contains(issue.auditType) {
@@ -21,6 +21,19 @@ import XCTest
             }
         }
         keepScreenshot("audit-\(screen)")
+    }
+
+    /// For a moment after a launch the audit may not know the app yet, and says "Invalid target app".
+    private func auditOnceKnown(_ app: XCUIApplication, _ isAcceptable: @escaping (XCUIAccessibilityAuditIssue) throws -> Bool) throws {
+        let deadline = Date(timeIntervalSinceNow: 10)
+        while true {
+            do {
+                return try app.performAccessibilityAudit(for: .all, isAcceptable)
+            } catch let error as NSError where error.domain == "com.apple.accessibilityAudit" && error.code == -902 && Date() < deadline {
+                print("AUDIT waits for the app")
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        }
     }
 
     /// Four buttons in a row stop growing at the first accessibility size, and show their names large when held.

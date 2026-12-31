@@ -23,7 +23,7 @@ import UIKit
 
     var screen: Screen { SlowLight.screen(state, readout, speed) }
     var hasDepthCamera: Bool { services.hasDepthCamera() }
-    var controlsPinned: Bool { services.controlsPinned }
+    var controlsFadeAfter: Duration? { services.controlsFadeAfter }
     var stats: EngineStats { engine.stats }
 
     init(services: SystemServices, recorder: VideoRecorder = VideoRecorder()) throws {

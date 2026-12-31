@@ -55,7 +55,7 @@ struct RootView: View {
         }
         .task(id: Hold(isHeld: controlsHeld, touches: touches)) {
             withAnimation(.easeOut(duration: 0.15)) { controlsShown = true }
-            guard !controlsHeld, (try? await Task.sleep(for: .seconds(3))) != nil else { return }
+            guard !controlsHeld, let wait = model.controlsFadeAfter, (try? await Task.sleep(for: wait)) != nil else { return }
             withAnimation(.easeIn(duration: 0.4)) { controlsShown = false }
         }
         .onChange(of: isFilling) { _, filling in
@@ -73,7 +73,7 @@ struct RootView: View {
     }
 
     private var controlsHeld: Bool {
-        model.controlsPinned || voiceOver || switchControl || dragging || model.recording != .idle || !showsPicture
+        voiceOver || switchControl || dragging || model.recording != .idle || !showsPicture
     }
 
     private var showsPicture: Bool {

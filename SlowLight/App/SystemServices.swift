@@ -20,7 +20,8 @@ struct SystemServices: Sendable {
     var photos: PhotosSaver
     var clips: ClipFolder
     var startsInDemo = false
-    var controlsPinned = false
+    /// Nil when the controls stay.
+    var controlsFadeAfter: Duration? = .seconds(3)
     var demoCamera = CameraPath.still
     /// Seconds until time stands still in the drawn room.
     var demoLastsFor = Double.infinity
@@ -59,7 +60,8 @@ struct SystemServices: Sendable {
     ///     -source demo                       -capability lidar|none
     ///     -camera granted|denied|undecided   -cameraFeed drawn
     ///     -thermal serious|critical          -photos denied|failing (the first time)
-    ///     -controls pinned                   -fresh YES (forgets the first run and any waiting clip)
+    ///     -controls pinned|<seconds until they fade>
+    ///     -fresh YES (forgets the first run and any waiting clip)
     ///     -pan <degrees a second>            -drift <metres a second> (the drawn room's camera, to and fro)
     ///
     ///     -freeze <seconds> (after which time stands still in the drawn room)
@@ -71,7 +73,11 @@ struct SystemServices: Sendable {
     static func fromLaunchArguments(_ defaults: UserDefaults = .standard) -> SystemServices {
         var services = phone
         services.startsInDemo = defaults.string(forKey: "source") == "demo"
-        services.controlsPinned = defaults.string(forKey: "controls") == "pinned"
+        switch defaults.string(forKey: "controls") {
+        case "pinned": services.controlsFadeAfter = nil
+        case let seconds?: services.controlsFadeAfter = Double(seconds).map { .seconds($0) } ?? services.controlsFadeAfter
+        case nil: break
+        }
         if let capability = defaults.string(forKey: "capability") {
             services.hasDepthCamera = { capability == "lidar" }
         }

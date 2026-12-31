@@ -85,12 +85,13 @@ import XCTest
 
     func testAClipIsRecordedAndSavedToPhotos() {
         XCUIApplication().resetAuthorizationStatus(for: .photos)
-        let app = launch("-source", "demo", "-fresh", "YES")
+        // Pinned controls would hide a fade during the recording. Three seconds are too few for a slow machine to reach Record.
+        let app = launch("-source", "demo", "-controls", "10", "-fresh", "YES")
         app.buttons["Record"].tap()
         let stop = app.buttons["Stop recording"]
         XCTAssertTrue(stop.waitForExistence(timeout: 5))
         // Longer than the controls stay up otherwise.
-        Thread.sleep(forTimeInterval: 5)
+        Thread.sleep(forTimeInterval: 12)
         XCTAssertTrue(stop.isHittable)
         keepScreenshot("recording")
         stop.tap()
