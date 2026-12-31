@@ -95,7 +95,7 @@ base64 -i Slow_Light_App_Store.mobileprovision | gh secret set APPLE_IOS_PROFILE
 Once the secrets are set, a build goes to TestFlight after each push to `main`. Create an internal group, add yourself and install through the TestFlight app. Internal testing doesn't need a public listing.
 
 ## 8. Submit
-The listing, the privacy policy, the support page and the review notes were checked against the app in the simulator, in Demo mode. Nobody has checked them against the live camera view. Before you submit, use the TestFlight build on a LiDAR iPhone and read them once more beside it.
+The listing, the privacy policy, the support page and the review notes were checked against the app in the simulator, in Demo mode. Nobody has checked them against the live camera view. The simulator has no silent switch either, so nobody has checked that silent mode silences the timer, or that the timer can be heard from 4 metres. Check 34 in [docs/DEVICE-CHECKS.md](../docs/DEVICE-CHECKS.md) covers both. Before you submit, use the TestFlight build on a LiDAR iPhone and read them once more beside it.
 
 On the version page, fill in the listing, pick a build and press **Add for Review**. **The version number must match the build**: App Store Connect starts at 1.0, but builds are numbered by date, such as 2026.12.31.
 
