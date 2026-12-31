@@ -13,14 +13,14 @@ struct PauseView: View {
 
     private var title: String {
         switch reason {
-        case .thermal: "Paused to let your phone cool down"
+        case .thermal: "Paused to let your \(Device.word) cool down"
         case .interrupted, .background: "Paused"
         }
     }
 
     private var explanation: String {
         switch reason {
-        case .thermal: "Your iPhone is too hot to keep up. The picture comes back by itself."
+        case .thermal: "Your \(Device.name) is too hot to keep up. The picture comes back by itself."
         case .interrupted, .background: "Something else is using the camera."
         }
     }

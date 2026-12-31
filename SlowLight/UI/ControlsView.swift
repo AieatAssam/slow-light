@@ -24,6 +24,7 @@ struct ControlsView: View {
             case nil: buttons
             }
         }
+        .frame(maxWidth: Layout.widest)
         .padding(.horizontal, 20)
         .padding(.top, 14)
         .padding(.bottom, 6)
@@ -70,7 +71,7 @@ struct ControlsView: View {
         .accessibilityValue(model.readout.isPulsing ? "Crossing the room" : "Ready")
         .accessibilityHint(
             model.isFrozen ? "Not while the picture is frozen"
-                : isOff ? "Needs a slower speed of light" : "Sends a flash of light from the phone and shows it cross the room")
+                : isOff ? "Needs a slower speed of light" : "Sends a flash of light from the \(Device.word) and shows it cross the room")
         .accessibilityShowsLargeContentViewer { Label("Pulse", systemImage: "dot.radiowaves.left.and.right") }
     }
 

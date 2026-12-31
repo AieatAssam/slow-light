@@ -8,7 +8,9 @@ struct SystemServices: Sendable {
     var hasDepthCamera: @MainActor @Sendable () -> Bool
     var cameraPermission: @MainActor @Sendable () -> CameraPermission
     var askCamera: @Sendable () async -> Bool
-    var makeCamera: @MainActor @Sendable (_ queue: any MTLCommandQueue, _ smoothedDepth: Bool) throws -> any FrameSource
+    var hasFrontDepthCamera: @MainActor @Sendable () -> Bool
+    var makeCamera: @MainActor @Sendable (_ queue: any MTLCommandQueue, _ camera: CameraChoice, _ smoothedDepth: Bool) throws
+        -> any FrameSource
     var thermalState: @MainActor @Sendable () -> ProcessInfo.ThermalState
     var keepScreenOn: @MainActor @Sendable (Bool) -> Void
     var beginBackgroundTask: @MainActor @Sendable (_ onExpiry: @escaping @MainActor @Sendable () -> Void) -> UIBackgroundTaskIdentifier
@@ -24,6 +26,8 @@ struct SystemServices: Sendable {
     /// How long the self-timer counts for one. Tests are in a hurry.
     var second = Duration.seconds(1)
     var startsInDemo = false
+    var firstCamera = CameraChoice.back
+    var colourHeight = HistoryRing.smallColour
     /// Nil when the controls stay.
     var controlsFadeAfter: Duration? = .seconds(3)
     var demoCamera = CameraPath.still
@@ -46,7 +50,14 @@ struct SystemServices: Sendable {
             }
         },
         askCamera: { await AVCaptureDevice.requestAccess(for: .video) },
-        makeCamera: { queue, smoothedDepth in try ARKitSource(device: queue.device, smoothedDepth: smoothedDepth) },
+        hasFrontDepthCamera: { FrontCameraSource.device != nil },
+        makeCamera: { queue, camera, smoothedDepth in
+            switch camera {
+            case .back: try ARKitSource(device: queue.device, smoothedDepth: smoothedDepth)
+            case .backClose: try ARKitSource(device: queue.device, smoothedDepth: smoothedDepth, zoom: 2)
+            case .front: try FrontCameraSource(device: queue.device)
+            }
+        },
         thermalState: { ProcessInfo.processInfo.thermalState },
         keepScreenOn: { UIApplication.shared.isIdleTimerDisabled = $0 },
         beginBackgroundTask: { onExpiry in
@@ -58,13 +69,19 @@ struct SystemServices: Sendable {
         firstRunSeen: { UserDefaults.standard.bool(forKey: firstRunKey) },
         saveFirstRunSeen: { UserDefaults.standard.set(true, forKey: firstRunKey) },
         photos: .photos,
-        clips: .app)
+        clips: .app,
+        // Those with 8 GB. The drawn room of the simulator is no sharper than the small size.
+        colourHeight: ProcessInfo.processInfo.physicalMemory > 7_000_000_000 && !isSimulator
+            ? HistoryRing.sharpColour : HistoryRing.smallColour)
+
+    private static var isSimulator: Bool { ProcessInfo.processInfo.environment["SIMULATOR_UDID"] != nil }
 
     #if DEBUG
     /// Launch arguments that stand in for the phone's answers. They change what the app is told, never what it does with it.
     ///
     ///     -source demo                       -capability lidar|none
     ///     -camera granted|denied|undecided   -cameraFeed drawn
+    ///     -firstCamera back|backClose|front
     ///     -thermal serious|critical          -photos denied|failing (the first time)
     ///     -controls pinned|<seconds until they fade>
     ///     -fresh YES (forgets the first run and any waiting clip or photo)
@@ -81,6 +98,7 @@ struct SystemServices: Sendable {
     static func fromLaunchArguments(_ defaults: UserDefaults = .standard) -> SystemServices {
         var services = phone
         services.startsInDemo = defaults.string(forKey: "source") == "demo"
+        services.firstCamera = defaults.string(forKey: "firstCamera").flatMap(CameraChoice.init) ?? .back
         switch defaults.string(forKey: "controls") {
         case "pinned": services.controlsFadeAfter = nil
         case let seconds?: services.controlsFadeAfter = Double(seconds).map { .seconds($0) } ?? services.controlsFadeAfter
@@ -88,6 +106,7 @@ struct SystemServices: Sendable {
         }
         if let capability = defaults.string(forKey: "capability") {
             services.hasDepthCamera = { capability == "lidar" }
+            services.hasFrontDepthCamera = { capability == "lidar" }
         }
         switch defaults.string(forKey: "camera") {
         case "granted": services.cameraPermission = { .granted }
@@ -120,13 +139,13 @@ struct SystemServices: Sendable {
         services.demoLastsFor = number("freeze") ?? .infinity
         // The drawn room stands in for the camera's pictures.
         if defaults.string(forKey: "cameraFeed") == "drawn" {
-            services.makeCamera = { [path = services.demoCamera, lastsFor = services.demoLastsFor] queue, _ in
+            services.makeCamera = { [path = services.demoCamera, lastsFor = services.demoLastsFor] queue, _, _ in
                 try SyntheticSource(queue: queue, clock: LiveClock(lastsFor: lastsFor), scene: .room, camera: path)
             }
         }
         if let seconds = number("dump") {
-            services.makeCamera = { [makeCamera = services.makeCamera] queue, smoothedDepth in
-                DumpingSource(try makeCamera(queue, smoothedDepth), seconds: seconds)
+            services.makeCamera = { [makeCamera = services.makeCamera] queue, camera, smoothedDepth in
+                DumpingSource(try makeCamera(queue, camera, smoothedDepth), seconds: seconds)
             }
         }
         services.tolerance.base = number("epsBase") ?? services.tolerance.base

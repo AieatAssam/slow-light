@@ -27,6 +27,8 @@ struct AppState: Equatable, Sendable {
     var pauses: Set<PauseReason> = []
     var thermal = ProcessInfo.ThermalState.nominal
     var firstRunSeen = false
+    /// Kept while the demo runs.
+    var camera = CameraChoice.back
 
     /// What the engine should be running. An interrupted camera keeps running, or it could not report that it is back.
     var running: SourceKind? {
@@ -43,6 +45,7 @@ enum AppEvent: Equatable, Sendable {
     case choseDemo
     case choseCamera(CameraAccess)
     case dismissedFirstRun
+    case turnedTo(CameraChoice)
     case thermalChanged(ProcessInfo.ThermalState)
     case interrupted
     case interruptionEnded
@@ -67,6 +70,8 @@ func reduce(_ state: inout AppState, _ event: AppEvent) -> [AppEffect] {
         state.firstRunSeen = firstRunSeen
     case .choseCamera(let access):
         state.stage = stage(for: access)
+    case .turnedTo(let camera):
+        state.camera = camera
     case .cameraAnswered(let granted):
         guard state.stage == .askingCamera else { break }
         state.stage = granted ? .live(.camera) : .blocked(.cameraDenied)
@@ -95,14 +100,19 @@ func reduce(_ state: inout AppState, _ event: AppEvent) -> [AppEffect] {
         if state.stage == .blocked(.cameraDenied), permission == .granted { state.stage = .live(.camera) }
     case .sourceFailed(let reason):
         if case .live = state.stage { state.stage = .blocked(.failed(reason)) }
+        // Trying again must not depend on a camera that has just failed.
+        state.camera = .back
     }
     // The next run is a new session, which reports its own interruptions.
-    if state.running != before.running { state.pauses.remove(.interrupted) }
+    func isNewRun() -> Bool {
+        state.running != before.running || state.running == .camera && state.camera != before.camera
+    }
+    if isNewRun() { state.pauses.remove(.interrupted) }
 
     var effects: [AppEffect] = []
     let wasShooting = before.running != nil && !before.pauses.contains(.interrupted)
-    if wasShooting, state.running != before.running || state.pauses.contains(.interrupted) { effects.append(.stopRecording) }
-    if state.running != before.running { effects.append(state.running.map(AppEffect.run) ?? .stop) }
+    if wasShooting, isNewRun() || state.pauses.contains(.interrupted) { effects.append(.stopRecording) }
+    if isNewRun() { effects.append(state.running.map(AppEffect.run) ?? .stop) }
     if state.stage == .askingCamera, before.stage != .askingCamera { effects.append(.askCamera) }
     if event == .dismissedFirstRun, !before.firstRunSeen { effects.append(.saveFirstRunSeen) }
     return effects

@@ -18,6 +18,11 @@ struct NormalizedIntrinsics: Equatable, Sendable {
             cu: Double(m[2][0]) / width, cv: Double(m[2][1]) / height)
     }
 
+    /// Of the middle of the picture, this many times enlarged.
+    func zoomed(_ zoom: Double) -> NormalizedIntrinsics {
+        NormalizedIntrinsics(fu: fu * zoom, fv: fv * zoom, cu: 0.5 + (cu - 0.5) * zoom, cv: 0.5 + (cv - 0.5) * zoom)
+    }
+
     /// Multiplies a depth measured from the camera plane into a distance from the lens.
     func radialScale(_ uv: SIMD2<Double>) -> Double {
         simd_length(SIMD3((uv.x - cu) / fu, (uv.y - cv) / fv, 1))

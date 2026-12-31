@@ -1,6 +1,7 @@
 import MetalKit
 import OSLog
 import simd
+import UIKit
 
 struct RenderSettings: Equatable, Sendable {
     var speed = SpeedOfLight.standard
@@ -54,6 +55,14 @@ struct EngineStats: Equatable, Sendable {
     private let renderer: Renderer
     private var source: (any FrameSource)?
     private var view: MTKView?
+    /// Of the newest slice's source.
+    private var mounting = SensorMounting.back
+    private struct Shape: Equatable {
+        let size: CGSize
+        let viewpoint: Viewpoint
+    }
+    /// What the screen last showed was drawn for this.
+    private var painted: Shape?
     private let painter = Painter()
     /// Camera and video buffers must outlive the GPU work that uses them.
     private struct InFlight {
@@ -94,9 +103,9 @@ struct EngineStats: Equatable, Sendable {
     /// One was asked for while every slot was busy.
     private var owesRepaint = false
 
-    init(queue: any MTLCommandQueue) throws {
+    init(queue: any MTLCommandQueue, colourHeight: Int = HistoryRing.smallColour) throws {
         self.queue = queue
-        ring = try HistoryRing(device: queue.device)
+        ring = try HistoryRing(device: queue.device, colourHeight: colourHeight)
         renderer = try Renderer(device: queue.device)
     }
 
@@ -111,6 +120,12 @@ struct EngineStats: Equatable, Sendable {
     }
 
     var viewSize: CGSize? { view?.drawableSize }
+
+    private var orientation: UIInterfaceOrientation {
+        view?.window?.windowScene?.effectiveGeometry.interfaceOrientation ?? .portrait
+    }
+
+    private var viewpoint: Viewpoint { mounting.viewpoint(in: orientation) }
 
     func run(_ source: any FrameSource) throws {
         stop()
@@ -158,7 +173,7 @@ struct EngineStats: Equatable, Sendable {
         let size = viewSize.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil } ?? VideoOutput.size(showing: nil)
         let transform = DisplayTransform(
             viewAspect: size.width / size.height,
-            sensorAspect: Double(HistoryRing.colourWidth) / Double(HistoryRing.colourHeight))
+            sensorAspect: HistoryRing.aspect, viewpoint)
         let uv = transform.sensorUV(fromView: SIMD2(point.x, point.y))
         guard let distance = renderer.distance(at: uv, slot: slot) else { return }
         let origin = marched.pose.translation + marched.pose.rotate(marched.intrinsics.ray(uv) * distance)
@@ -174,7 +189,7 @@ struct EngineStats: Equatable, Sendable {
     /// Stopping the source does not end the recording.
     func beginRecording(into inlet: RecordingInlet, size: CGSize) throws {
         droppedVideoFrames = 0
-        video = VideoOutput(inlet: inlet, buffers: try PictureBuffers(device: queue.device, size: size))
+        video = VideoOutput(inlet: inlet, buffers: try PictureBuffers(device: queue.device, size: size), orientation: orientation)
         // A new measurement clears the history, and the clip would show it fill again.
         source?.keepExposure(true)
     }
@@ -261,7 +276,12 @@ struct EngineStats: Equatable, Sendable {
     private func receive(_ event: SourceEvent) {
         switch event {
         case .frame(let frame):
-            guard !isFrozen else { return }
+            guard !isFrozen else {
+                // A held moment is drawn again when the window or the screen turns or changes size.
+                if let painted, painted != Shape(size: view?.drawableSize ?? .zero, viewpoint: viewpoint) { repaint() }
+                return
+            }
+            source?.turn(to: orientation)
             do {
                 try process(frame)
             } catch {
@@ -296,6 +316,7 @@ struct EngineStats: Equatable, Sendable {
         }
         guard let commands = queue.makeCommandBuffer() else { throw RenderError.outOfResources }
         now = frame.timestamp
+        mounting = frame.mounting
         stats.trackingNormal = frame.pose != nil
         stats.ingested += 1
         stats.colourScale = settings.colourScale
@@ -374,7 +395,9 @@ struct EngineStats: Equatable, Sendable {
             droppedVideoFrames += 1
             return nil
         }
-        try renderer.encodeComposite(moment, style, ring: ring, slot: slot, to: target.texture, commands)
+        try renderer.encodeComposite(
+            moment, style, ring: ring, slot: slot,
+            viewpoint: mounting.viewpoint(in: video.orientation), to: target.texture, commands)
         return target
     }
 
@@ -387,7 +410,7 @@ struct EngineStats: Equatable, Sendable {
         do {
             let buffers = try PictureBuffers(device: queue.device, size: VideoOutput.size(showing: viewSize))
             guard let target = buffers.makeTarget(timestamp: timestamp) else { throw RenderError.outOfResources }
-            try renderer.encodeComposite(moment, style, ring: ring, slot: slot, to: target.texture, commands)
+            try renderer.encodeComposite(moment, style, ring: ring, slot: slot, viewpoint: viewpoint, to: target.texture, commands)
             defer { waitingForPhoto = [:] }
             return PhotoInFlight(target: target, waiting: Array(waitingForPhoto.values))
         } catch {
@@ -399,10 +422,12 @@ struct EngineStats: Equatable, Sendable {
     /// Without a drawable the slice is still stored, so a hidden view leaves no hole in the history.
     private func paint(_ moment: Moment, _ style: CompositeStyle, slot: Int, _ commands: any MTLCommandBuffer) throws {
         var result = Result<Void, any Error>.success(())
+        let viewpoint = viewpoint
+        painted = Shape(size: view?.drawableSize ?? .zero, viewpoint: viewpoint)
         painter.paint = { [renderer, ring] view in
             guard let drawable = view.currentDrawable else { return }
             result = Result {
-                try renderer.encodeComposite(moment, style, ring: ring, slot: slot, to: drawable.texture, commands)
+                try renderer.encodeComposite(moment, style, ring: ring, slot: slot, viewpoint: viewpoint, to: drawable.texture, commands)
                 commands.present(drawable)
             }
         }
