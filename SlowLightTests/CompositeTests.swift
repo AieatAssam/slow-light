@@ -40,7 +40,6 @@ struct Picture {
     }
 }
 
-/// Runs a scene through the ring, march and composite into a texture, on scripted time.
 @MainActor final class OffscreenView {
     let gpu: GPU
     let ring: HistoryRing
@@ -109,7 +108,6 @@ func frames(_ range: ClosedRange<Double>) -> [Double] {
 
 extension GPUTests {
     @Suite(.serialized) @MainActor struct CompositeTests {
-        /// The near box slides in on the left at t = 3 and the far one on the right.
         @Test func aWaveIsSeenLateInProportionToItsDistance() throws {
             let scene = plainScene { time in
                 let arrived = time >= 3 - 1e-6

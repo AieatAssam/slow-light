@@ -187,7 +187,6 @@ extension GPUTests {
             }
         }
 
-        /// For each slice, which depth texels show something that moves.
         private func movingTexels(_ slices: [SliceRecord]) -> [[Bool]] {
             let before = SyntheticScene.roomWithFastBall.primitives(0), after = SyntheticScene.roomWithFastBall.primitives(0.37)
             let moves = zip(before, after).map { $0.a != $1.a || $0.b != $1.b }
@@ -203,7 +202,6 @@ extension GPUTests {
     }
 }
 
-/// Whether any slice, looked up where this pixel's ray was at the time, shows a mover.
 private func meetsMover(_ index: Int, _ plan: MarchPlan, _ movers: [[Bool]]) -> Bool {
     let ray = plan.rows[0].slice.intrinsics.ray(DepthGrid.uv(index))
     return plan.rows.indices.contains { k in

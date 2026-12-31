@@ -59,7 +59,7 @@ import Metal
         CVMetalTextureCacheFlush(cache, 0)
     }
 
-    /// Holds exposure and white balance, or lets the camera adjust both again. False when the phone refuses.
+    /// False when the phone refuses.
     private func setAdjusting(_ adjusting: Bool) -> Bool {
         guard let device, (try? device.lockForConfiguration()) != nil else { return false }
         defer { device.unlockForConfiguration() }

@@ -6,7 +6,6 @@ import simd
 import Testing
 @testable import SlowLight
 
-/// How the phone moves over a room in which nothing else does.
 enum Sway: String, CaseIterable, Sendable {
     case still, pan, drift, panAndDrift
 
@@ -182,7 +181,6 @@ extension GPUTests {
 }
 
 extension Picture {
-    /// Whether each channel lies within the range of the pixels up to `reach` away, give or take the tolerance.
     func explains(_ colour: SIMD3<Double>, at x: Int, _ y: Int, within reach: Int) -> Bool {
         var low = SIMD3(repeating: 1.0), high = SIMD3(repeating: 0.0)
         for ny in max(0, y - reach)...min(pixels.count / width - 1, y + reach) {

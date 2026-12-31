@@ -1,7 +1,6 @@
 import CoreVideo
 import Metal
 
-/// Pixel buffers the GPU can draw into, for one recording.
 @MainActor final class VideoOutput {
     /// Must be held until the GPU has finished drawing.
     struct Target {

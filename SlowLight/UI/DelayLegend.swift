@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The key to the delay map, up to the delay of light from the furthest depth.
 struct DelayLegend: View {
     let speed: SpeedOfLight
 

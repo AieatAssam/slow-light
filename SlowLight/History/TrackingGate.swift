@@ -8,7 +8,6 @@ enum TrackingVerdict: Equatable, Sendable {
     case restart
 }
 
-/// Decides which frames may join the history, whose slices are only worth something if their poses fit together.
 struct TrackingGate: Sendable {
     static let patience = 0.25
     /// Between two slices. ARKit has then corrected itself, because a hand is not that fast.

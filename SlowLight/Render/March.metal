@@ -12,7 +12,6 @@ struct Depths {
 
     uint2 size() const { return uint2(radial.get_width(), radial.get_height()); }
 
-    /// Unknown outside the picture.
     float at(float2 uv, uint layer) const {
         if (any(uv < 0) || any(uv >= 1)) { return unknownDepth; }
         return radial.read(min(uint2(uv * float2(size())), size() - 1), layer).r;

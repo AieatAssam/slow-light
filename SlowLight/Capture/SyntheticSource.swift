@@ -1,7 +1,7 @@
 import Metal
 import simd
 
-/// Renders a scene into the same kinds of texture ARKit delivers. No CPU work per pixel.
+/// Delivers the same kinds of texture as ARKit.
 @MainActor final class SyntheticSource: FrameSource {
     static let intrinsics = NormalizedIntrinsics(fu: 0.75, fv: 1, cu: 0.5, cv: 0.5)
 

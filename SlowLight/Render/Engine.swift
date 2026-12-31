@@ -26,7 +26,6 @@ struct EngineStats: Equatable, Sendable {
     var exposureLocked = false
 }
 
-/// Owns the history and turns each accepted camera frame into one GPU command buffer.
 @MainActor final class Engine {
     var settings = RenderSettings() {
         didSet { if settings.speed != oldValue.speed { pulseStart = nil } }
@@ -89,14 +88,14 @@ struct EngineStats: Equatable, Sendable {
         forget()
     }
 
-    /// Sends a virtual flash from the phone. Does nothing at the real speed, where it would be over at once.
+    /// Does nothing at the real speed, where the flash would be over at once.
     func firePulse() {
         guard case .finite = settings.speed, let newest = ring.newestFirst.first else { return }
         pulseStart = newest.timestamp
         publish()
     }
 
-    /// Draws every frame a second time, for the video, until `endRecording`. Stopping the source does not end it.
+    /// Stopping the source does not end the recording.
     func beginRecording(into inlet: RecordingInlet, size: CGSize) throws {
         droppedVideoFrames = 0
         video = try VideoOutput(device: queue.device, inlet: inlet, size: size)

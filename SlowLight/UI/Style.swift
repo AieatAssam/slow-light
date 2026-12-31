@@ -1,18 +1,16 @@
 import SwiftUI
 
 extension Color {
-    /// The colour of the pulse. Marks what is switched on, and nothing else.
+    /// Marks what is switched on, and nothing else.
     static let active = Color(red: 1, green: 0.74, blue: 0.3)
 }
 
-/// Text of less weight. White when the user asks for more contrast.
 struct Dimmed: ShapeStyle {
     func resolve(in environment: EnvironmentValues) -> Color {
         environment.colorSchemeContrast == .increased ? .white : .white.opacity(0.8)
     }
 }
 
-/// What text over the picture lies on. The picture shows through less, or not at all, when the user asks for that.
 struct Shade: ShapeStyle {
     let opacity: Double
 
@@ -23,7 +21,7 @@ struct Shade: ShapeStyle {
 }
 
 extension View {
-    /// Hides the last picture behind a message. Scrolls when the text is large.
+    /// Hides the last picture behind a message.
     func cover() -> some View {
         multilineTextAlignment(.center)
             .padding(32)
@@ -39,7 +37,6 @@ extension View {
         }
     }
 
-    /// Keeps text readable over any picture.
     func caption() -> some View {
         font(.subheadline.weight(.medium))
             .multilineTextAlignment(.center)
@@ -94,6 +91,5 @@ extension Double {
     /// "2.5", or "0.25" when a tenth would hide too much.
     var seconds: String { formatted(.number.precision(.fractionLength(0...2))) }
 
-    /// "2.5 seconds", or "1 second".
     var inSeconds: String { "\(seconds) \(self == 1 ? "second" : "seconds")" }
 }

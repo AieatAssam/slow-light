@@ -3,7 +3,6 @@ import Testing
 @testable import SlowLight
 
 @Suite struct AppReducerTests {
-    /// Runs events from launch and returns the last state with every effect in order.
     func play(_ events: AppEvent...) -> (state: AppState, effects: [AppEffect]) {
         var state = AppState()
         let effects = events.flatMap { reduce(&state, $0) }
