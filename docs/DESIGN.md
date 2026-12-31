@@ -175,7 +175,7 @@ indirect enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double, f
 - **Still but lost:** a phone propped up before a plain wall is the main use, and ARKit then reports limited tracking for as long as it stands
   there. So `ARKitSource` also asks CoreMotion, which needs no permission. `Stillness`: rotation under 0.02 rad/s and acceleration under 0.02 g for
   0.5 s. It is fed all the time, or its half second would outlast the gate's patience at every short loss. Limited and still gives a frame
-  with `pose == nil`. After a bump, such as a tap on Record, 0.1 s is enough, or the bump would outlast that patience too. Only a full 0.5 s earns that, so a hand never passes. Limited and moving gives `.trackingLimited`. The sensors cannot see a slow slide at constant speed.
+  with `pose == nil`. After a bump, such as a tap on Record, 0.1 s is enough, or the bump would outlast that patience too. Only a full 0.5 s earns that, so a hand passes for a moment at most, right after a stand. Limited and moving gives `.trackingLimited`. The sensors cannot see a slow slide at constant speed.
 - **Relocalisation:** refused. History is cleared at an interruption, so the old coordinates are worth nothing, and ARKit would report limited
   tracking while it looks for them.
 - **ExposureLock:** when the phone is tracked or still, and the device has not been adjusting exposure or white balance for 0.5 s, lock both and

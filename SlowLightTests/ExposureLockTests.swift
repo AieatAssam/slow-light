@@ -71,6 +71,12 @@ import Testing
         #expect(found.locked.count == 2 && found.measured.count == 1)
     }
 
+    /// Opened over a desk before ARKit knew the place, which it finds again soon after the phone is lifted.
+    @Test(arguments: [0.2, 0.5, 0.8, 0.95]) func aPlaceFoundSoonAfterALiftMeasuresAgain(lostFor: Double) {
+        let result = play(seconds: 60) { $0 < 2 ? .held : $0 < 2 + lostFor ? .lost : .tracked(here) }
+        #expect(result.locked.count == 2 && result.measured.count == 1)
+    }
+
     @Test func aPlaceLostWhileThePhoneLiesStillChangesNothing() {
         #expect(play(seconds: 60) { Int($0) % 7 < 3 ? .held : .tracked(here) } == ([0.5], []))
         #expect(play(seconds: 60) { $0 > 9 && $0 < 9.2 ? .lost : .tracked(here) } == ([0.5], []))

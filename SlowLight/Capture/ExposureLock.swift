@@ -9,7 +9,7 @@ struct ExposureLock {
     /// At rest, the phone stays this close to one place for `restTime`. A pan of more than 1.5 degrees a second does not.
     static let rest = (metres: 0.05, degrees: 3.0)
     static let restTime = 2.0
-    /// A phone that is lost for less was only bumped.
+    /// A phone that is lost for less and then held was only bumped.
     static let shortestMove = 1.0
     /// From where it was locked.
     static let elsewhere = (metres: 0.5, degrees: 30.0)
@@ -51,6 +51,7 @@ struct ExposureLock {
     }
 
     private mutating func follow(_ tracking: Tracking, at time: Double) {
+        let wasLost = lostSince != nil
         let lostSince = lostSince ?? time
         self.lostSince = if case .lost = tracking { lostSince } else { nil }
         switch tracking {
@@ -61,7 +62,14 @@ struct ExposureLock {
         case .held:
             restingSince = restingSince ?? time
         case .tracked(let pose):
-            if lockedAt != nil { movedUnseen = false } else if !movedUnseen { lockedAt = pose }
+            if lockedAt != nil {
+                movedUnseen = false
+            } else if wasLost {
+                // Even a short loss can hide a move, and there is no earlier place to compare this one with.
+                movedUnseen = true
+            } else if !movedUnseen {
+                lockedAt = pose
+            }
             lastSeenAt = pose
             if restingSince == nil || restingAt.map({ pose.isBeyond(Self.rest, from: $0) }) ?? false {
                 restingSince = time
