@@ -17,6 +17,7 @@ import UIKit
     private(set) var thermalReads = 0
     let recorder = VideoRecorder()
     var photosAnswer: (any Error)?
+    var second = Duration.milliseconds(60)
     var cameraFailure: (any Error)?
     private(set) var cameraStarts = 0
     /// What the clips and photos given to Photos held, in order.
@@ -53,6 +54,7 @@ import UIKit
         services.photos = PhotosSaver { [self] clip in try await save(clip) } isAllowed: { [self] in MainActor.assumeIsolated { photosAnswer == nil } }
         services.clips = clips
         services.photoFolder = photos
+        services.second = second
         return try AppModel(services: services, recorder: recorder)
     }
 

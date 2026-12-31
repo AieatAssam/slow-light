@@ -38,7 +38,7 @@ import XCTest
 
     /// Four buttons in a row stop growing at the first accessibility size, and show their names large when held.
     private func isBarLabel(_ label: String) -> Bool {
-        ["Pulse", "Photo", "Effects", "Record", "Freeze", "Unfreeze", "Camera", "Demo"].contains(label) || label.wholeMatch(of: /\d:\d\d/) != nil
+        ["Pulse", "Photo", "Effects", "Record", "Freeze", "Unfreeze", "Self-timer", "Cancel", "Camera", "Demo"].contains(label) || label.wholeMatch(of: /\d:\d\d|(3|10) s/) != nil
     }
 
     /// The audit misjudges small text on a translucent bar, so its contrast findings are measured again: WCAG's ratio
@@ -141,6 +141,28 @@ import XCTest
         XCTAssertGreaterThanOrEqual(words.frame.minY, 0)
         XCTAssertLessThanOrEqual(words.frame.maxY, speed(large).frame.minY)
         keepScreenshot("largest-text-frozen")
+    }
+
+    func testTheSelfTimer() throws {
+        let app = launch(demo)
+        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        app.buttons["Self-timer"].tap()
+        app.buttons["Self-timer"].tap()
+        try audit(app, "timer-set")
+
+        let large = launch(demo + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(large.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        large.buttons["Self-timer"].tap()
+        large.buttons["Self-timer"].tap()
+        large.buttons["Photo"].tap()
+        let number = large.staticTexts["timer"]
+        XCTAssertTrue(number.waitForExistence(timeout: 2))
+        XCTAssertGreaterThan(number.frame.width, 150)
+        XCTAssertGreaterThanOrEqual(number.frame.minX, 0)
+        XCTAssertLessThanOrEqual(number.frame.maxY, speed(large).frame.minY)
+        keepScreenshot("largest-text-timer")
+        large.buttons["Cancel"].tap()
+        XCTAssertTrue(number.waitForNonExistence(timeout: 2))
     }
 
     func testTheDemoAtTheLargestText() {

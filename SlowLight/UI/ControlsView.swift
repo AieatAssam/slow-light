@@ -35,6 +35,7 @@ struct ControlsView: View {
             }
             HStack(spacing: 4) {
                 effects
+                timer
                 source
             }
         }
@@ -65,10 +66,31 @@ struct ControlsView: View {
         .accessibilityShowsLargeContentViewer { Label("Pulse", systemImage: "dot.radiowaves.left.and.right") }
     }
 
-    private var photo: some View {
-        BarButton(title: "Photo", symbol: "camera.aperture", isActive: false, action: model.photos.take)
-            .disabled(model.photos.state == .taking)
-            .accessibilityHint("Saves the picture to Photos")
+    @ViewBuilder private var photo: some View {
+        if isCountingDown(to: .photo) {
+            cancel(action: model.pressPhoto)
+        } else {
+            BarButton(title: "Photo", symbol: "camera.aperture", isActive: false, action: model.pressPhoto)
+                .disabled(model.photos.state == .taking || model.timer.countdown != nil)
+                .accessibilityHint("Saves the picture to Photos")
+        }
+    }
+
+    private func isCountingDown(to shot: Shot) -> Bool { model.timer.countdown?.shot == shot }
+
+    private func cancel(action: @escaping () -> Void) -> some View {
+        BarButton(title: "Cancel", symbol: "xmark.circle", isActive: true, action: action)
+            .accessibilityHint("Stops the self-timer")
+    }
+
+    private var timer: some View {
+        let timer = model.timer
+        let words = timer.length == .off ? "Timer" : "\(timer.length.rawValue) s"
+        return BarButton(title: words, symbol: "timer", isActive: timer.length != .off) { timer.length = timer.length.next }
+            .disabled(timer.countdown != nil)
+            .accessibilityLabel("Self-timer")
+            .accessibilityValue(timer.length == .off ? "Off" : "\(timer.length.rawValue) seconds")
+            .accessibilityHint("Waits before a photo or a recording")
     }
 
     private var freeze: some View {
@@ -90,6 +112,7 @@ struct ControlsView: View {
 
     @ViewBuilder private var record: some View {
         switch model.recording {
+        case _ where isCountingDown(to: .recording): cancel(action: model.pressRecord)
         case .recording(let since):
             TimelineView(.periodic(from: since, by: 1)) { time in
                 let elapsed = Duration.seconds(max(0, time.date.timeIntervalSince(since)).rounded())
@@ -105,8 +128,8 @@ struct ControlsView: View {
             BarButton(title: "Saving", symbol: "record.circle", isActive: false) {}
                 .disabled(true)
         case .idle, .saved, .failed, .unsaved:
-            BarButton(title: "Record", symbol: "record.circle", isActive: false) { model.send(.toggle) }
-                .disabled(model.isFrozen)
+            BarButton(title: "Record", symbol: "record.circle", isActive: false, action: model.pressRecord)
+                .disabled(model.isFrozen || model.timer.countdown != nil)
                 .accessibilityHint(
                     model.isFrozen ? "Not while the picture is frozen" : "Records a silent video and saves it to Photos")
         }

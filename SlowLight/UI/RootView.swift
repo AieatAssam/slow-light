@@ -85,7 +85,7 @@ struct RootView: View {
 
     private var controlsHeld: Bool {
         voiceOver || switchControl || dragging || model.recording != .idle || !showsPicture
-            || panel != nil
+            || panel != nil || model.timer.countdown != nil
     }
 
     private func flash(at place: CGPoint) {
@@ -148,6 +148,11 @@ struct RootView: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.vertical, 12)
+            // With nothing to say the stack is as narrow as nothing, and so would the number be.
+            .frame(maxWidth: .infinity)
+            .overlay {
+                if let countdown = model.timer.countdown { CountdownNumber(seconds: countdown.seconds) }
+            }
             .allowsHitTesting(false)
         }
     }
@@ -155,6 +160,7 @@ struct RootView: View {
     /// One thing is explained at a time, and the rest of the room is for the picture.
     private var showsDemoCaption: Bool {
         model.state.stage == .live(.demo) && controlsShown && panel == nil && !model.delayMap && !model.isFrozen
+            && model.timer.countdown == nil
     }
 
     /// Left out where it does not fit, because half a sentence helps nobody.

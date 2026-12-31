@@ -20,6 +20,8 @@ struct SystemServices: Sendable {
     var photos: PhotosSaver
     var clips: ClipFolder
     var photoFolder = ClipFolder.photos
+    /// How long the self-timer counts for one. Tests are in a hurry.
+    var second = Duration.seconds(1)
     var startsInDemo = false
     /// Nil when the controls stay.
     var controlsFadeAfter: Duration? = .seconds(3)

@@ -9,6 +9,7 @@ import UIKit
     /// Clips from earlier recordings that have not been offered since the app was opened.
     private(set) var waitingClips: [URL] = []
     let photos: PhotoTaker
+    let timer: ShotTimer
     var speed = SpeedOfLight.standard { didSet { engine.settings.speed = speed } }
     var delayMap = false { didSet { engine.settings.delayMap = delayMap } }
     var effects = LightEffects() { didSet { engine.settings.effects = effects } }
@@ -35,6 +36,7 @@ import UIKit
         self.recorder = recorder
         let engine = try Engine(queue: queue)
         self.engine = engine
+        timer = ShotTimer(services: services)
         photos = PhotoTaker(services: services) { try await engine.takePhoto() }
         engine.settings.speed = speed
         engine.settings.tolerance = services.tolerance
@@ -120,8 +122,22 @@ import UIKit
     /// From the phone, or from what the picture shows at a place in 0...1.
     func firePulse(at place: CGPoint? = nil) { engine.firePulse(at: place) }
 
+    /// A held moment has nobody to wait for.
+    func pressPhoto() {
+        if isFrozen { photos.take() } else { timer.press(.photo) { [weak self] in self?.photos.take() } }
+    }
+
+    /// Only the start waits for the timer.
+    func pressRecord() {
+        guard recording.canStart else { return send(.toggle) }
+        guard !isFrozen else { return }
+        timer.press(.recording) { [weak self] in if self?.recording.canStart == true { self?.send(.toggle) } }
+    }
+
     var isFrozen: Bool { readout.isFrozen }
-    var canFreeze: Bool { isFrozen || screen == .running && !recording.needsLivePicture }
+    var canFreeze: Bool {
+        isFrozen || screen == .running && !recording.needsLivePicture && timer.countdown == nil
+    }
 
     func toggleFreeze() {
         guard canFreeze else { return }
@@ -190,6 +206,7 @@ import UIKit
         case .stop:
             engine.stop()
         case .stopRecording:
+            timer.cancel()
             send(.stop)
         case .saveFirstRunSeen:
             services.saveFirstRunSeen()

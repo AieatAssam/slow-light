@@ -88,6 +88,13 @@ extension RecordingState {
         }
     }
 
+    var canStart: Bool {
+        switch self {
+        case .idle, .saved, .failed: true
+        default: false
+        }
+    }
+
     /// From the press until the last frame has been written.
     var needsLivePicture: Bool {
         switch self {

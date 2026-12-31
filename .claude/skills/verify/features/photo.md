@@ -6,11 +6,13 @@
 
 - `photo-save` blinks white, saves and says "Saved to Photos".
 - `photo-frozen` photographs the held moment as it looks at that speed.
+- `photo-timer` waits 3 or 10 seconds before a photo or a recording. The pressed button cancels.
 - `photo-refused` keeps a refused photo, also across a launch, and offers to share it. During a recording the offer waits until it is over.
 
 ## How to get to it (user POV)
 
 - Tap **Photo** in the control bar.
+- Tap **Timer** first, once for 3 seconds and twice for 10.
 
 ## Driving it with drive.sh
 
@@ -18,6 +20,8 @@ Preconditions: the build is current.
 
 - **Save.** Run `drive.sh test ControlsTests/testAPhotoIsSavedToPhotosAlsoOfAHeldMoment`. `drive.sh files` lists no photo afterwards.
 - **Refuse.** Run `drive.sh test ControlsTests/testARefusedPhotoWaitsUntilTheRecordingIsOver`. In `photo-kept-while-recording.png` the button that stops the recording is still there, and `photo-refused.png` shows the panel after the next launch.
+
+- **Timer.** Run `drive.sh test ControlsTests/testTheSelfTimerCountsDownAndCanBeCancelled`.
 
 ## Gotchas
 

@@ -233,6 +233,36 @@ import XCTest
         XCTAssertTrue(app.buttons["Photo"].waitForExistence(timeout: 2))
     }
 
+    func testTheSelfTimerCountsDownAndCanBeCancelled() {
+        let app = launch("-source", "demo", "-fresh", "YES", "-photos", "denied")
+        let timer = app.buttons["Self-timer"], number = app.staticTexts["timer"]
+        XCTAssertTrue(timer.waitForExistence(timeout: 5))
+        XCTAssertEqual(timer.value as? String, "Off")
+        timer.tap()
+        XCTAssertTrue(hasValue("3 seconds", timer))
+        app.buttons["Photo"].tap()
+        XCTAssertTrue(number.waitForExistence(timeout: 2))
+        XCTAssertGreaterThan(number.frame.width, 150, "readable from a few steps away")
+        keepScreenshot("timer-photo")
+        XCTAssertTrue(app.staticTexts["Your photo is not in Photos yet"].waitForExistence(timeout: 6))
+        XCTAssertFalse(number.exists)
+        app.buttons["Delete the photo"].tap()
+
+        timer.tap()
+        XCTAssertTrue(hasValue("10 seconds", timer))
+        app.buttons["Record"].tap()
+        XCTAssertTrue(number.waitForExistence(timeout: 2))
+        XCTAssertFalse(app.buttons["Photo"].isEnabled || app.buttons["Freeze"].isEnabled || timer.isEnabled)
+        // Longer than the controls stay up otherwise.
+        Thread.sleep(forTimeInterval: 4)
+        keepScreenshot("timer-recording")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(number.waitForNonExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Record"].isEnabled)
+        timer.tap()
+        XCTAssertTrue(hasValue("Off", timer))
+    }
+
     func testAClipPhotosRefusedIsKeptAcrossALaunch() {
         let app = launchDemo("-photos", "denied")
         app.buttons["Record"].tap()
