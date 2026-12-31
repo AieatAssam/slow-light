@@ -367,6 +367,10 @@ enum RecordingState: Equatable { case idle, starting, cancelling, recording(sinc
   Settings, so finished clips wait in Application Support (`ClipFolder`) and the next launch tries to save them again (`foundClip`),
   one after another, oldest first. While more wait, the panel says how many, or the next panel would look like a dead button.
 - A recording with no frames is `failed`, not an empty file.
+- **Cut off:** the file is written in fragments of 1 s, so what the end of the app or a full disk leaves can be played up to there. Each
+  recording has its own file, "Unfinished" and its start time. The next launch lists those files before a recording can start, keeps the
+  playable ones as "Slow Light" and the time, and offers them like any clip. A writer that fails goes the same way at once. It fails some
+  frames after an append that seemed to succeed, so `append` looks at its status too, and reports once. A name that is taken gets a number.
 - Backgrounding, interruption, `.critical` and leaving a source all send `stop`; the clip so far is saved under a background task.
   Clearing history during recording is not a stop; the video shows the refill.
 

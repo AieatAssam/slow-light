@@ -100,7 +100,7 @@ struct SystemServices: Sendable {
         services.showsStats = defaults.bool(forKey: "stats")
         if defaults.bool(forKey: "fresh") {
             defaults.removeObject(forKey: firstRunKey)
-            services.clips.waiting().forEach(services.clips.delete)
+            (services.clips.waiting() + services.clips.unfinished()).forEach(services.clips.delete)
         }
         return services
     }

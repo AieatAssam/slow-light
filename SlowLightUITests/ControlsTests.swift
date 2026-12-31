@@ -119,6 +119,19 @@ import XCTest
         XCTAssertTrue(again.buttons["Record"].waitForExistence(timeout: 2))
     }
 
+    func testAClipCutOffByTheEndOfTheAppReachesPhotos() {
+        XCUIApplication().resetAuthorizationStatus(for: .photos)
+        let app = launchDemo()
+        app.buttons["Record"].tap()
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 4)
+        app.terminate()
+        _ = launch("-source", "demo", "-controls", "pinned")
+        answerSystemQuestion("Allow")
+        XCTAssertTrue(app.staticTexts["Saved to Photos"].waitForExistence(timeout: 10))
+        keepScreenshot("cut-off-clip-saved")
+    }
+
     private func recordAClip(_ app: XCUIApplication) {
         app.buttons["Record"].tap()
         XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))

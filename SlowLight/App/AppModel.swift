@@ -6,7 +6,7 @@ import UIKit
     private(set) var state = AppState()
     private(set) var recording = RecordingState.idle
     private(set) var readout = EngineReadout()
-    /// Clips from earlier launches that have not been offered yet, oldest first.
+    /// Clips from earlier recordings that have not been offered yet, oldest first.
     private(set) var waitingClips: [URL] = []
     var speed = SpeedOfLight.standard { didSet { engine.settings.speed = speed } }
     var delayMap = false { didSet { engine.settings.delayMap = delayMap } }
@@ -15,7 +15,9 @@ import UIKit
     @ObservationIgnored private let services: SystemServices
     @ObservationIgnored private let queue: any MTLCommandQueue
     @ObservationIgnored private let engine: Engine
-    @ObservationIgnored private let recorder = VideoRecorder()
+    @ObservationIgnored private let recorder: VideoRecorder
+    /// The file of the latest recording, until it is kept or deleted.
+    @ObservationIgnored private var unfinishedClip: URL?
     @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
 
     private static let videoSize = CGSize(width: 1080, height: 1920)
@@ -25,10 +27,11 @@ import UIKit
     var controlsPinned: Bool { services.controlsPinned }
     var stats: EngineStats { engine.stats }
 
-    init(services: SystemServices) throws {
+    init(services: SystemServices, recorder: VideoRecorder = VideoRecorder()) throws {
         guard let queue = MTLCreateSystemDefaultDevice()?.makeCommandQueue() else { throw RenderError.outOfResources }
         self.services = services
         self.queue = queue
+        self.recorder = recorder
         engine = try Engine(queue: queue)
         engine.settings.speed = speed
         engine.settings.tolerance = services.tolerance
@@ -56,9 +59,25 @@ import UIKit
         guard state.stage == .launching else { return }
         checkThermalState()
         send(services.startsInDemo ? .choseDemo : .launched(cameraAccess, firstRunSeen: services.firstRunSeen()))
-        services.clips.discardUnfinished()
         waitingClips = services.clips.waiting()
         offerNextClip()
+        // Listed now, before a new recording can add its own.
+        let cutOff = services.clips.unfinished()
+        Task {
+            for clip in cutOff {
+                if let kept = await recover(clip) { waitingClips.append(kept) }
+                offerNextClip()
+            }
+        }
+    }
+
+    /// Keeps what can be played of a recording that was cut off, and deletes it if nothing can.
+    private func recover(_ clip: URL) async -> URL? {
+        guard await services.clips.isPlayable(clip) else {
+            services.clips.delete(clip)
+            return nil
+        }
+        return try? services.clips.keep(clip)
     }
 
     private func offerNextClip() {
@@ -123,11 +142,14 @@ import UIKit
             }
             Task {
                 do {
-                    let inlet = try await recorder.start(
-                        writing: services.clips.startClip(), size: Self.videoSize, onFailure: stop)
+                    let clip = try services.clips.startClip()
+                    unfinishedClip = clip
+                    let inlet = try await recorder.start(writing: clip, size: Self.videoSize, onFailure: stop)
                     try engine.beginRecording(into: inlet, size: Self.videoSize)
                     send(.started(at: .now))
                 } catch {
+                    _ = try? await recorder.finish()
+                    if let unfinishedClip { services.clips.delete(unfinishedClip) }
                     send(.failed(error.localizedDescription))
                 }
             }
@@ -137,7 +159,11 @@ import UIKit
                 do {
                     send(.finished(try services.clips.keep(await recorder.finish().url)))
                 } catch {
-                    send(.failed(error.localizedDescription))
+                    if let unfinishedClip, let kept = await recover(unfinishedClip) {
+                        send(.finished(kept))
+                    } else {
+                        send(.failed(error.localizedDescription))
+                    }
                 }
             }
         case .save(let clip):

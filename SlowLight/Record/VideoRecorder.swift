@@ -37,7 +37,7 @@ actor VideoRecorder {
         let input: AVAssetWriterInput
         let adaptor: AVAssetWriterInputPixelBufferAdaptor
         let frames: AsyncStream<VideoFrame>.Continuation
-        let onFailure: @Sendable () -> Void
+        var onFailure: (@Sendable () -> Void)?
         var first: Double?
         var last = -Double.infinity
         var written = 0
@@ -47,7 +47,8 @@ actor VideoRecorder {
     private var clip: Clip?
     private var loop: Task<Void, Never>?
 
-    /// `onFailure` is called at most once, when the file can no longer be written. `finish` then throws the reason.
+    /// `onFailure` is called at most once, when the file can no longer be written. `finish` then throws the reason, and
+    /// leaves the file, because the seconds before the failure can be played.
     func start(writing url: URL, size: CGSize, onFailure: @escaping @Sendable () -> Void = {}) throws -> RecordingInlet {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -68,6 +69,8 @@ actor VideoRecorder {
         input.expectsMediaDataInRealTime = true
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
         writer.add(input)
+        // Without it a file that is cut off cannot be played at all.
+        writer.movieFragmentInterval = CMTime(value: 1, timescale: 1)
         guard writer.startWriting() else { throw Failure.writer(writer.error?.localizedDescription ?? "") }
         writer.startSession(atSourceTime: .zero)
 
@@ -101,8 +104,10 @@ actor VideoRecorder {
         return RecordingResult(url: writer.outputURL, framesWritten: clip.written, framesDropped: clip.dropped, duration: duration)
     }
 
-    private func append(_ frame: VideoFrame) {
-        guard let clip, clip.writer.status == .writing, frame.timestamp > clip.last else { return }
+    func append(_ frame: VideoFrame) {
+        guard let clip, frame.timestamp > clip.last else { return }
+        // A full disk shows here, some frames after an append that seemed to succeed.
+        guard clip.writer.status == .writing else { return reportFailure() }
         guard clip.input.isReadyForMoreMediaData else {
             self.clip?.dropped += 1
             return
@@ -113,9 +118,14 @@ actor VideoRecorder {
             self.clip?.last = frame.timestamp
             self.clip?.written += 1
         } else {
-            clip.frames.finish()
-            clip.onFailure()
+            reportFailure()
         }
+    }
+
+    private func reportFailure() {
+        clip?.frames.finish()
+        clip?.onFailure?()
+        clip?.onFailure = nil
     }
 
     private static func time(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, preferredTimescale: 90_000) }
