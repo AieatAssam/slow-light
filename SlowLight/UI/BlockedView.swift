@@ -22,7 +22,7 @@ struct BlockedView: View {
 
     private var title: String {
         switch reason {
-        case .unsupported: "This iPhone has no depth camera"
+        case .unsupported: "This \(Device.name) has no depth camera"
         case .cameraDenied: "Slow Light needs the camera"
         case .failed: "The camera stopped"
         }
@@ -31,9 +31,9 @@ struct BlockedView: View {
     private var explanation: String {
         switch reason {
         case .unsupported:
-            "Slow Light measures how far away things are with the LiDAR scanner on iPhone Pro models. The demo shows the same effect in a drawn room."
+            "Slow Light measures how far away things are with the LiDAR scanner on iPhone Pro and iPad Pro models. The demo shows the same effect in a drawn room."
         case .cameraDenied:
-            "Allow the camera in Settings, or look at the demo. Nothing leaves your iPhone."
+            "Allow the camera in Settings, or look at the demo. Nothing leaves your \(Device.name)."
         case .failed(let reason):
             reason
         }

@@ -30,7 +30,7 @@ import XCTest
 
     /// Four buttons in a row stop growing at the first accessibility size, and show their names large when held.
     private func isBarLabel(_ label: String) -> Bool {
-        ["Pulse", "Photo", "Effects", "Record", "Freeze", "Unfreeze", "Try this", "Self-timer", "Timer", "Cancel", "Camera", "Demo"].contains(label) || label.wholeMatch(of: /\d:\d\d|(3|10) s/) != nil
+        ["Pulse", "Photo", "Effects", "Record", "Freeze", "Unfreeze", "Try this", "Self-timer", "Timer", "Cancel", "Camera", "Demo", "Back camera", "Back camera, twice as close", "Front camera"].contains(label) || label.wholeMatch(of: /\d:\d\d|(3|10) s/) != nil
     }
 
     private func isReadable(_ element: XCUIElement) -> Bool {

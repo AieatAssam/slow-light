@@ -1,15 +1,19 @@
 import CoreVideo
 import Metal
+import UIKit
 
 struct VideoOutput {
     let inlet: RecordingInlet
     let buffers: PictureBuffers
+    /// Of the screen when the recording started. A clip cannot turn.
+    let orientation: UIInterfaceOrientation
 
     /// The part of the room that the screen shows. The encoder needs even sizes.
     static func size(showing view: CGSize?) -> CGSize {
-        let height = 1920.0
-        guard let view, view.width > 0, view.height > 0 else { return CGSize(width: 1080, height: height) }
-        return CGSize(width: (height * view.width / view.height / 2).rounded() * 2, height: height)
+        let longest = 1920.0
+        guard let view, view.width > 0, view.height > 0 else { return CGSize(width: 1080, height: longest) }
+        let scale = longest / max(view.width, view.height)
+        return CGSize(width: (view.width * scale / 2).rounded() * 2, height: (view.height * scale / 2).rounded() * 2)
     }
 }
 

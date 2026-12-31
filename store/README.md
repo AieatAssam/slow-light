@@ -62,7 +62,7 @@ The code and the built app have been checked. The app's own code makes no networ
 
 **iPhones without LiDAR:** the app can be installed on them and gives them Demo mode. Do not add a required device capability for LiDAR: it would stop those iPhones from installing the app.
 
-**iPad:** the app is made for iPhone only, but the App Store still lets people install iPhone apps on an iPad, and App Review may use one. Open Demo mode on an iPad once before you submit.
+**iPad:** the app fills the iPad's screen in every orientation. App Store Connect asks for iPad screenshots (13-inch) before you can submit, and `tools/store_shots.sh` does not take them yet.
 
 **China mainland:** answer **No** to the generative AI and encrypted messaging declarations: the app generates nothing with AI and has no messaging. Some apps are asked for an ICP filing number. If App Store Connect insists on a number you don't have, untick China mainland and release everywhere else.
 

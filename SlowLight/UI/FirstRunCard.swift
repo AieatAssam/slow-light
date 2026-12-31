@@ -9,13 +9,13 @@ struct FirstRunCard: View {
         VStack(alignment: .leading, spacing: 0) {
             Spacer(minLength: 24)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Prop up your phone.")
+                Text("Prop up your \(Device.word).")
                 Text("Stand 4 metres away.")
                 Text("Wave.")
             }
             .font(.largeTitle.bold())
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Prop up your phone. Stand 4 metres away. Wave.")
+            .accessibilityLabel("Prop up your \(Device.word). Stand 4 metres away. Wave.")
             .accessibilityAddTraits(.isHeader)
             Text("You will see it two seconds later.")
                 .font(.title3)
@@ -31,6 +31,8 @@ struct FirstRunCard: View {
             .frame(maxWidth: .infinity)
         }
         .padding(24)
+        .frame(maxWidth: Layout.widest)
+        .frame(maxWidth: .infinity)
         .scrollsWhenTall()
         .background(Shade(opacity: 0.7))
     }

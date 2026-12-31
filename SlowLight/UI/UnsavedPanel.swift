@@ -58,7 +58,7 @@ struct UnsavedPanel: View {
     private var explanation: String {
         switch reason {
         case .photosDenied: "Allow Slow Light to add to Photos in Settings, or share the \(kind) somewhere else."
-        case .photosFailed: "Photos could not save it. Try again, or share it somewhere else."
+        case .photosFailed: "Photos could not save it."
         }
     }
 }

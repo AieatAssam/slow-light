@@ -43,7 +43,7 @@ import UIKit
         self.services = services
         self.queue = queue
         self.recorder = recorder
-        let engine = try Engine(queue: queue)
+        let engine = try Engine(queue: queue, colourHeight: services.colourHeight())
         self.engine = engine
         timer = ShotTimer(services: services)
         photos = PhotoTaker(services: services) { try await engine.takePhoto() }
@@ -75,6 +75,7 @@ import UIKit
     func launch() {
         guard state.stage == .launching else { return }
         checkThermalState()
+        state.camera = services.firstCamera
         send(services.startsInDemo ? .choseDemo : .launched(cameraAccess, firstRunSeen: services.firstRunSeen()))
         waitingClips = services.clips.waiting()
         offerNextClip()
@@ -121,6 +122,21 @@ import UIKit
         photos.offerWaiting()
         // Trying again in vain would close a share sheet that is still open.
         if services.photos.isAllowed() { send(.cameBackToApp) } else { offerNextClip() }
+    }
+
+    /// None to choose from in the demo.
+    var cameras: [CameraChoice] {
+        guard state.stage == .live(.camera) else { return [] }
+        return CameraChoice.allCases.filter { $0 != .front || services.hasFrontDepthCamera() }
+    }
+
+    /// The history starts again with the other camera, which would cut a recording short.
+    var canChangeCamera: Bool { !recording.needsLivePicture && timer.countdown == nil }
+
+    func turn(to camera: CameraChoice) {
+        guard canChangeCamera, camera != state.camera else { return }
+        send(.turnedTo(camera))
+        if state.camera == camera { announce(camera.name) }
     }
 
     func chooseCamera() { send(.choseCamera(cameraAccess)) }
@@ -308,7 +324,7 @@ import UIKit
 
     private func makeSource(_ kind: SourceKind) throws -> any FrameSource {
         switch kind {
-        case .camera: try services.makeCamera(queue, services.smoothedDepth)
+        case .camera: try services.makeCamera(queue, state.camera, services.smoothedDepth)
         case .demo: try SyntheticSource(
             queue: queue, clock: LiveClock(lastsFor: services.demoLastsFor), scene: .room, camera: services.demoCamera)
         }

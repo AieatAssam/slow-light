@@ -18,7 +18,7 @@ struct SpeedSlider: View {
                     if !textSize.isAccessibilitySize { pace }
                     Text(speed.label).fontWeight(.semibold).monospacedDigit().fixedSize()
                 }
-                // Always there, so that the slider does not move under the finger at the real speed.
+                // Of one height, so that the slider does not move under the finger.
                 if textSize.isAccessibilitySize { ZStack { pace }.frame(height: paceHeight) }
             }
             .font(.subheadline)
@@ -46,7 +46,7 @@ struct SpeedSlider: View {
     }
 
     @ViewBuilder private var pace: some View {
-        if let words = SpeedScale.pace(of: speed) {
+        if let words = speed == .real ? "no delay" : SpeedScale.pace(of: speed) {
             Text(words).foregroundStyle(Dimmed()).lineLimit(1).minimumScaleFactor(0.5)
         }
     }
