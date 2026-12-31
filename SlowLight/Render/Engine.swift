@@ -228,6 +228,9 @@ struct EngineStats: Equatable, Sendable {
         waitingForPhoto = [:]
     }
 
+    /// A frame that comes meanwhile may be dropped.
+    var isDrawing: Bool { inFlight.contains { $0 != nil } }
+
     private var hasVideoInFlight: Bool { inFlight.contains { $0?.video != nil } }
 
     private func release(_ slot: Int, droppedVideo: Bool, isDrawn: Bool) {
