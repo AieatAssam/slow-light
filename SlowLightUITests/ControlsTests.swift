@@ -154,13 +154,13 @@ import XCTest
     }
 
     func testAnOpenPanelKeepsTheControlsUp() {
-        let app = launch("-source", "demo")
+        let app = launch("-source", "demo", "-controls", "6")
         XCTAssertTrue(app.buttons["Effects"].waitForExistence(timeout: 10))
         openEffects(app)
-        Thread.sleep(forTimeInterval: 4)
+        Thread.sleep(forTimeInterval: 6.5)
         XCTAssertTrue(app.switches["Delay map"].isHittable)
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.buttons["Effects"].waitForNonExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["Effects"].waitForNonExistence(timeout: 12))
     }
 
     func testTheControlsFadeAndATapBringsThemBack() {
@@ -249,12 +249,12 @@ import XCTest
     }
 
     func testAnExperimentSetsTheSceneAndItsInstructionStaysUntilDismissed() {
-        let app = launch("-source", "demo", "-capability", "lidar", "-fresh", "YES")
+        let app = launch("-source", "demo", "-capability", "lidar", "-fresh", "YES", "-controls", "6")
         XCTAssertTrue(app.buttons["Try this"].waitForExistence(timeout: 10))
         app.buttons["Try this"].tap()
         XCTAssertTrue(app.buttons["Red in retreat"].waitForExistence(timeout: 10))
         // Longer than the controls stay up otherwise.
-        Thread.sleep(forTimeInterval: 4)
+        Thread.sleep(forTimeInterval: 6.5)
         keepScreenshot("experiments")
         let red = app.buttons["Red in retreat"]
         for _ in 0..<4 where !red.isHittable { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
@@ -262,7 +262,7 @@ import XCTest
         let words = app.staticTexts["experiment"], close = app.buttons["Close the instruction"]
         XCTAssertTrue(words.waitForExistence(timeout: 10))
         XCTAssertEqual(app.buttons["Effects"].value as? String, "Red shift")
-        XCTAssertTrue(app.buttons["Pulse"].waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Pulse"].waitForNonExistence(timeout: 12))
         keepScreenshot("experiment")
         XCTAssertTrue(words.exists)
         close.tap()
