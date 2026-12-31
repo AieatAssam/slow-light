@@ -9,7 +9,10 @@ struct SyntheticScene: Sendable {
     func primitives(_ time: Double) -> [ScenePrimitive] { groups(time).flatMap(\.self) }
 
     static let room = SyntheticScene { time in
-        furniture + [pendulum(time), person(time), cat(time)]
+        furniture + [
+            clock(at: SIMD3(1.10, 1.66, -4.84), size: 0.68, time), clock(at: SIMD3(0.15, 1.035, -0.92), size: 0.17, time),
+            tram(time), person(time), cat(time),
+        ]
     }
 }
 
@@ -61,82 +64,101 @@ extension SceneGroup {
 }
 
 private let furniture: [[ScenePrimitive]] = {
-    let plaster = SIMD3(0.62, 0.66, 0.60), sofa = SIMD3(0.10, 0.26, 0.28), walnut = SIMD3(0.27, 0.14, 0.07)
+    let plaster = SIMD3(0.70, 0.50, 0.34), sofa = SIMD3(0.17, 0.18, 0.34), walnut = SIMD3(0.27, 0.14, 0.07)
     let cushion = SIMD3(0.78, 0.42, 0.10), leaf = SIMD3(0.08, 0.28, 0.10), brass = SIMD3(0.55, 0.38, 0.14)
     let shell: [ScenePrimitive] = [
         .box(SIMD3(0, -0.05, -1.95), SIMD3(4.4, 0.1, 5.9), SIMD3(0.24, 0.12, 0.06), SurfaceWood),
-        .box(SIMD3(0, 2.65, -1.95), SIMD3(4.4, 0.1, 5.9), SIMD3(0.80, 0.78, 0.74), SurfaceWall),
+        .box(SIMD3(0, 2.65, -1.95), SIMD3(4.4, 0.1, 5.9), SIMD3(0.86, 0.80, 0.70), SurfaceWall),
         .box(SIMD3(0, 1.3, -4.95), SIMD3(4.4, 2.6, 0.1), plaster, SurfaceWall),
         .box(SIMD3(-2.25, 1.3, -1.95), SIMD3(0.1, 2.6, 5.9), plaster, SurfaceWall),
         .box(SIMD3(2.25, 1.3, -1.95), SIMD3(0.1, 2.6, 5.9), plaster, SurfaceWall),
         .box(SIMD3(0, 0.05, -4.89), SIMD3(4.4, 0.1, 0.02), SIMD3(0.8, 0.78, 0.72)),
-        .box(SIMD3(-0.1, 0.006, -3.65), SIMD3(2.5, 0.012, 1.5), SIMD3(0.42, 0.10, 0.08), SurfaceRug),
+        .box(SIMD3(-0.1, 0.006, -3.35), SIMD3(2.8, 0.012, 1.5), SIMD3(0.42, 0.10, 0.08), SurfaceRug),
+    ]
+    // Less than the march's tolerance behind the figure. Against anything deeper its moving outline leaves specks.
+    let alcove: [ScenePrimitive] = [
+        .box(SIMD3(0.05, 1.3, -4.49), SIMD3(1.1, 2.6, 0.82), SIMD3(0.16, 0.34, 0.33), SurfaceWall),
+        .box(SIMD3(-1.1, 1.68, -4.88), SIMD3(0.95, 0.95, 0.04), SIMD3(0.8, 0.8, 0.8), SurfaceWindow),
+        .box(SIMD3(-1.1, 1.18, -4.84), SIMD3(1.05, 0.04, 0.12), SIMD3(0.8, 0.78, 0.72)),
     ]
     let seat: [ScenePrimitive] = [
-        .box(SIMD3(-0.62, 1.68, -4.88), SIMD3(1.1, 0.95, 0.04), SIMD3(0.8, 0.8, 0.8), SurfaceWindow),
-        .box(SIMD3(-0.62, 1.18, -4.84), SIMD3(1.24, 0.04, 0.12), SIMD3(0.8, 0.78, 0.72)),
-        .box(SIMD3(-0.62, 0.27, -4.42), SIMD3(1.5, 0.26, 0.78), sofa),
-        .box(SIMD3(-0.62, 0.62, -4.72), SIMD3(1.5, 0.52, 0.2), sofa),
-        .box(SIMD3(-1.32, 0.40, -4.42), SIMD3(0.16, 0.5, 0.8), sofa * 0.9),
-        .box(SIMD3(0.08, 0.40, -4.42), SIMD3(0.16, 0.5, 0.8), sofa * 0.9),
-        .box(SIMD3(-1.0, 0.58, -4.52), SIMD3(0.36, 0.34, 0.12), cushion, yaw: 0.35),
-        .box(SIMD3(-0.25, 0.57, -4.52), SIMD3(0.34, 0.32, 0.12), SIMD3(0.75, 0.70, 0.60), yaw: -0.3),
-    ]
-    let table: [ScenePrimitive] = [
-        .box(SIMD3(-0.72, 0.36, -3.55), SIMD3(0.8, 0.04, 0.46), walnut),
-        .capsule(SIMD3(-1.06, 0.03, -3.38), SIMD3(-1.03, 0.33, -3.4), 0.02, walnut),
-        .capsule(SIMD3(-0.38, 0.03, -3.38), SIMD3(-0.41, 0.33, -3.4), 0.02, walnut),
-        .capsule(SIMD3(-1.06, 0.03, -3.72), SIMD3(-1.03, 0.33, -3.7), 0.02, walnut),
-        .capsule(SIMD3(-0.38, 0.03, -3.72), SIMD3(-0.41, 0.33, -3.7), 0.02, walnut),
-        .box(SIMD3(-0.88, 0.40, -3.55), SIMD3(0.24, 0.035, 0.17), SIMD3(0.12, 0.24, 0.42), yaw: 0.3),
-        .capsule(SIMD3(-0.56, 0.41, -3.5), SIMD3(-0.56, 0.44, -3.5), 0.035, SIMD3(0.82, 0.80, 0.75)),
-        .ball(SIMD3(-0.62, 0.15, -2.75), 0.15, SIMD3(0.75, 0.03, 0.02)),
+        .box(SIMD3(-0.77, 0.24, -3.63), SIMD3(1.5, 0.40, 0.78), sofa),
+        .box(SIMD3(-0.77, 0.62, -3.93), SIMD3(1.5, 0.52, 0.2), sofa),
+        .box(SIMD3(-1.47, 0.32, -3.63), SIMD3(0.16, 0.60, 0.8), sofa * 0.9),
+        .box(SIMD3(-0.07, 0.32, -3.63), SIMD3(0.16, 0.60, 0.8), sofa * 0.9),
+        .box(SIMD3(-0.88, 0.60, -3.74), SIMD3(0.34, 0.32, 0.12), cushion, yaw: 0.35),
+        .box(SIMD3(-0.40, 0.59, -3.74), SIMD3(0.32, 0.30, 0.12), SIMD3(0.75, 0.70, 0.60), yaw: -0.3),
+        .ball(SIMD3(-0.64, 0.15, -2.80), 0.15, SIMD3(0.75, 0.03, 0.02)),
     ]
     let shelf: [ScenePrimitive] = [
-        .box(SIMD3(1.02, 1.72, -4.87), SIMD3(0.62, 0.78, 0.04), SIMD3(1, 1, 1), SurfaceArt),
-        .box(SIMD3(1.12, 0.26, -4.62), SIMD3(1.1, 0.42, 0.42), walnut * 1.3),
-        .box(SIMD3(1.12, 0.27, -4.41), SIMD3(0.98, 0.26, 0.02), SIMD3(1, 1, 1), SurfaceBooks),
-        .box(SIMD3(1.02, 0.80, -4.66), SIMD3(0.86, 0.52, 0.04), SIMD3(0.006, 0.006, 0.008), SurfaceBlackGlass),
-        .box(SIMD3(1.02, 0.50, -4.66), SIMD3(0.3, 0.05, 0.16), SIMD3(0.02, 0.02, 0.02)),
+        .box(SIMD3(1.24, 0.26, -4.62), SIMD3(1.1, 0.42, 0.42), walnut * 1.3),
+        .box(SIMD3(1.24, 0.27, -4.41), SIMD3(0.98, 0.26, 0.02), SIMD3(1, 1, 1), SurfaceBooks),
+        .box(SIMD3(1.16, 0.80, -4.69), SIMD3(0.90, 0.56, 0.04), SIMD3(0.03, 0.03, 0.035)),
+        .box(SIMD3(1.16, 0.80, -4.66), SIMD3(0.86, 0.52, 0.04), SIMD3(0, 0, 0), SurfaceBlackGlass),
+        .box(SIMD3(1.16, 0.50, -4.66), SIMD3(0.3, 0.05, 0.16), SIMD3(0.02, 0.02, 0.02)),
     ]
     let lamp: [ScenePrimitive] = [
-        .capsule(SIMD3(-1.52, 0.02, -4.55), SIMD3(-1.52, 1.45, -4.55), 0.016, brass),
-        .capsule(SIMD3(-1.52, 1.50, -4.55), SIMD3(-1.52, 1.62, -4.55), 0.15, SIMD3(0.99, 0.87, 0.64), SurfaceUnlit),
+        .capsule(SIMD3(0.36, 2.44, -2.45), SIMD3(0.36, 2.6, -2.45), 0.014, brass),
+        .ball(SIMD3(0.36, 2.30, -2.45), 0.13, SIMD3(1.0, 0.93, 0.78), SurfaceUnlit),
+    ]
+    let desk: [ScenePrimitive] = [
+        .box(SIMD3(0, 0.85, -0.66), SIMD3(2.4, 0.04, 0.80), walnut * 1.6),
+        .box(SIMD3(0.15, 0.905, -0.93), SIMD3(0.10, 0.07, 0.05), walnut),
     ]
     var plant: [ScenePrimitive] = [
-        .capsule(SIMD3(1.35, 0.12, -3.6), SIMD3(1.35, 0.26, -3.6), 0.13, SIMD3(0.72, 0.68, 0.60)),
+        .capsule(SIMD3(1.02, 0.12, -3.9), SIMD3(1.02, 0.26, -3.9), 0.13, SIMD3(0.72, 0.68, 0.60)),
     ]
     for i in 0..<9 {
         let turn = Double(i) * 2.4, lean = 0.12 + 0.035 * Double(i % 4), height = 0.75 + 0.07 * Double(i % 5)
         plant.append(.capsule(
-            SIMD3(1.35, 0.36, -3.6), SIMD3(1.35 + lean * 1.8 * cos(turn), height, -3.6 + lean * 1.8 * sin(turn)),
-            0.026, leaf * (0.8 + 0.12 * Double(i % 4))))
+            SIMD3(1.02, 0.36, -3.9), SIMD3(1.02 + lean * 1.8 * cos(turn), height, -3.9 + lean * 1.8 * sin(turn)),
+            0.034, leaf * (0.8 + 0.12 * Double(i % 4))))
     }
-    return [shell, seat, table, shelf, lamp, plant]
+    return [shell, alcove, seat, shelf, lamp, desk, plant]
 }()
 
-/// Crosses the middle of the picture at 0.75 m, at about 1 m/s.
-private func pendulum(_ time: Double) -> [ScenePrimitive] {
-    let angle = 0.27 * sin(2 * .pi * time / 2.4)
-    let hook = SIMD3(0.0, 2.6, -0.75)
-    let bob = hook + 1.36 * SIMD3(sin(angle), -cos(angle), 0)
+/// Both clocks run in step, so the lag between the two pictures is the light delay between them.
+private func clock(at centre: SIMD3<Double>, size: Double, _ time: Double) -> [ScenePrimitive] {
+    let face = SIMD3(0.90, 0.86, 0.76), ink = SIMD3(0.03, 0.035, 0.05), accent = SIMD3(0.90, 0.24, 0.02)
+    func at(_ turn: Double, _ radius: Double, _ lift: Double) -> SIMD3<Double> {
+        centre + size * SIMD3(radius * sin(2 * .pi * turn), radius * cos(2 * .pi * turn), lift)
+    }
+    let turn = (time / 8).truncatingRemainder(dividingBy: 1)
+    let dots = (0..<12).map { hour in
+        ScenePrimitive.ball(at(Double(hour) / 12, 0.38, 0.06), size * (hour % 3 == 0 ? 0.032 : 0.018), ink)
+    }
     return [
-        .capsule(hook, bob, 0.005, SIMD3(0.5, 0.45, 0.35)),
-        .ball(bob, 0.05, SIMD3(0.95, 0.60, 0.05)),
-    ]
+        .box(centre - SIMD3(0, 0, size * 0.15), SIMD3(size, size, size * 0.4), ink),
+        .box(centre + SIMD3(0, 0, size * 0.01), SIMD3(size * 0.9, size * 0.9, size * 0.1), face),
+        .capsule(at(turn + 0.5, 0.08, 0.075), at(turn, 0.31, 0.075), size * 0.032, accent),
+        .ball(at(0, 0, 0.085), size * 0.055, ink),
+    ] + dots
+}
+
+/// Shuttles along the desk. Any faster and the hits within the march's tolerance trail it as a second outline.
+private func tram(_ time: Double) -> [ScenePrimitive] {
+    let paint = SIMD3(0.86, 0.46, 0.06), cream = SIMD3(0.86, 0.66, 0.36), dark = SIMD3(0.04, 0.05, 0.07)
+    let x = 0.10 * sin(2 * .pi * time / 17)
+    func at(_ along: Double, _ y: Double, _ z: Double) -> SIMD3<Double> { SIMD3(x + along, 0.87 + y, -0.77 + z) }
+    return [
+        .box(at(0, 0.034, 0), SIMD3(0.20, 0.036, 0.06), paint),
+        .box(at(0, 0.068, 0), SIMD3(0.20, 0.034, 0.058), cream),
+        .box(at(0, 0.090, 0), SIMD3(0.20, 0.012, 0.058), paint),
+    ] + [-0.066, -0.022, 0.022, 0.066].map { .box(at($0, 0.068, 0.001), SIMD3(0.034, 0.022, 0.058), dark) }
+        + [-0.062, 0.062].map { .capsule(at($0, 0.014, -0.02), at($0, 0.014, 0.018), 0.014, dark) }
 }
 
 /// Stands so that the waving hand is 4 m from the lens.
 private func person(_ time: Double) -> [ScenePrimitive] {
     let skin = SIMD3(0.62, 0.36, 0.23), jeans = SIMD3(0.07, 0.12, 0.24), hair = SIMD3(0.05, 0.025, 0.015)
     let jumper = SIMD3(0.62, 0.10, 0.09), shoe = SIMD3(0.75, 0.73, 0.70), ink = SIMD3(0.02, 0.015, 0.015)
-    let root = SIMD3(0.42 + 0.012 * sin(time * 1.3), 0, -3.95)
-    func at(_ x: Double, _ y: Double, _ z: Double) -> SIMD3<Double> { root + SIMD3(x, y, z) }
+    let lean = 0.05 * sin(2 * .pi * time / 3.1)
+    func at(_ x: Double, _ y: Double, _ z: Double) -> SIMD3<Double> { SIMD3(0.2 + x + lean * y, y, -3.95 + z) }
 
-    let elbow = at(-0.40, 1.36, 0.06)
-    let wave = 0.15 + 0.6 * sin(2 * .pi * time / 1.1)
-    let hand = elbow + 0.27 * SIMD3(-sin(wave), cos(wave), 0.12)
-    let fingers = hand + 0.09 * SIMD3(-sin(wave), cos(wave), 0.05)
+    let elbow = at(-0.40, 1.36, 0)
+    let wave = 0.05 + 0.5 * sin(2 * .pi * time / 2.7)
+    let hand = elbow + 0.27 * SIMD3(-sin(wave), cos(wave), 0)
+    let fingers = hand + 0.09 * SIMD3(-sin(wave), cos(wave), 0)
     return [
         .capsule(at(-0.09, 0.90, 0), at(-0.10, 0.50, 0.02), 0.078, jeans),
         .capsule(at(-0.10, 0.50, 0.02), at(-0.11, 0.12, 0), 0.058, jeans),
@@ -147,9 +169,9 @@ private func person(_ time: Double) -> [ScenePrimitive] {
         .capsule(at(-0.07, 0.98, 0), at(-0.10, 1.34, 0), 0.112, jumper, SurfaceKnit),
         .capsule(at(0.07, 0.98, 0), at(0.10, 1.34, 0), 0.112, jumper, SurfaceKnit),
         .capsule(at(0, 0.98, 0.02), at(0, 1.34, 0.02), 0.112, jumper, SurfaceKnit),
-        .capsule(at(-0.15, 1.38, 0), elbow, 0.056, jumper),
-        .capsule(elbow, hand, 0.046, jumper),
-        .capsule(hand, fingers, 0.042, skin),
+        .capsule(at(-0.15, 1.38, 0), elbow, 0.062, jumper),
+        .capsule(elbow, hand, 0.056, jumper),
+        .capsule(hand, fingers, 0.056, skin),
         .capsule(at(0.17, 1.37, 0), at(0.27, 1.12, 0.02), 0.056, jumper),
         .capsule(at(0.27, 1.12, 0.02), at(0.25, 0.88, 0.09), 0.046, jumper),
         .ball(at(0.25, 0.83, 0.10), 0.043, skin),
@@ -163,31 +185,24 @@ private func person(_ time: Double) -> [ScenePrimitive] {
     ]
 }
 
-/// Walks to and fro between the ball and the table, out of sight at both ends.
+/// Rides a floor cleaner to and fro along the sofa, low enough to have only the sofa behind it.
 private func cat(_ time: Double) -> [ScenePrimitive] {
-    let fur = SIMD3(0.055, 0.05, 0.055), chest = SIMD3(0.72, 0.68, 0.62)
-    let halfWalk = 6.0, span = 2.0
-    let lap = (time / halfWalk).truncatingRemainder(dividingBy: 2)
-    let outward = lap < 1
-    let x = span * (outward ? 2 * lap - 1 : 3 - 2 * lap)
-    let way = outward ? 1.0 : -1.0
-    func at(_ along: Double, _ y: Double, _ z: Double) -> SIMD3<Double> { SIMD3(x + way * along, y, -3.05 + z) }
-
-    func leg(_ along: Double, _ side: Double, _ phase: Double) -> ScenePrimitive {
-        let stride = 0.055 * sin(2 * .pi * time / 0.55 + phase)
-        return .capsule(at(along, 0.19, side), at(along + stride, 0.03, side), 0.022, fur)
-    }
-    let sway = 0.05 * sin(time * 2.6)
+    let fur = SIMD3(0.70, 0.30, 0.10), chest = SIMD3(0.78, 0.74, 0.68), shell = SIMD3(0.70, 0.72, 0.74)
+    let eye = SIMD3(0.55, 0.75, 0.15), ink = SIMD3(0.02, 0.015, 0.015)
+    let x = -0.47 + 0.40 * sin(2 * .pi * time / 16)
+    func at(_ across: Double, _ y: Double, _ z: Double) -> SIMD3<Double> { SIMD3(x + across, y, -3.12 + z) }
     return [
-        .capsule(at(-0.15, 0.25, 0), at(0.14, 0.26, 0), 0.078, fur),
-        .ball(at(0.17, 0.24, 0), 0.066, chest),
-        .ball(at(0.24, 0.36, 0), 0.068, fur),
-        .ball(at(0.29, 0.34, 0), 0.034, chest),
-        .capsule(at(0.225, 0.41, 0.035), at(0.225, 0.445, 0.045), 0.015, fur),
-        .capsule(at(0.225, 0.41, -0.035), at(0.225, 0.445, -0.045), 0.015, fur),
-        .ball(at(0.294, 0.375, 0.034), 0.010, SIMD3(0.55, 0.75, 0.15)),
-        .capsule(at(-0.21, 0.28, 0), at(-0.34, 0.42, sway), 0.022, fur),
-        .capsule(at(-0.34, 0.42, sway), at(-0.33, 0.56, sway * 1.6), 0.018, fur),
-        leg(0.13, 0.04, 0), leg(0.13, -0.04, .pi), leg(-0.14, 0.04, .pi), leg(-0.14, -0.04, 0),
+        .capsule(at(-0.08, 0.05, 0), at(0.08, 0.05, 0), 0.045, shell),
+        .capsule(at(0, 0.15, 0), at(0, 0.20, 0), 0.085, fur),
+        .capsule(at(0, 0.14, 0.03), at(0, 0.20, 0.03), 0.065, chest),
+        .capsule(at(-0.015, 0.31, 0.02), at(0.015, 0.31, 0.02), 0.072, fur),
+        .capsule(at(-0.050, 0.36, 0.02), at(-0.056, 0.385, 0.02), 0.022, fur),
+        .capsule(at(0.050, 0.36, 0.02), at(0.056, 0.385, 0.02), 0.022, fur),
+        .ball(at(0, 0.292, 0.076), 0.027, chest),
+        .ball(at(-0.034, 0.325, 0.082), 0.013, eye),
+        .ball(at(0.034, 0.325, 0.082), 0.013, eye),
+        .ball(at(0, 0.302, 0.101), 0.008, ink),
+        .ball(at(-0.036, 0.10, 0.085), 0.025, chest),
+        .ball(at(0.036, 0.10, 0.085), 0.025, chest),
     ]
 }
