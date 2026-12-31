@@ -1,30 +1,59 @@
 import SwiftUI
 
+/// What stands in the place of the buttons.
+enum ControlPanel { case effects, experiments }
+
 struct ControlsView: View {
     @Bindable var model: AppModel
+    @Binding var panel: ControlPanel?
     let isDragging: (Bool) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(spacing: 14) {
             SpeedSlider(speed: $model.speed, isDragging: isDragging)
-            HStack(spacing: 4) {
-                pulse.padding(.trailing, 8)
-                delay
-                record
-                source
+            switch panel {
+            case .effects: EffectsPanel(model: model) { panel = nil }
+            case .experiments:
+                ExperimentsPanel(words: model.words) {
+                    model.choose($0)
+                    panel = nil
+                } close: {
+                    panel = nil
+                }
+            case nil: buttons
             }
-            // Four buttons in a row cannot grow further. Holding one shows its name large.
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
         .padding(.horizontal, 20)
         .padding(.top, 14)
         .padding(.bottom, 6)
     }
 
+    private var buttons: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 4) {
+                pulse.padding(.trailing, 8)
+                Group {
+                    photo
+                    record
+                    freeze
+                }
+                .frame(width: 64)
+            }
+            HStack(spacing: 4) {
+                effects
+                experiments
+                timer
+                source
+            }
+        }
+        // Four buttons in a row cannot grow further. Holding one shows its name large.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
     private var pulse: some View {
-        let isOff = model.speed == .real
-        return Button(action: model.firePulse) {
+        let isOff = !model.canPulse
+        return Button { model.firePulse() } label: {
             HStack {
                 if !textSize.isAccessibilitySize { Image(systemName: "dot.radiowaves.left.and.right") }
                 Text("Pulse").fixedSize()
@@ -33,27 +62,73 @@ struct ControlsView: View {
             .foregroundStyle(isOff ? .white.opacity(0.75) : .black)
             .frame(maxWidth: .infinity, minHeight: 52)
             .background(
-                isOff ? .white.opacity(0.1) : model.readout.pulseReach != nil ? Color.active : .white, in: .capsule)
+                isOff ? .white.opacity(0.1) : model.readout.isPulsing ? Color.active : .white, in: .capsule)
         }
         .buttonStyle(BarButtonStyle())
         .disabled(isOff)
         .accessibilityLabel("Pulse")
-        .accessibilityValue(model.readout.pulseReach != nil ? "Crossing the room" : "Ready")
+        .accessibilityValue(model.readout.isPulsing ? "Crossing the room" : "Ready")
         .accessibilityHint(
-            isOff ? "Needs a slower speed of light" : "Sends a flash of light from the phone and shows it cross the room")
+            model.isFrozen ? "Not while the picture is frozen"
+                : isOff ? "Needs a slower speed of light" : "Sends a flash of light from the phone and shows it cross the room")
         .accessibilityShowsLargeContentViewer { Label("Pulse", systemImage: "dot.radiowaves.left.and.right") }
     }
 
-    private var delay: some View {
-        BarButton(title: "Delay map", symbol: "circle.lefthalf.filled", isActive: model.delayMap) {
-            model.delayMap.toggle()
+    @ViewBuilder private var photo: some View {
+        if isCountingDown(to: .photo) {
+            cancel(action: model.pressPhoto)
+        } else {
+            BarButton(title: "Photo", symbol: "camera.aperture", isActive: false, action: model.pressPhoto)
+                .disabled(model.photos.state == .taking || model.timer.countdown != nil)
+                .accessibilityHint("Saves the picture to Photos")
         }
-        .accessibilityValue(model.delayMap ? "On" : "Off")
-        .accessibilityHint("Colours the picture by how late each part is")
+    }
+
+    private func isCountingDown(to shot: Shot) -> Bool { model.timer.countdown?.shot == shot }
+
+    private func cancel(action: @escaping () -> Void) -> some View {
+        BarButton(title: "Cancel", symbol: "xmark.circle", isActive: true, action: action)
+            .accessibilityHint("Stops the self-timer")
+    }
+
+    private var timer: some View {
+        let timer = model.timer
+        let words = timer.length == .off ? "Timer" : "\(timer.length.rawValue) s"
+        return BarButton(title: words, symbol: "timer", isActive: timer.length != .off) { timer.length = timer.length.next }
+            .disabled(timer.countdown != nil)
+            .accessibilityLabel("Self-timer")
+            .accessibilityValue(timer.length == .off ? "Off" : "\(timer.length.rawValue) seconds")
+            .accessibilityHint("Waits before a photo or a recording")
+    }
+
+    private var freeze: some View {
+        BarButton(
+            title: model.isFrozen ? "Unfreeze" : "Freeze", symbol: model.isFrozen ? "play.fill" : "snowflake",
+            isActive: model.isFrozen, action: model.toggleFreeze
+        )
+        .disabled(!model.canFreeze)
+        .accessibilityHint(model.isFrozen ? "Goes back to the live picture" : "Holds this moment, to look at it at other speeds")
+    }
+
+    private var effects: some View {
+        let on = (model.delayMap ? ["Delay map"] : [])
+            + LightEffects.choices.filter { model.effects.contains($0.effect) }.map(\.title)
+        return BarButton(title: "Effects", symbol: "wand.and.stars", isActive: !on.isEmpty) { panel = .effects }
+            .accessibilityValue(on.isEmpty ? "None on" : on.formatted())
+            // A panel would hide the button that cancels.
+            .disabled(model.timer.countdown != nil)
+            .accessibilityHint("Shows what slow light does to colours and brightness")
+    }
+
+    private var experiments: some View {
+        BarButton(title: "Try this", symbol: "lightbulb", isActive: false) { panel = .experiments }
+            .disabled(model.timer.countdown != nil)
+            .accessibilityHint("Lists experiments with slow light")
     }
 
     @ViewBuilder private var record: some View {
         switch model.recording {
+        case _ where isCountingDown(to: .recording): cancel(action: model.pressRecord)
         case .recording(let since):
             TimelineView(.periodic(from: since, by: 1)) { time in
                 let elapsed = Duration.seconds(max(0, time.date.timeIntervalSince(since)).rounded())
@@ -69,8 +144,10 @@ struct ControlsView: View {
             BarButton(title: "Saving", symbol: "record.circle", isActive: false) {}
                 .disabled(true)
         case .idle, .saved, .failed, .unsaved:
-            BarButton(title: "Record", symbol: "record.circle", isActive: false) { model.send(.toggle) }
-                .accessibilityHint("Records a silent video and saves it to Photos")
+            BarButton(title: "Record", symbol: "record.circle", isActive: false, action: model.pressRecord)
+                .disabled(model.isFrozen || model.timer.countdown != nil)
+                .accessibilityHint(
+                    model.isFrozen ? "Not while the picture is frozen" : "Records a silent video and saves it to Photos")
         }
     }
 
@@ -101,7 +178,7 @@ private struct BarButton: View {
             }
             .foregroundStyle(isActive ? Color.active : .white)
             .opacity(isEnabled ? 1 : 0.6)
-            .frame(minWidth: 60, minHeight: 52)
+            .frame(maxWidth: .infinity, minHeight: 52)
             .contentShape(.rect)
         }
         .buttonStyle(BarButtonStyle())

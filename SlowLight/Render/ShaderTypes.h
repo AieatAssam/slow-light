@@ -14,6 +14,8 @@ typedef enum {
     FrameFlagDelayMap = 1,
     FrameFlagReal = 2,
     FrameFlagReduceMotion = 4,
+    FrameFlagRedShift = 8,
+    FrameFlagHeadlight = 16,
 } FrameFlag;
 
 /// The delay map's colour for a fraction of the longest delay, from yellow for none to deep blue.
@@ -37,7 +39,8 @@ typedef struct {
     simd_float4 intrinsics;  // fu fv cu cv
     float age, reach, eps, colourScale;
     uint32_t layer;
-    uint32_t pad[3];
+    uint32_t earlier, earliest;  // rows to measure recession against, 0: none
+    uint32_t pad;
 } SliceRow;
 
 typedef struct {
@@ -47,7 +50,8 @@ typedef struct {
     uint32_t rowCount, flags;
     float dmax, speed, pulseAge, pulseWidth;  // pulseAge < 0: no pulse
     float legendSeconds;
-    float pad[3];
+    uint32_t firstRow, layerCount;
+    simd_float3 pulseOrigin;  // in the current camera's space
 } FrameUniforms;
 
 typedef struct {

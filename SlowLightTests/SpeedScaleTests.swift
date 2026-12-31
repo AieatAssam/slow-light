@@ -35,6 +35,12 @@ import Testing
         #expect(SpeedScale.step(from: .finite(1), up: false) == .finite(1))
     }
 
+    @Test func everyStepHasItsOwnPaceAndTheRealSpeedNone() {
+        #expect(SpeedScale.steps.map(SpeedScale.pace) == ["a slow walk", "a brisk walk", "a jog", "a run", "a sprint", "a racehorse", nil])
+        // The scale is logarithmic, and so is what is nearest: 1.42, not 1.5, is where a slow walk ends.
+        #expect(SpeedScale.pace(of: .finite(1.4)) == "a slow walk" && SpeedScale.pace(of: .finite(1.43)) == "a brisk walk")
+    }
+
     @Test func oneIsSingularWhereverTheFingerStops() {
         #expect(SpeedOfLight.finite(1.003).spoken == "1 metre per second")
         #expect(SpeedOfLight.finite(1.3).spoken == "1.3 metres per second")

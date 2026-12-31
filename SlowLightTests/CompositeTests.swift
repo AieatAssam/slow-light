@@ -63,7 +63,11 @@ struct Picture {
     let target: any MTLTexture
     private let speed: SpeedOfLight
     var style = CompositeStyle()
+    var effects = LightEffects()
     var pulseStart: Double?
+    /// Gaussian, in metres.
+    var depthNoise: Float = 0
+    private var random = Generator(state: 5)
 
     init(width: Int = 360, height: Int = 480, speed: SpeedOfLight = .finite(2)) throws {
         gpu = try GPU()
@@ -81,18 +85,19 @@ struct Picture {
         let clock = ScriptedClock()
         let source = try SyntheticSource(queue: gpu.queue, clock: clock, scene: scene, camera: camera)
         source.start { [self] event in
-            guard case .frame(let frame) = event else {
+            guard case .frame(var frame) = event else {
                 Issue.record("the source failed")
                 return
             }
             do {
+                if depthNoise > 0 { frame = try noisy(frame) }
                 let slice = ring.push(
                     timestamp: frame.timestamp, pose: frame.pose!, intrinsics: frame.intrinsics, colourScale: colourScale)
-                let plan = MarchPlan(newestFirst: ring.newestFirst, speed: speed)
+                let plan = LayeredPlan(newestFirst: ring.newestFirst, speed: speed, effects: effects)
                 style.pulseAge = pulseStart.map { frame.timestamp - $0 }
                 try gpu.run {
                     try renderer.encodeIngest(frame, into: slice, ring: ring, $0)
-                    if let plan { _ = try renderer.encodeMarch(plan, ring: ring, slot: 0, $0) }
+                    if let plan { try renderer.encodeMarch(plan, ring: ring, slot: 0, $0) }
                     let moment = plan.map(Moment.delayed) ?? .newest(slice)
                     try renderer.encodeComposite(moment, style, ring: ring, slot: 0, to: target, $0)
                 }
@@ -100,6 +105,14 @@ struct Picture {
             } catch { Issue.record(error) }
         }
         clock.play(times)
+    }
+
+    private func noisy(_ frame: CapturedFrame) throws -> CapturedFrame {
+        let planar = try gpu.read(frame.planarDepth, as: Float.self).map { $0 + depthNoise * gaussian(&random) }
+        return CapturedFrame(
+            timestamp: frame.timestamp, pose: frame.pose, intrinsics: frame.intrinsics, luma: frame.luma, chroma: frame.chroma,
+            planarDepth: try gpu.texture(.r32Float, width: DepthGrid.width, height: DepthGrid.height, planar),
+            confidence: frame.confidence, keepAlive: [])
     }
 
     func picture() throws -> Picture {

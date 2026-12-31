@@ -37,6 +37,9 @@ extension View {
         }
     }
 
+    /// As tall as it needs to be where there is room, and scrolls where there is not.
+    func fitsOrScrolls() -> some View { FittingScroll { self } }
+
     func caption() -> some View {
         font(.subheadline.weight(.medium))
             .multilineTextAlignment(.center)
@@ -44,6 +47,19 @@ extension View {
             .padding(.vertical, 8)
             .background(Shade(opacity: 0.65), in: .rect(cornerRadius: 18))
             .padding(.horizontal, 16)
+    }
+}
+
+private struct FittingScroll<Content: View>: View {
+    @ViewBuilder let content: Content
+    @State private var fullHeight = CGFloat.infinity
+
+    var body: some View {
+        ScrollView {
+            content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: fullHeight)
     }
 }
 

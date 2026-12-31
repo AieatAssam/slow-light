@@ -86,5 +86,99 @@ extension GPUTests {
             try await run.play(frames(0...2.5))
             #expect(try await screen.red() > 150)
         }
+
+        /// Red until 1 s and green after, 1 m away and frozen at 1.4 s. Light at 2 m/s shows 0.9 s, and any faster than
+        /// 2.5 m/s shows green.
+        private func frozenRun(
+            altering: @escaping @MainActor (CapturedFrame) -> SourceEvent = { .frame($0) }
+        ) async throws -> (EngineRun, Shown) {
+            let run = try EngineRun(
+                scene: plainScene { [backdrop(1, $0 < 1 ? red : green)] }, altering: altering)
+            let screen = try Shown(run.engine)
+            run.engine.setFrozen(true)
+            try await run.play(frames(0...1.4))
+            #expect(run.engine.stats.ingested == 43, "nothing was held before the first frame")
+            run.engine.setFrozen(true)
+            return (run, screen)
+        }
+
+        @Test func whatComesWhileFrozenLeavesTheHeldPicture() async throws {
+            let (run, screen) = try await frozenRun { frame in
+                switch frame.timestamp {
+                case ..<2: .frame(frame)
+                case ..<2.5: .trackingLimited(at: frame.timestamp)
+                default: .exposureLocked
+                }
+            }
+            var last: EngineReadout?
+            run.engine.onReadout = { last = $0 }
+            try await run.play(frames(1.434...2.6))
+            #expect(try await screen.red() > 150)
+            #expect(run.engine.stats.ingested == 43 && run.engine.stats.exposureLocked)
+            #expect(last == nil, "nothing to tell")
+        }
+
+        @Test func aFrozenMomentIsSeenAgainWithOtherSettings() async throws {
+            let (run, screen) = try await frozenRun()
+            #expect(try await screen.red() > 150)
+            run.engine.settings.speed = .finite(4)
+            #expect(try await screen.red() < 20)
+            run.engine.settings.speed = .finite(2)
+            #expect(try await screen.red() > 150)
+            run.engine.settings.effects = .splitColours
+            #expect(try await screen.red() < 20, "red light is faster, and shows the green wall")
+            run.engine.settings.effects = []
+            #expect(try await screen.red() > 150)
+            run.engine.settings.speed = .real
+            #expect(try await screen.red() < 20)
+        }
+
+        /// As a finger on the slider gives them, faster than the GPU draws.
+        @Test func theLastOfManyChangesIsDrawn() async throws {
+            let (run, screen) = try await frozenRun()
+            for step in 0...20 { run.engine.settings.speed = .finite(4 - 0.1 * Double(step)) }
+            #expect(try await screen.red() > 150)
+            for step in 0...20 { run.engine.settings.speed = .finite(2 + 0.1 * Double(step)) }
+            #expect(try await screen.red() < 20)
+        }
+
+        @Test func goingOnStartsFromAnEmptyHistory() async throws {
+            let (run, screen) = try await frozenRun()
+            var last: EngineReadout?
+            run.engine.onReadout = { last = $0 }
+            run.engine.setFrozen(false)
+            #expect(last == EngineReadout())
+            try await run.play(frames(2...2.3))
+            #expect(try await screen.red() < 20, "too early for light from 1 m")
+            let readout = try #require(last)
+            #expect(!readout.isFrozen && readout.span > 0.1 && readout.span < 0.4)
+        }
+
+        @Test func aFlashStandsStillWhileFrozenAndNoneCanBeFired() async throws {
+            let run = try EngineRun(scene: redWall)
+            var last = EngineReadout()
+            run.engine.onReadout = { last = $0 }
+            try await run.play(frames(0...1))
+            run.engine.firePulse()
+            try await run.play(frames(1.034...2))
+            run.engine.setFrozen(true)
+            #expect(last.isFrozen && last.isPulsing && last.pulseReach == 1)
+            run.engine.firePulse()
+            run.engine.firePulse(at: CGPoint(x: 0.5, y: 0.5))
+            run.engine.settings.speed = .finite(3)
+            try await run.play(frames(2.034...2.3))
+            #expect(last.isPulsing && last.pulseReach == 1.5, "where it would be at that speed")
+            run.engine.setFrozen(false)
+            #expect(!last.isPulsing)
+        }
+
+        @Test(arguments: [false, true]) func aSessionThatEndsIsNotFrozen(stopped: Bool) async throws {
+            let (run, screen) = try await frozenRun { $0.timestamp > 2 ? .interrupted : .frame($0) }
+            var last: EngineReadout?
+            run.engine.onReadout = { last = $0 }
+            if stopped { run.engine.stop() } else { try await run.play([2.1]) }
+            #expect(last == EngineReadout())
+            #expect(try await screen.red() < 20)
+        }
     }
 }

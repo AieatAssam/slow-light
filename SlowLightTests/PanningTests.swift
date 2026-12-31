@@ -157,10 +157,11 @@ extension GPUTests {
             let truth = try view.gpu.queue.device.makeTexture(
                 Renderer.targetFormat, width: StillRoomMatch.width, height: StillRoomMatch.height,
                 usage: [.renderTarget, .shaderRead])
+            let layered = LayeredPlan(layers: [plan], effects: [])
             var output: (any MTLBuffer)?
             try view.gpu.run {
-                output = try view.renderer.encodeMarch(plan, ring: view.ring, slot: 0, $0)
-                try view.renderer.encodeComposite(.delayed(plan), ring: view.ring, slot: 0, to: view.target, $0)
+                output = try view.renderer.encodeMarch(layered, ring: view.ring, slot: 0, $0).march
+                try view.renderer.encodeComposite(.delayed(layered), ring: view.ring, slot: 0, to: view.target, $0)
                 try view.renderer.encodeComposite(.newest(newest), ring: view.ring, slot: 1, to: truth, $0)
             }
             let march = UnsafeRawBufferPointer(start: try #require(output).contents(), count: DepthGrid.count * 8)

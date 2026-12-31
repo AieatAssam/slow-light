@@ -1,5 +1,6 @@
 import MetalKit
 import OSLog
+import simd
 
 struct RenderSettings: Equatable, Sendable {
     var speed = SpeedOfLight.standard
@@ -7,13 +8,16 @@ struct RenderSettings: Equatable, Sendable {
     var reduceMotion = false
     var colourScale = ColourScale.full
     var tolerance = HitTolerance()
+    var effects = LightEffects()
 }
 
 struct EngineReadout: Equatable, Sendable {
     /// Seconds of history held.
     var span = 0.0
-    /// How far away the flash can be seen now, to 0.1 m. Nil without one.
+    /// How far away the flash can be seen now, to 0.1 m. Nil without one, and for one that was not fired from the phone.
     var pulseReach: Double?
+    var isPulsing = false
+    var isFrozen = false
     var notice: EngineNotice?
 }
 
@@ -31,7 +35,14 @@ struct EngineStats: Equatable, Sendable {
 
 @MainActor final class Engine {
     var settings = RenderSettings() {
-        didSet { if settings.speed != oldValue.speed { pulseStart = nil } }
+        didSet {
+            // A frozen flash is seen where it would be at the new speed.
+            if isFrozen {
+                if settings != oldValue { repaint() }
+            } else if settings.speed != oldValue.speed {
+                endPulse()
+            }
+        }
     }
     /// Called when the notice changes, and when the pulse has moved or the span has changed by a tenth or more.
     var onReadout: (@MainActor (EngineReadout) -> Void)?
@@ -46,12 +57,23 @@ struct EngineStats: Equatable, Sendable {
     private let painter = Painter()
     /// Camera and video buffers must outlive the GPU work that uses them.
     private struct InFlight {
-        let frame: CapturedFrame
-        let video: VideoOutput.Target?
+        /// Nil for a repaint.
+        let frame: CapturedFrame?
+        let video: PictureBuffers.Target?
+        let photo: PhotoInFlight?
+        /// The newest slice of the march in this slot. Nil without one, and once the history is forgotten.
+        var marched: SliceRecord?
+    }
+    private struct PhotoInFlight {
+        let target: PictureBuffers.Target
+        let waiting: [CheckedContinuation<VideoFrame, any Error>]
     }
     private var inFlight = [InFlight?](repeating: nil, count: Renderer.framesInFlight)
     private var video: VideoOutput?
     private var waitingForVideo: [CheckedContinuation<Void, Never>] = []
+    /// Photos that the next render is to take, by number.
+    private var waitingForPhoto: [Int: CheckedContinuation<VideoFrame, any Error>] = [:]
+    private var photosAsked = 0
     /// In the current or last recording.
     private(set) var droppedVideoFrames = 0
     private var readout = EngineReadout()
@@ -59,8 +81,18 @@ struct EngineStats: Equatable, Sendable {
     private var gate = TrackingGate()
     /// Of the latest event, on the frame clock.
     private var now = 0.0
-    /// On the frame clock.
-    private var pulseStart: Double?
+    private struct Pulse {
+        /// On the frame clock.
+        let start: Double
+        /// In the world. Nil for the phone, wherever it is.
+        let origin: SIMD3<Double>?
+    }
+    private var pulse: Pulse?
+    /// Where in the view a flash was asked for. The next march to finish tells what is there.
+    private var touch: CGPoint?
+    private var isFrozen = false
+    /// One was asked for while every slot was busy.
+    private var owesRepaint = false
 
     init(queue: any MTLCommandQueue) throws {
         self.queue = queue
@@ -71,6 +103,7 @@ struct EngineStats: Equatable, Sendable {
     func attach(_ view: MTKView) {
         view.device = queue.device
         view.colorPixelFormat = Renderer.targetFormat
+        (view.layer as? CAMetalLayer)?.colorspace = Renderer.colourSpace
         view.isPaused = true
         view.enableSetNeedsDisplay = false
         view.delegate = painter
@@ -90,22 +123,58 @@ struct EngineStats: Equatable, Sendable {
         source?.stop()
         source = nil
         stats = EngineStats()
-        gate = TrackingGate()
-        forget()
+        startAgain()
         goDark()
     }
 
-    /// Does nothing at the real speed, where the flash would be over at once.
-    func firePulse() {
-        guard case .finite = settings.speed, let newest = ring.newestFirst.first else { return }
-        pulseStart = newest.timestamp
+    /// Holds the history as it is. Frames go by unused, and the held moment is drawn again when the settings change. Going
+    /// on starts from an empty history, because light cannot be followed across the gap.
+    func setFrozen(_ frozen: Bool) {
+        guard frozen != isFrozen, !frozen || !ring.newestFirst.isEmpty else { return }
+        if frozen {
+            isFrozen = true
+            touch = nil
+            publish()
+            // No frame will come to take it.
+            if !waitingForPhoto.isEmpty { repaint() }
+        } else {
+            startAgain()
+        }
+    }
+
+    /// From the phone, or from what the view shows at a point in 0...1. Does nothing while frozen, at the real speed, or
+    /// where no light has arrived yet.
+    func firePulse(at viewPoint: CGPoint? = nil) {
+        guard !isFrozen, case .finite = settings.speed, let newest = ring.newestFirst.first else { return }
+        touch = viewPoint
+        guard viewPoint == nil else { return }
+        pulse = Pulse(start: newest.timestamp, origin: nil)
         publish()
+    }
+
+    private func fireTouchedPulse(_ slot: Int) {
+        guard let point = touch, let marched = inFlight[slot]?.marched, let newest = ring.newestFirst.first else { return }
+        touch = nil
+        let size = viewSize.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil } ?? VideoOutput.size(showing: nil)
+        let transform = DisplayTransform(
+            viewAspect: size.width / size.height,
+            sensorAspect: Double(HistoryRing.colourWidth) / Double(HistoryRing.colourHeight))
+        let uv = transform.sensorUV(fromView: SIMD2(point.x, point.y))
+        guard let distance = renderer.distance(at: uv, slot: slot) else { return }
+        let origin = marched.pose.translation + marched.pose.rotate(marched.intrinsics.ray(uv) * distance)
+        pulse = Pulse(start: newest.timestamp, origin: origin)
+        publish()
+    }
+
+    private func endPulse() {
+        pulse = nil
+        touch = nil
     }
 
     /// Stopping the source does not end the recording.
     func beginRecording(into inlet: RecordingInlet, size: CGSize) throws {
         droppedVideoFrames = 0
-        video = try VideoOutput(device: queue.device, inlet: inlet, size: size)
+        video = VideoOutput(inlet: inlet, buffers: try PictureBuffers(device: queue.device, size: size))
         // A new measurement clears the history, and the clip would show it fill again.
         source?.keepExposure(true)
     }
@@ -118,55 +187,105 @@ struct EngineStats: Equatable, Sendable {
         await withCheckedContinuation { waitingForVideo.append($0) }
     }
 
+    /// The next picture to be drawn, as the screen shows it, in the size of a clip. Throws when the picture ends first, and
+    /// when none comes for a second, as while the phone does not know its place.
+    func takePhoto() async throws -> VideoFrame {
+        guard source != nil else { throw PhotoFailure.noPicture }
+        return try await withCheckedThrowingContinuation { waiting in
+            photosAsked += 1
+            let number = photosAsked
+            waitingForPhoto[number] = waiting
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                self?.waitingForPhoto.removeValue(forKey: number)?.resume(throwing: PhotoFailure.noPicture)
+            }
+            if isFrozen { repaint() }
+        }
+    }
+
+    enum PhotoFailure: LocalizedError {
+        case noPicture
+        var errorDescription: String? { "There was no picture to take. Try again." }
+    }
+
+    private func failPhotos() {
+        for waiting in waitingForPhoto.values { waiting.resume(throwing: PhotoFailure.noPicture) }
+        waitingForPhoto = [:]
+    }
+
+    /// A frame that comes meanwhile may be dropped.
+    var isDrawing: Bool { inFlight.contains { $0 != nil } }
+
     private var hasVideoInFlight: Bool { inFlight.contains { $0?.video != nil } }
 
-    private func release(_ slot: Int, droppedVideo: Bool) {
+    private func release(_ slot: Int, droppedVideo: Bool, isDrawn: Bool) {
+        fireTouchedPulse(slot)
+        if let photo = inFlight[slot]?.photo {
+            for waiting in photo.waiting {
+                if isDrawn { waiting.resume(returning: photo.target.frame) } else { waiting.resume(throwing: RenderError.outOfResources) }
+            }
+        }
         inFlight[slot] = nil
         if droppedVideo { droppedVideoFrames += 1 }
         if !hasVideoInFlight {
             for waiting in waitingForVideo { waiting.resume() }
             waitingForVideo = []
         }
+        if owesRepaint { repaint() }
+    }
+
+    /// The gate's judgement goes with the history it is about.
+    private func startAgain() {
+        isFrozen = false
+        owesRepaint = false
+        failPhotos()
+        gate = TrackingGate()
+        forget()
     }
 
     private func forget() {
         ring.clear()
-        pulseStart = nil
+        for slot in inFlight.indices { inFlight[slot]?.marched = nil }
+        endPulse()
         publish()
     }
 
-    /// Seconds since the flash, until its light from the furthest depth is back.
-    private func pulseAge(at time: Double) -> Double? {
-        guard let start = pulseStart, case .finite(let speed) = settings.speed else { return nil }
-        let age = time - start
+    /// Seconds since the flash and where it was fired, as `newest` sees it, until its light from the furthest depth is here.
+    private func pulse(seenFrom newest: SliceRecord) -> (age: Double, origin: SIMD3<Double>)? {
+        guard let pulse, case .finite(let speed) = settings.speed else { return nil }
+        let age = newest.timestamp - pulse.start
+        let camera = newest.pose.inverse
+        let origin = pulse.origin.map { camera.translation + camera.rotate($0) } ?? .zero
         let width = CompositeStyle.pulseWidth(speed: speed, reduceMotion: settings.reduceMotion)
-        let end = 2 * MarchPlan.dmax / speed + 3 * width
-        return age <= end ? age : nil
+        let end = (simd_length(origin) + 2 * MarchPlan.dmax) / speed + 3 * width
+        return age <= end ? (age, origin) : nil
     }
 
     private func receive(_ event: SourceEvent) {
         switch event {
         case .frame(let frame):
+            guard !isFrozen else { return }
             do {
                 try process(frame)
             } catch {
-                onSourceEvent?(.failed(error.localizedDescription))
+                fail(error)
             }
         case .trackingLimited(let time):
-            now = time
             stats.trackingNormal = false
+            guard !isFrozen else { return }
+            now = time
             let previous = ring.newestFirst.first?.pose
             if gate.check(.lost, previous: previous, at: time) == .restart { forget() } else { publish() }
         case .exposureLocked:
             stats.exposureLocked = true
-            forget()
+            if !isFrozen { forget() }
         case .interrupted, .interruptionEnded:
             stats.exposureLocked = false
-            gate = TrackingGate()
-            forget()
+            startAgain()
             goDark()
             onSourceEvent?(event)
         case .failed:
+            failPhotos()
             onSourceEvent?(event)
         }
     }
@@ -189,28 +308,61 @@ struct EngineStats: Equatable, Sendable {
         let slice = ring.push(
             timestamp: frame.timestamp, pose: pose, intrinsics: frame.intrinsics, colourScale: settings.colourScale)
         try renderer.encodeIngest(frame, into: slice, ring: ring, commands)
+        try render(slice, frame, slot: slot, commands)
+    }
+
+    private func repaint() {
+        guard let newest = ring.newestFirst.first else { return }
+        let slot = inFlight.firstIndex { $0 == nil }
+        owesRepaint = slot == nil
+        guard let slot else { return }
+        do {
+            guard let commands = queue.makeCommandBuffer() else { throw RenderError.outOfResources }
+            try render(newest, nil, slot: slot, commands)
+        } catch {
+            fail(error)
+        }
+    }
+
+    private func fail(_ error: any Error) {
+        failPhotos()
+        onSourceEvent?(.failed(error.localizedDescription))
+    }
+
+    /// Draws the history up to `slice`, its newest, which came with `frame`. Without one it is a repaint, and not filmed.
+    private func render(
+        _ slice: SliceRecord, _ frame: CapturedFrame?, slot: Int, _ commands: any MTLCommandBuffer
+    ) throws {
         let moment: Moment
-        if let plan = MarchPlan(newestFirst: ring.newestFirst, speed: settings.speed, tolerance: settings.tolerance) {
-            if let oldest = plan.rows.last { gate.compare(pose, withOldest: oldest.slice.pose, at: now) }
-            _ = try renderer.encodeMarch(plan, ring: ring, slot: slot, commands)
+        var marched: SliceRecord?
+        if let plan = LayeredPlan(
+            newestFirst: ring.newestFirst, speed: settings.speed, effects: settings.effects, tolerance: settings.tolerance) {
+            if let oldest = plan.layers[0].rows.last { gate.compare(slice.pose, withOldest: oldest.slice.pose, at: now) }
+            try renderer.encodeMarch(plan, ring: ring, slot: slot, commands)
             moment = .delayed(plan)
+            marched = slice
         } else {
             moment = .newest(slice)
         }
-        let pulseAge = pulseAge(at: frame.timestamp)
-        if pulseAge == nil { pulseStart = nil }
-        let style = CompositeStyle(
-            delayMap: settings.delayMap, reduceMotion: settings.reduceMotion, pulseAge: pulseAge)
+        var style = CompositeStyle(delayMap: settings.delayMap, reduceMotion: settings.reduceMotion)
+        if let (age, origin) = pulse(seenFrom: slice) {
+            style.pulseAge = age
+            style.pulseOrigin = origin
+        } else if !isFrozen {
+            pulse = nil
+        }
         try paint(moment, style, slot: slot, commands)
-        let target = try paintVideo(moment, style, slot: slot, at: frame.timestamp, commands)
-        inFlight[slot] = InFlight(frame: frame, video: target)
+        let target = try frame.flatMap { try paintVideo(moment, style, slot: slot, at: $0.timestamp, commands) }
+        let photo = paintPhoto(moment, style, slot: slot, at: slice.timestamp, commands)
+        inFlight[slot] = InFlight(frame: frame, video: target, photo: photo, marched: marched)
         commands.addCompletedHandler { [weak self, inlet = video?.inlet, picture = target?.frame] finished in
             if let error = finished.error { Logger().error("GPU frame failed: \(error)") }
             var dropped = false
             if let picture, let inlet {
                 if finished.error == nil, case .enqueued = inlet.frames.yield(picture) {} else { dropped = true }
             }
-            Task { @MainActor [dropped] in self?.release(slot, droppedVideo: dropped) }
+            let isDrawn = finished.error == nil
+            Task { @MainActor [dropped] in self?.release(slot, droppedVideo: dropped, isDrawn: isDrawn) }
         }
         commands.commit()
         publish()
@@ -219,14 +371,32 @@ struct EngineStats: Equatable, Sendable {
     /// Nil when nothing is being recorded, or when the writer has fallen behind.
     private func paintVideo(
         _ moment: Moment, _ style: CompositeStyle, slot: Int, at timestamp: Double, _ commands: any MTLCommandBuffer
-    ) throws -> VideoOutput.Target? {
+    ) throws -> PictureBuffers.Target? {
         guard let video else { return nil }
-        guard let target = video.makeTarget(timestamp: timestamp) else {
+        guard let target = video.buffers.makeTarget(timestamp: timestamp) else {
             droppedVideoFrames += 1
             return nil
         }
         try renderer.encodeComposite(moment, style, ring: ring, slot: slot, to: target.texture, commands)
         return target
+    }
+
+    /// From here on the photos that wait are answered when the slot is released. A photo that cannot be drawn does not end
+    /// the picture on the screen.
+    private func paintPhoto(
+        _ moment: Moment, _ style: CompositeStyle, slot: Int, at timestamp: Double, _ commands: any MTLCommandBuffer
+    ) -> PhotoInFlight? {
+        guard !waitingForPhoto.isEmpty else { return nil }
+        do {
+            let buffers = try PictureBuffers(device: queue.device, size: VideoOutput.size(showing: viewSize))
+            guard let target = buffers.makeTarget(timestamp: timestamp) else { throw RenderError.outOfResources }
+            try renderer.encodeComposite(moment, style, ring: ring, slot: slot, to: target.texture, commands)
+            defer { waitingForPhoto = [:] }
+            return PhotoInFlight(target: target, waiting: Array(waitingForPhoto.values))
+        } catch {
+            failPhotos()
+            return nil
+        }
     }
 
     /// Without a drawable the slice is still stored, so a hidden view leaves no hole in the history.
@@ -258,13 +428,16 @@ struct EngineStats: Equatable, Sendable {
     }
 
     private func publish() {
+        let seen = ring.newestFirst.first.flatMap { pulse(seenFrom: $0) }
         var pulseReach: Double?
-        if let newest = ring.newestFirst.first, let age = pulseAge(at: newest.timestamp),
-           case .finite(let speed) = settings.speed {
-            pulseReach = (min(age * speed / 2, MarchPlan.dmax) * 10).rounded() / 10
+        if let seen, pulse?.origin == nil, case .finite(let speed) = settings.speed {
+            pulseReach = (min(seen.age * speed / 2, MarchPlan.dmax) * 10).rounded() / 10
         }
-        let new = EngineReadout(span: ring.span, pulseReach: pulseReach, notice: gate.notice(at: now))
-        guard new.pulseReach != readout.pulseReach || new.notice != readout.notice
+        let new = EngineReadout(
+            span: ring.span, pulseReach: pulseReach, isPulsing: seen != nil, isFrozen: isFrozen,
+            notice: isFrozen ? nil : gate.notice(at: now))
+        guard new.pulseReach != readout.pulseReach || new.isPulsing != readout.isPulsing
+            || new.isFrozen != readout.isFrozen || new.notice != readout.notice
             || (new.span * 10).rounded() != (readout.span * 10).rounded()
         else { return }
         readout = new

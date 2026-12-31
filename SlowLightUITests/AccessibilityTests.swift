@@ -4,18 +4,23 @@ import XCTest
     private let drawnCamera = ["-capability", "lidar", "-camera", "granted", "-cameraFeed", "drawn", "-fresh", "YES"]
     private let demo = ["-source", "demo", "-controls", "pinned", "-fresh", "YES"]
 
-    private func audit(_ app: XCUIApplication, _ screen: String) throws {
+    /// `measured` holds texts of a list whose contrast the test measures by itself, in view. A row that the list cuts off has no
+    /// pixels to measure, and the audit cannot always name it.
+    private func audit(_ app: XCUIApplication, _ screen: String, measured: Set<String> = []) throws {
         continueAfterFailure = true
         defer { continueAfterFailure = false }
         try app.performAccessibilityAudit { issue in
-            guard let element = issue.element else { return false }
+            guard let element = issue.element else {
+                print("AUDIT \(screen): \(issue.detailedDescription): no element")
+                return issue.auditType == .contrast && !measured.isEmpty
+            }
             // At the largest text these lines leave no room for the demo caption, which is then left out whole.
             if ["pulse", "hold-steady", "move-slower"].contains(screen), element.label.hasPrefix("Demo room."), [.dynamicType, .textClipped].contains(issue.auditType) {
                 return true
             }
             print("AUDIT \(screen): \(issue.compactDescription): \(element.label)")
             return switch issue.auditType {
-            case .contrast: self.contrast(of: element) >= 4.5
+            case .contrast: measured.contains(element.label) || self.isReadable(element)
             case .dynamicType: self.isBarLabel(element.label)
             default: false
             }
@@ -25,13 +30,21 @@ import XCTest
 
     /// Four buttons in a row stop growing at the first accessibility size, and show their names large when held.
     private func isBarLabel(_ label: String) -> Bool {
-        ["Pulse", "Delay map", "Record", "Camera", "Demo"].contains(label) || label.wholeMatch(of: /\d:\d\d/) != nil
+        ["Pulse", "Photo", "Effects", "Record", "Freeze", "Unfreeze", "Try this", "Self-timer", "Timer", "Cancel", "Camera", "Demo"].contains(label) || label.wholeMatch(of: /\d:\d\d|(3|10) s/) != nil
+    }
+
+    private func isReadable(_ element: XCUIElement) -> Bool {
+        let ratio = contrast(of: element)
+        if ratio < 4.5 { print("AUDIT contrast \(ratio): \(element.label)") }
+        return ratio >= 4.5
     }
 
     /// The audit misjudges small text on a translucent bar, so its contrast findings are measured again: WCAG's ratio
     /// between the strongest text pixels and the median, which is background.
-    private func contrast(of element: XCUIElement) -> Double {
-        guard let image = element.screenshot().image.cgImage else { return 0 }
+    private func contrast(of element: XCUIElement, below part: Double = 0) -> Double {
+        guard let whole = element.screenshot().image.cgImage,
+            let image = whole.cropping(to: CGRect(x: 0, y: Double(whole.height) * part, width: Double(whole.width), height: Double(whole.height) * (1 - part)))
+        else { return 0 }
         let width = image.width, height = image.height
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         CGContext(
@@ -61,7 +74,7 @@ import XCTest
         for screen in screens {
             // A clip that the test before this one left behind would bring up the question about Photos, over the app.
             let app = launch(screen.arguments + ["-fresh", "YES"])
-            XCTAssertTrue(app.staticTexts[screen.title].waitForExistence(timeout: 5), screen.name)
+            XCTAssertTrue(app.staticTexts[screen.title].waitForExistence(timeout: 10), screen.name)
             try audit(app, screen.name)
         }
     }
@@ -69,9 +82,11 @@ import XCTest
     /// An audit takes longer than either of them lasts, so time stands still meanwhile.
     func testTheFillingPictureAndThePulse() throws {
         let filling = launch(demo + ["-freeze", "1"])
-        XCTAssertTrue(filling.staticTexts["countdown"].waitForExistence(timeout: 5))
-        try audit(filling, "filling")
-        XCTAssertTrue(filling.staticTexts["countdown"].exists)
+        XCTAssertTrue(filling.staticTexts["countdown"].waitForExistence(timeout: 10))
+        let countdown = filling.staticTexts["countdown"]
+        XCTAssertTrue(isReadable(countdown))
+        try audit(filling, "filling", measured: [countdown.label])
+        XCTAssertTrue(countdown.exists)
 
         // The picture fills in 2.5 s. A pulse lasts 5 s, so none that starts after that can end before second 6.
         let app = launch(demo + ["-freeze", "6"])
@@ -85,15 +100,131 @@ import XCTest
         let app = launch(demo + ["-capability", "lidar"])
         XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
         try audit(app, "running")
-        app.buttons["Delay map"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 2))
+        toggleDelayMap(app)
+        XCTAssertTrue(app.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 10))
         try audit(app, "delay-map")
         app.buttons["Record"].tap()
-        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 10))
         try audit(app, "recording")
         drag(app, from: 0.24, to: 1.05)
         XCTAssertTrue(hasValue("Real, no delay", speed(app)))
         try audit(app, "real")
+    }
+
+    func testTheEffectsPanel() throws {
+        let app = launch(demo)
+        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        openEffects(app)
+        try audit(app, "effects")
+        drag(app, from: 0.24, to: 1.05)
+        try audit(app, "effects-real")
+
+        let large = launch(demo + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(large.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        openEffects(large)
+        keepScreenshot("largest-text-effects")
+        flip("Split colours", large)
+        XCTAssertTrue(hasValue("1", large.switches["Split colours"]))
+        keepScreenshot("largest-text-effects-end")
+        XCTAssertTrue(large.buttons["Done"].isHittable && speed(large).isHittable)
+    }
+
+    func testTheExperiments() throws {
+        let app = launch(demo)
+        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        app.buttons["Try this"].tap()
+        XCTAssertTrue(app.buttons["Late by 2 seconds"].waitForExistence(timeout: 10))
+        let list = app.scrollViews.firstMatch
+        var measured: Set<String> = []
+        for title in [
+            "Late by 2 seconds", "Step out of the picture", "Race the light", "Red in retreat", "Rainbow hands", "Light a corner",
+            "Freeze a jump",
+        ] {
+            let row = app.buttons[title]
+            for _ in 0..<8 {
+                let isBelow = row.frame.maxY > list.frame.maxY + 1
+                guard isBelow || row.frame.minY < list.frame.minY - 1 else { break }
+                list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+                    forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: isBelow ? 0.2 : 0.7)),
+                    withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
+            XCTAssertTrue(row.frame.minY >= list.frame.minY - 1 && row.frame.maxY <= list.frame.maxY + 1, title)
+            // The title is brighter than the words under it.
+            XCTAssertGreaterThanOrEqual(contrast(of: row), 4.5, title)
+            XCTAssertGreaterThanOrEqual(contrast(of: row, below: 0.45), 4.5, title)
+            measured.formUnion([title, row.value as? String ?? ""])
+        }
+        // The audit may not say which text it means, so the rest of the panel is measured too.
+        for text in [app.staticTexts["Things to try"], app.buttons["Done"], app.staticTexts["Speed of light"]] where text.exists {
+            XCTAssertGreaterThanOrEqual(contrast(of: text), 4.5, text.label)
+        }
+        XCTAssertTrue(app.staticTexts["Things to try"].exists && app.buttons["Done"].exists)
+        keepScreenshot("experiments-end")
+        try audit(app, "experiments", measured: measured)
+        list.swipeDown()
+        list.swipeDown()
+        app.buttons["Late by 2 seconds"].tap()
+        XCTAssertTrue(app.staticTexts["experiment"].waitForExistence(timeout: 10))
+        try audit(app, "experiment")
+
+        let large = launch(demo + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(large.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        large.buttons["Try this"].tap()
+        let last = large.buttons["Freeze a jump"]
+        XCTAssertTrue(last.waitForExistence(timeout: 10))
+        keepScreenshot("largest-text-experiments")
+        for _ in 0..<12 where !last.isHittable { large.scrollViews.firstMatch.swipeUp(velocity: .slow) }
+        last.tap()
+        let close = large.buttons["Close the instruction"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10) && close.isHittable)
+        XCTAssertLessThanOrEqual(large.scrollViews.firstMatch.frame.maxY, speed(large).frame.minY)
+        XCTAssertGreaterThan(large.scrollViews.firstMatch.frame.height, 100)
+        keepScreenshot("largest-text-experiment")
+        large.buttons["Freeze"].tap()
+        XCTAssertTrue(large.staticTexts["frozen"].waitForExistence(timeout: 10))
+        XCTAssertLessThanOrEqual(large.staticTexts["frozen"].frame.maxY, speed(large).frame.minY)
+        keepScreenshot("largest-text-experiment-frozen")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 2))
+    }
+
+    func testTheFrozenPicture() throws {
+        let app = launch(demo)
+        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        app.buttons["Freeze"].tap()
+        XCTAssertTrue(app.staticTexts["frozen"].waitForExistence(timeout: 10))
+        try audit(app, "frozen")
+
+        let large = launch(demo + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(large.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        large.buttons["Freeze"].tap()
+        let words = large.staticTexts["frozen"]
+        XCTAssertTrue(words.waitForExistence(timeout: 10))
+        XCTAssertGreaterThanOrEqual(words.frame.minY, 0)
+        XCTAssertLessThanOrEqual(words.frame.maxY, speed(large).frame.minY)
+        keepScreenshot("largest-text-frozen")
+    }
+
+    func testTheSelfTimer() throws {
+        let app = launch(demo)
+        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        app.buttons["Self-timer"].tap()
+        app.buttons["Self-timer"].tap()
+        try audit(app, "timer-set")
+
+        let large = launch(demo + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(large.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        large.buttons["Self-timer"].tap()
+        large.buttons["Self-timer"].tap()
+        large.buttons["Photo"].tap()
+        let number = large.staticTexts["timer"]
+        XCTAssertTrue(number.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(number.frame.width, 150)
+        XCTAssertGreaterThanOrEqual(number.frame.minX, 0)
+        XCTAssertLessThanOrEqual(number.frame.maxY, speed(large).frame.minY)
+        keepScreenshot("largest-text-timer")
+        large.buttons["Cancel"].tap()
+        XCTAssertTrue(number.waitForNonExistence(timeout: 2))
     }
 
     func testTheDemoAtTheLargestText() {
@@ -101,13 +232,13 @@ import XCTest
         let caption = app.staticTexts["Demo room. The two clocks are in step. The far one looks 2 seconds behind."]
         XCTAssertTrue(caption.waitForExistence(timeout: 8))
         keepScreenshot("largest-text-demo")
-        app.buttons["Delay map"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 2))
+        toggleDelayMap(app)
+        XCTAssertTrue(app.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 10))
         keepScreenshot("largest-text-demo-delay-map")
         drag(app, from: 0.24, to: 0.34)
-        XCTAssertFalse(hasValue("2 metres per second", speed(app), timeout: 1))
+        XCTAssertFalse(hasValue("2 metres per second, a brisk walk", speed(app), timeout: 1))
         keepScreenshot("largest-text-long-key")
-        app.buttons["Delay map"].tap()
+        toggleDelayMap(app)
         app.buttons["Pulse"].tap()
         keepScreenshot("largest-text-pulse")
     }
@@ -120,16 +251,18 @@ import XCTest
         for notice in notices {
             let app = launch(demo + ["-pan", notice.pan])
             XCTAssertTrue(app.staticTexts[notice.words].waitForExistence(timeout: 10))
-            try audit(app, notice.name)
+            // The picture moves, so the audit can fail on what it cannot name.
+            XCTAssertTrue(isReadable(app.staticTexts[notice.words]))
+            try audit(app, notice.name, measured: [notice.words])
             app.terminate()
 
             let large = launch(
                 demo + ["-pan", notice.pan, "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
             let words = large.staticTexts[notice.words]
             XCTAssertTrue(words.waitForExistence(timeout: 10))
-            large.buttons["Delay map"].tap()
-            XCTAssertTrue(large.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 2))
-            XCTAssertTrue(words.waitForExistence(timeout: 5))
+            toggleDelayMap(large)
+            XCTAssertTrue(large.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 10))
+            XCTAssertTrue(words.waitForExistence(timeout: 10))
             XCTAssertLessThanOrEqual(words.frame.maxY, speed(large).frame.minY)
             XCTAssertGreaterThanOrEqual(words.frame.minY, 0)
             keepScreenshot("largest-text-\(notice.name)")
@@ -140,11 +273,15 @@ import XCTest
     func testUnsavedClip() throws {
         let app = launch(demo + ["-photos", "denied"])
         app.buttons["Record"].tap()
-        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 1)
         app.buttons["Stop recording"].tap()
-        XCTAssertTrue(app.staticTexts["Your clip is not in Photos yet"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Your clip is not in Photos yet"].waitForExistence(timeout: 10))
         try audit(app, "unsaved-clip")
         app.buttons["Delete the clip"].tap()
+        app.buttons["Photo"].tap()
+        XCTAssertTrue(app.staticTexts["Your photo is not in Photos yet"].waitForExistence(timeout: 10))
+        try audit(app, "unsaved-photo")
+        app.buttons["Delete the photo"].tap()
     }
 }

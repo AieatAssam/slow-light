@@ -11,18 +11,22 @@ import UIKit
     let camera: ScriptedCamera
     let clips = ClipFolder(
         directory: .temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory))
+    var photos: ClipFolder { ClipFolder(directory: clips.directory, fileType: "heic") }
     var thermalState = ProcessInfo.ThermalState.nominal
     var whenThermalStateIsRead: (() -> Void)?
     private(set) var thermalReads = 0
     let recorder = VideoRecorder()
     var photosAnswer: (any Error)?
+    var saveTakes = Duration.zero
+    var second = Duration.milliseconds(60)
     var cameraFailure: (any Error)?
     private(set) var cameraStarts = 0
-    /// What the clips given to Photos held, in order.
+    /// What the clips and photos given to Photos held, in order.
     private(set) var saved: [Data] = []
     private(set) var keepsScreenOn = false
     private(set) var backgroundTasks: [UIBackgroundTaskIdentifier] = []
     private(set) var announced: [String] = []
+    private(set) var sounds: [TimerSound] = []
 
     init() throws { camera = try ScriptedCamera() }
 
@@ -47,15 +51,21 @@ import UIKit
         }
         services.endBackgroundTask = { [self] task in backgroundTasks.removeAll { $0 == task } }
         services.announce = { [self] in announced.append($0) }
+        services.playSound = { [self] in sounds.append($0) }
         services.firstRunSeen = { true }
         services.saveFirstRunSeen = {}
         services.photos = PhotosSaver { [self] clip in try await save(clip) } isAllowed: { [self] in MainActor.assumeIsolated { photosAnswer == nil } }
         services.clips = clips
-        return try AppModel(services: services, recorder: recorder)
+        services.photoFolder = photos
+        services.second = second
+        let model = try AppModel(services: services, recorder: recorder)
+        camera.isDrawing = { [weak model] in model?.isDrawing ?? false }
+        return model
     }
 
-    private func save(_ clip: URL) throws {
+    private func save(_ clip: URL) async throws {
         saved.append(try Data(contentsOf: clip))
+        try await Task.sleep(for: saveTakes)
         if let photosAnswer { throw photosAnswer }
     }
 
@@ -89,6 +99,7 @@ import UIKit
     private let source: SyntheticSource
     private var sink: (@MainActor (SourceEvent) -> Void)?
     private(set) var keepsExposure = false
+    var isDrawing: @MainActor () -> Bool = { false }
 
     func keepExposure(_ isKept: Bool) { keepsExposure = isKept }
 
@@ -113,6 +124,8 @@ import UIKit
         for time in times {
             clock.play([time])
             try await Task.sleep(for: .milliseconds(33))
+            // A slow Mac would drop frames.
+            _ = try await eventually { !self.isDrawing() }
         }
     }
 }
@@ -282,6 +295,46 @@ extension GPUTests {
             #expect(phone.camera.keepsExposure)
             model.send(.toggle)
             #expect(try await eventually { !phone.camera.keepsExposure })
+        }
+
+        @Test func aFrozenPictureCannotBeFilmedAndAFilmedOneCannotBeFrozen() async throws {
+            let phone = try FakePhone()
+            defer { phone.cleanUp() }
+            let model = try phone.makeModel()
+            model.launch()
+            model.speed = .finite(20)
+            model.toggleFreeze()
+            #expect(!model.isFrozen, "nothing to hold yet")
+            try await phone.camera.play(frames(0...0.1))
+            model.toggleFreeze()
+            #expect(!model.isFrozen, "still filling")
+            try await phone.camera.play(frames(0.134...0.4))
+            model.toggleFreeze()
+            #expect(model.isFrozen && !model.canPulse)
+            #expect(phone.announced == ["This moment is held. The slider and the effects still change it."])
+            model.speed = .finite(1)
+            #expect(model.screen == .running, "no countdown that never moves")
+            #expect(model.frozenWords.contains("dark parts"))
+            model.send(.toggle)
+            #expect(model.recording == .idle)
+            model.speed = .finite(20)
+            model.toggleFreeze()
+            #expect(!model.isFrozen && model.screen != .running)
+
+            try await phone.camera.play(frames(0.434...0.8))
+            model.send(.toggle)
+            model.toggleFreeze()
+            #expect(!model.isFrozen)
+            #expect(try await eventually { model.isRecording })
+            model.toggleFreeze()
+            #expect(!model.isFrozen && !model.canFreeze)
+            model.leaveAndReturn()
+            #expect(try await eventually { !model.recording.needsLivePicture })
+            try await phone.camera.play(frames(0.834...1.2))
+            model.toggleFreeze()
+            #expect(model.isFrozen)
+            model.leaveAndReturn()
+            #expect(!model.isFrozen)
         }
 
         @Test func aFailedCameraComesBackByTheButtonOrOnReturn() throws {

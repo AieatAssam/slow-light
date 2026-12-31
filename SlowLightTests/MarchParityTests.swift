@@ -109,6 +109,7 @@ extension GPUTests {
         static let speeds = [1.0, 2, 20]
         private static var casesRun = 0
         private static var sweptPixels: [Double: Int] = [:]
+        private static var recedingPixels = 0
         private static var shared: (gpu: GPU, ring: HistoryRing, renderer: Renderer)?
 
         func fixture() throws -> (gpu: GPU, ring: HistoryRing, renderer: Renderer) {
@@ -142,21 +143,25 @@ extension GPUTests {
             let movers = history.motion == .still ? [] : movingTexels(ring.newestFirst)
 
             for speed in Self.speeds {
-                let plan = try #require(MarchPlan(newestFirst: ring.newestFirst, speed: .finite(speed)))
+                let plan = try #require(MarchPlan(
+                    newestFirst: ring.newestFirst, speed: .finite(speed), extraHistory: Recession.extraHistory))
                 #expect(plan.reachesLimit == (history.length == .full || speed == 20))
                 let depth = DepthImages(
-                    width: DepthGrid.width, height: DepthGrid.height, slices: Array(stored.prefix(plan.rows.count)))
+                    width: DepthGrid.width, height: DepthGrid.height, slices: Array(stored.prefix(plan.history.count)))
                 let truth = marchAll(plan, depth)
 
-                var output: (any MTLBuffer)?
-                try gpu.run { output = try renderer.encodeMarch(plan, ring: ring, slot: 0, $0) }
-                let texels = UnsafeRawBufferPointer(start: try #require(output).contents(), count: DepthGrid.count * 8)
+                var output: Renderer.Slot?
+                try gpu.run {
+                    output = try renderer.encodeMarch(LayeredPlan(layers: [plan], effects: .redShift), ring: ring, slot: 0, $0)
+                }
+                let slot = try #require(output)
+                let texels = UnsafeRawBufferPointer(start: slot.march.contents(), count: DepthGrid.count * 8)
                     .bindMemory(to: MarchTexel.self)
                 let shader = texels.map { MarchSample(outcome: MarchOutcome($0), distance: Double($0.distance)) }
 
                 let moving: [Bool] = history.motion == .still
                     ? parallelMap(DepthGrid.count) { index in
-                        let seen = depth.slices.lazy.map { $0[index] }.filter { $0 > 0 }
+                        let seen = depth.slices.prefix(plan.rows.count).lazy.map { $0[index] }.filter { $0 > 0 }
                         guard let low = seen.min(), let high = seen.max() else { return false }
                         return high - low > 0.1
                     }
@@ -170,6 +175,7 @@ extension GPUTests {
                     #expect(result.lowest >= 0.99, "c \(speed) \(region)")
                 }
                 #expect(mobile.pixels >= 500)
+                try compareRecession(plan, march: shader, depth: depth, slot: slot, history)
                 Self.sweptPixels[speed, default: 0] += swept.pixels
 
                 if history.motion == .still, swept.pixels > 0 {
@@ -184,7 +190,26 @@ extension GPUTests {
             Self.casesRun += 1
             if Self.casesRun == HistoryCase.all.count {
                 for speed in Self.speeds { #expect(Self.sweptPixels[speed, default: 0] >= 200, "c \(speed)") }
+                #expect(Self.recedingPixels >= 1000)
             }
+        }
+
+        /// Against the reference on the shader's own march, so that a difference between the marches is not counted twice.
+        private func compareRecession(
+            _ plan: MarchPlan, march: [MarchSample], depth: DepthImages, slot: Renderer.Slot, _ test: HistoryCase
+        ) throws {
+            let truth = recessionAll(plan, march, depth)
+            let shader = UnsafeRawBufferPointer(start: slot.recession.contents(), count: DepthGrid.count * 4)
+                .bindMemory(to: Float.self).map(Double.init)
+            func agreement(_ indices: [Int]) -> Double {
+                indices.isEmpty ? 1 : Double(indices.count { abs(truth[$0] - shader[$0]) < 0.02 }) / Double(indices.count)
+            }
+            let moving = truth.indices.filter { truth[$0] != 0 || shader[$0] != 0 }
+            let all = agreement(Array(truth.indices)), mobile = agreement(moving)
+            print("RECESSION c \(Int(plan.speed)) | \(test.testDescription) | all \(all) moving \(mobile) of \(moving.count)")
+            #expect(all >= 0.99)
+            #expect(mobile >= 0.99)
+            Self.recedingPixels += moving.count
         }
 
         /// The comparison above allows one slice of difference, for depths that lie on a limit. Here none does.
@@ -207,7 +232,7 @@ extension GPUTests {
             let plan = try #require(MarchPlan(newestFirst: ring.newestFirst, speed: .finite(2)))
             let after = try #require(plan.rows.lastIndex { $0.slice.timestamp > left })
             var output: (any MTLBuffer)?
-            try gpu.run { output = try renderer.encodeMarch(plan, ring: ring, slot: 0, $0) }
+            try gpu.run { output = try renderer.encodeMarch(LayeredPlan(layers: [plan], effects: []), ring: ring, slot: 0, $0).march }
             let texels = UnsafeRawBufferPointer(start: try #require(output).contents(), count: DepthGrid.count * 8)
                 .bindMemory(to: MarchTexel.self)
             #expect(texels.allSatisfy { MarchOutcome($0) == .swept(after) && $0.distance > 3.5 })

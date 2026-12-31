@@ -4,7 +4,7 @@
 
 One `@MainActor` `Engine` owns the history ring, the renderer and the in-flight slots. **One accepted camera frame drives one
 GPU command buffer**: ingest, march, composite to screen, composite to video. There is no second render loop.
-All per-pixel work is on the GPU. The main actor only builds a table of at most 152 rows and encodes.
+All per-pixel work is on the GPU. The main actor only builds a table of at most 152 rows for each colour of light and encodes.
 
 ```
 FrameSource ──CapturedFrame──▶ Engine ──▶ HistoryRing (textures + SliceRecords)
@@ -20,25 +20,27 @@ AppModel (reducers, settings) ──RenderSettings──▶ Engine ──EngineR
 | Slices, textures, ring head | `HistoryRing`, private to `Engine` | `MarchPlan` value |
 | In-flight slots, ARKit buffer lifetime | `Engine` | nothing |
 | Tracking rule | `TrackingGate`, private to `Engine` | `EngineReadout.notice` |
-| App stage, pauses, recording state, speed, delay map | `AppModel` | read-only observation |
-| Active pulse | `Engine` | `readout.pulseReach` |
+| App stage, pauses, recording state, speed, delay map, effects | `AppModel` | read-only observation |
+| Active pulse, freeze | `Engine` | `readout.isPulsing`, `pulseReach`, `isFrozen` |
 | `ARSession`, motion sensors, exposure lock | `ARKitSource` | `SourceEvent` |
 | `AVAssetWriter` | `actor VideoRecorder` | `RecordingInlet`, result |
+| Photos on their way to Photos, and refused ones | `PhotoTaker` | `AppModel.photos` |
 
 Derived, never stored: filling, countdown, N, eps, colour quality (from thermal state), legend range.
 
 ## 1. Modules
 
 ```
-App/        SlowLightApp, AppModel, AppReducer, RecordingReducer, SystemServices
+App/        SlowLightApp, AppModel, AppReducer, RecordingReducer, PhotoTaker, SelfTimer, TimerSound, Experiment, SystemServices
 Capture/    FrameSource, CapturedFrame, FrameClock, FrameDecimator, ARKitSource, ExposureLock, Stillness, SyntheticSource, SyntheticScene
 History/    HistoryRing, SliceRecord, TrackingGate
-Reference/  SpeedOfLight, Camera (conventions, NormalizedIntrinsics), MarchPlan, Marcher, DepthRepair
-Render/     ShaderTypes.h, Engine, Renderer, DisplayTransform, Synthetic.metal, Ingest.metal, March.metal,
+Reference/  SpeedOfLight, LightEffects (and LayeredPlan), Camera (conventions, NormalizedIntrinsics), MarchPlan, Marcher, DepthRepair,
+            Recession
+Render/     ShaderTypes.h, Engine, Renderer, DisplayTransform, Synthetic.metal, Ingest.metal, March.metal, Recession.metal,
             Composite.metal (delay, delay map tint and pulse), VideoOutput, Shared.metal.h
-Record/     VideoRecorder, PhotosSaver, ClipFolder
-UI/         RootView, LiveView (MTKView), ControlsView, SpeedSlider, DelayLegend, DemoCaption, FirstRunCard, BlockedView, PauseView,
-            UnsavedClipPanel, Style
+Record/     VideoRecorder, PhotoWriter, PhotosSaver, ClipFolder
+UI/         RootView, LiveView (MTKView), ControlsView, SpeedSlider, EffectsPanel, ExperimentViews, CountdownNumber, DelayLegend, DemoCaption, FirstRunCard, BlockedView, PauseView,
+            UnsavedPanel, Style
 ```
 `Reference/` imports only Foundation and simd. `UI/` sees only `AppModel`. Only `Render/`, `History/`, `Capture/` import Metal.
 
@@ -215,8 +217,9 @@ tracking orders an overwrite after earlier frames' reads. c = 1 uses 151 slices,
 ## 6. Engine and concurrency
 
 ```swift
-struct RenderSettings: Equatable, Sendable { var speed: SpeedOfLight; var delayMap: Bool; var reduceMotion: Bool; var colourScale: ColourScale; var tolerance: HitTolerance }
-struct EngineReadout: Equatable, Sendable { var span: Double; var notice: EngineNotice?; var pulseReach: Double? }   // metres
+struct RenderSettings: Equatable, Sendable { var speed: SpeedOfLight; var delayMap: Bool; var reduceMotion: Bool; var colourScale: ColourScale; var tolerance: HitTolerance;
+                                            var effects: LightEffects }
+struct EngineReadout: Equatable, Sendable { var span: Double; var notice: EngineNotice?; var pulseReach: Double?; var isPulsing, isFrozen: Bool }   // metres
 enum EngineNotice: Sendable { case holdSteady, moveSlower }
 
 @MainActor final class Engine {
@@ -228,19 +231,21 @@ enum EngineNotice: Sendable { case holdSteady, moveSlower }
                                                                // because MTKView renews its drawable only inside its own draw
     func run(_ source: any FrameSource) throws                 // replaces any current source, clears history
     func stop()                                                // stops source, clears history and pulse
-    func firePulse()
+    func firePulse(at viewPoint: CGPoint? = nil)               // from the phone, or from what is seen at a point in 0...1
+    func setFrozen(_ frozen: Bool)                             // needs a history to hold
     func beginRecording(into inlet: RecordingInlet, size: CGSize) throws
     func endRecording() async                                  // returns after in-flight video frames are yielded
+    func takePhoto() async throws -> VideoFrame                // the next render, or the held moment. Always finishes
 }
-@MainActor final class Renderer {                              // stateless apart from pipelines and 3 frame buffers
+@MainActor final class Renderer {                              // stateless apart from pipelines, 3 slots of buffers and a scratch one
     func encodeIngest(_ f: CapturedFrame, into s: SliceRecord, ring: HistoryRing, _ cb: any MTLCommandBuffer)
-    func encodeMarch(_ plan: MarchPlan, ring: HistoryRing, slot: Int, _ cb: any MTLCommandBuffer) -> any MTLBuffer
+    func encodeMarch(_ plan: LayeredPlan, ring: HistoryRing, slot: Int, _ cb: any MTLCommandBuffer) -> Slot
     func encodeComposite(_ moment: Moment, _ style: CompositeStyle, ring: HistoryRing, slot: Int, to target: any MTLTexture, _ cb: any MTLCommandBuffer)
 }
 ```
 
 **One frame:** take a free slot (3 exist; none free: drop the frame, which real timestamps tolerate) → tracking gate → `ring.push` →
-ingest → `MarchPlan` → march → composite to drawable → if recording, composite to pixel buffer → commit.
+ingest → `LayeredPlan` → march → composite to drawable → if recording, composite to pixel buffer → commit.
 
 **Ownership rules**
 - `MainActor`: `Engine`, ring, renderer, sources, `AppModel`. `actor VideoRecorder`: the writer. Nothing else is shared.
@@ -257,19 +262,21 @@ ingest → `MarchPlan` → march → composite to drawable → if recording, com
 typedef struct { simd_float4x4 sliceFromNow;      // 0
                  simd_float4 intrinsics;          // 64  fu fv cu cv
                  float age, reach, eps, colourScale; // 80
-                 uint32_t layer; uint32_t pad[3]; } SliceRow;            // 96, stride 112
+                 uint32_t layer, earlier, earliest, pad; } SliceRow;            // 96, stride 112
 typedef struct { simd_float4 nowIntrinsics;       // 0
                  simd_float4 sensorFromView;      // 16  2x2, column major
                  simd_float2 sensorOffset;        // 32
-                 uint32_t rowCount, flags;        // 40  flags: delayMap, real, reduceMotion
+                 uint32_t rowCount, flags;        // 40  flags: delayMap, real, reduceMotion, redShift, headlight
                  float dmax, speed, pulseAge, pulseWidth;  // 48  pulseAge < 0 = no pulse
-                 float legendSeconds; float pad[3]; } FrameUniforms;     // 64, stride 80
+                 float legendSeconds; uint32_t firstRow, layerCount;  // 64
+                 simd_float3 pulseOrigin; } FrameUniforms;        // 80, stride 96
 typedef struct { simd_float4 intrinsics; float dmax; uint32_t layer, colourWidth, colourHeight; } IngestUniforms; // 32
 typedef struct { uint16_t k; uint16_t outcome; float distance; } MarchTexel;   // 8; outcome 0 noData 1 hit 2 swept 3 horizon
 ```
-Per slot, one shared `MTLBuffer`: `FrameUniforms` at 0, `SliceRow[152]` at 256 (17,024 bytes, over the 4 KB `setBytes` limit), and
-one shared `MarchTexel[256*192]` buffer (384 KB). The march result is a buffer, not a texture, so tests read it directly.
-The two composites differ in view transform, so each passes its own `FrameUniforms` with `setFragmentBytes`.
+Per slot, two shared `MTLBuffer`s with room for three layers each: `SliceRow[160]` (over the 4 KB `setBytes` limit; 160, so that a layer
+starts on a multiple of 256 bytes) and `MarchTexel[256*192]` (384 KB). A third holds the recession, a float a texel. Without split colours only the first layer is written and
+read, and without red shift and headlight the recession is not. The march result is a buffer, not a texture, so tests read it directly.
+The two composites differ in view transform, so each passes its own `FrameUniforms`, one for each layer, with `setFragmentBytes`.
 
 | Entry point | Kind | Inputs → output |
 |---|---|---|
@@ -277,6 +284,7 @@ The two composites differ in view transform, so each passes its own `FrameUnifor
 | `ingest_colour` | kernel | source Y, CbCr, linear sampler → ring layer at the slice's scale |
 | `ingest_depth` | kernel | planar, confidence → repaired radial depth layer |
 | `march` | kernel | rows, radialDepth → `MarchTexel` buffer |
+| `recession_mean`, `recession` | kernel | rows, march buffer, radialDepth → metres per second, a float a texel; only for effects that need it |
 | `composite_vertex`, `composite_fragment` | render | march buffer, rows, ring → screen or video |
 | `layout_echo` | kernel, test target only | structs → each field as float |
 
@@ -298,7 +306,8 @@ The delay map's palette is one inline function in `ShaderTypes.h`, used by the s
 
 ## 9. Q2: composite
 
-Per output pixel, in sensor uv, with the four surrounding `MarchTexel`s:
+`appearance(uv, ray, layer)` finds the colour, the distance and how much of the pixel is resolved, for one `Layer`: a march, its rows and its
+uniforms. The fragment function then tints, lights and fades it. Per output pixel, in sensor uv, with the four surrounding `MarchTexel`s:
 ```
 resolved = those with outcome != noData;  none -> dark
 continuous = all 4 resolved, and isOneSurface(min(distance), max(distance))
@@ -323,11 +332,66 @@ colour *= smoothstep(0, 0.5, sum of bilinear weights of resolved candidates)   /
   depth-resolution uv would make colour blocky.
 - **Delay map:** tint by `D / c`, over `0...dmax/c`; the legend uses the same number. `Real` shows a flat 0 s. It is not the age of the
   slice shown. Where something crossed in front, a swept pixel shows a newer stand-in slice, and its age drew stripes over an even wall.
-- **Pulse:** lit by `exp(-((pulseAge - 2*D/c) / width)^2)`, a warm light. The width is `max(0.06, 0.24/c)` s, a band about 0.12 m deep:
+- **Pulse:** lit by `exp(-((pulseAge - (|P - S| + |P|)/c) / width)^2)`, a warm light, for a flash at S that lights P. From the phone
+  that is `2*D/c`. The width is `max(0.06, 0.24/c)` s, a band about 0.12 m deep:
   0.06 s was a hairline at 1 m/s. `noData` is not lit.
-  `t0` is the newest slice's timestamp at the press, so it is on the frame clock. It ends at `2*dmax/c + 3*width`. A speed change, clear or
+  `t0` is the newest slice's timestamp at the press, so it is on the frame clock. It ends at `(|S| + 2*dmax)/c + 3*width`. A speed change, clear or
   stop cancels it. The button is disabled at `Real`. Reduce Motion: 2.5 times as wide, a dim tint with no brightness spike.
-  While it runs a line says how far away the flash lights things, because near the phone there is often nothing in view.
+  A touch can fire it from any place. The next march to finish says how far away what is seen there was, and that frame's pose makes it a
+  place in the room, which stays put when the phone moves. Until then the touch waits, a frame or two. Where no light has arrived nothing
+  happens, nor in the dark band on the leading side of a pan. Such a flash ends `|S|/c` later and has no reach, because what it lights lies on an ellipsoid and not at one distance.
+  While one from the phone runs a line says how far away the flash lights things, because near the phone there is often nothing in view.
+
+### Freeze
+
+`Engine.setFrozen(true)` holds the history. The source runs on, so tracking survives, but its frames, lost tracking and the exposure lock
+change nothing. The held moment is marched and painted again whenever the settings change, so it can be seen at another speed of light or
+with other effects. When every slot is busy one repaint is owed and made at the next release, so the last of many changes is always drawn.
+- A repaint is not filmed. No notice shows. A flash stands where it was, or where it would be at the new speed, and none can be fired.
+- The history can be too short for a slower light. The far part is then dark, as while the picture fills, and the line says why.
+- Going on clears the history, because a gap would make eps huge. A stop, a new source and an interruption end the freeze as well.
+- In the app: **Freeze** is off while the picture fills and from the press on **Record** until the last frame is written. While frozen a line
+  says that the moment is held and can still be changed, `screen` is `running` and never `filling`, because no more light comes, and **Pulse**
+  and **Record** are off.
+- The camera may measure the light again meanwhile (`keepExposure` stays off). The held history ignores it, and going on clears the history anyway.
+- A view that changes size while frozen is not painted again until a setting changes.
+
+### Light effects
+
+`LightEffects` is an option set in `RenderSettings`. `LayeredPlan` turns it into marches. With none on there is one march and one layer,
+and the picture is byte for byte what it was before effects existed. `Real` has no effects. In DEBUG `-effects redShift,headlight,splitColours`
+turns them on.
+
+- **Split colours:** red outruns green and green outruns blue, as in glass. Blue keeps the set speed, because the slowest light decides how
+  much history is needed and 1 m/s just fits the ring. Green is 1.14 and red 1.3 times as fast, which may be more than the slider's 20 m/s.
+  Each has its own `MarchPlan`, rows and march, and the pixel is `(red.r, green.g, blue.b)`. So the picture fills with red first, a mover has
+  coloured fringes, the flash is a rainbow, and what stands still keeps its colour. The delay map tints by the set speed alone, and what only
+  faster light has brought stays dark there.
+
+- **Recession:** red shift and headlight need the speed at which what a pixel shows moved away when its light left. `Recession` is the reference
+  and the `recession` kernel matches it. The seen point `p` is looked up in the first slices at least 0.09 s and 0.19 s older than the one seen.
+  With `behind(j) = |p from camera j| - depth there`, each gives `v = (behind(older) - behind(seen)) / dt`, and the mean counts when the two
+  agree within 0.3 m/s and it is under 4 m/s. A step from one thing to another gives two different speeds and is dropped. Poses are used, so
+  the phone's own movement drops out. The mean of the 3x3 texels on the same surface is taken if over three quarters of them have a speed,
+  and the better a texel's two speeds agree, the more it counts. `recession_mean` does this much and `recession` the rest.
+  Then speeds under 0.12 m/s become 0, rising smoothly to all of it at 0.24 m/s: in that order, or noise would get through.
+  - Depth is read between the four nearest texels, unlike in the march, and against the same reading in the slice that is seen. The floor
+    changes by 6 cm from one texel to the next at 4 m, which a drifting phone would otherwise turn into 0.3 m/s.
+  - Things near the end of the march are compared with slices beyond it, so `MarchPlan.older` holds up to 0.25 s more, only for these effects.
+    `rows` still ends at N, and the march and the composite use nothing else. Which rows to compare is worked out on the CPU, into `SliceRow`.
+    At 1 m/s the ring has only one slice to spare, so nothing beyond about 4.8 m has a speed there.
+  - A texel at an outline has no speed of its own. It takes the mean of those within 3 texels on the same surface, or a moving ball would keep
+    a ring of its old colour. Swept, horizon, unknown and clamped depth have none.
+  - It is the speed of the surface along the ray. A slanted or round surface that slides sideways has some of it too.
+
+- **Red shift and headlight:** `beta = v / c` of the layer, within 0.9, and `f = sqrt((1 - beta) / (1 + beta))` is what becomes of a frequency.
+  Both work in linear light (gamma 2.2), and a pixel without a speed skips them, so what stands still keeps its colour to the byte.
+  - Red shift changes the hue and keeps the luminance, unless a channel would clip. Hot bodies show the way: theirs is still a hot body's light
+    when shifted, only cooler or hotter. Each channel is multiplied by `exp(-35 (1/f - 1)(600 nm / wavelength - 1))`, many times what is
+    real, after the colour has faded by up to 0.6 towards grey. Moving each pixel's own spectrum turned warm things black and grey ones
+    yellow. `f` stays in 0.77...1.3.
+  - Headlight multiplies the light by `f^3`, within 0.35...2.5, from the `f` before that limit.
+  - The demo room has a grey ball that swings along the line of sight. Nothing else in it moves away or closer.
 
 ## 10. Q3: orientation
 
@@ -381,6 +445,25 @@ enum RecordingState: Equatable { case idle, starting, cancelling, recording(sinc
 - Backgrounding, interruption, `.critical` and leaving a source all send `stop`; the clip so far is saved under a background task.
   Clearing history during recording is not a stop; the video shows the refill.
 
+### Photos
+
+`Engine.takePhoto()` composites the next render once more, into a buffer of its own at the size of a clip, so a photo taken while recording
+takes no buffer from the clip. A held moment is painted again for it. It always finishes. A stop, a new source, an interruption, a failure and
+the end of a freeze make it throw, and so does a second without a picture, as while tracking is lost. A freeze that comes first paints for it.
+- `PhotoWriter` encodes HEIC off the main actor with the sRGB profile. The view's layer names sRGB too, so the screen and the photo are the
+  same by construction. A layer that names nothing is not colour matched, so on a phone's wider
+  display the live picture may have been more saturated before.
+- `PhotoTaker` writes the file before it asks Photos, for the reason that clips have, into a `ClipFolder` of its own, and deletes it once
+  Photos has it. What Photos refused is offered like a clip, tried again at launch and, once allowed, on a return to the app.
+- The panel for a refused photo waits until a recording is over, its clip saved or refused, and its result read. It takes the place of the
+  button that stops the recording, and must not turn into the clip's panel under a finger. A line says that the photo is not in Photos yet.
+- No panel comes up during a countdown, because it would take the place of the button that cancels. Clips from earlier wait too, because a clip
+  on its way to Photos would keep a timed recording from starting.
+- An experiment's instruction goes when the speed changes, because it says how late things are. Over a held moment it stays, because it may ask
+  for just that.
+- The screen blinks white when the picture is taken, not when the button is pressed, and the phone taps. With Reduce Motion it only taps.
+- A photo keeps the app running in the background until it is saved, as a clip does, under the one background task they share.
+
 ## 12. Q5: app state
 
 ```swift
@@ -405,7 +488,7 @@ func screen(_ s: AppState, _ r: EngineReadout, _ speed: SpeedOfLight) -> Screen 
 
 @MainActor @Observable final class AppModel {
     private(set) var state: AppState; private(set) var recording: RecordingState; private(set) var readout: EngineReadout
-    var speed: SpeedOfLight; var delayMap: Bool
+    var speed: SpeedOfLight; var delayMap: Bool; var effects: LightEffects
     func send(_ e: AppEvent); func toggleRecording(); func firePulse()
 }
 ```
@@ -427,24 +510,45 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
 - First run is a card over the live view, so history fills behind it. Demo does not mark it as seen. The card promises two seconds, so
   the speed goes back to 2 m/s whenever it comes up.
 - **Heat:** `AppModel` reads `thermalState` before it registers for the notification, because NSProcessInfo.h posts none otherwise.
-- `SystemServices` (capability, permission, the camera source, heat, idle timer, background task, VoiceOver announcements, first-run
-  flag, Photos) is a struct of closures,
+- `SystemServices` (capability, permission, the camera source, heat, idle timer, background task, VoiceOver announcements, the
+  self-timer's sounds, first-run flag, Photos) is a struct of closures,
   and `AppModelTests` puts a `FakePhone` there. In DEBUG, launch arguments replace them:
   `-source demo -capability none|lidar -camera denied -cameraFeed drawn -thermal critical -photos denied|failing -controls pinned|10 -fresh YES`.
   `-pan 10 -drift 0.1` moves the drawn room's camera to and fro. `-epsBase`, `-epsGain`, `-smoothedDepth YES` and `-stats YES` are for
   tuning on a phone, see DEVICE-CHECKS.md.
   `-freeze 1` stops time in the drawn room after a second, so that an audit cannot outlast what it looks at.
   `-cameraFeed drawn` lets the drawn room stand in for camera pictures, so that the simulator can reach the live camera screens.
-- **Layout:** one bar: the slider, then a wide white Pulse button beside three small ones. The alternative, a round Pulse button in the
-  middle like a shutter, looked like a record button, had no word on it and made the bar taller. The four bar buttons stop growing at the
+- **Layout:** one bar: the slider, then a row with what acts on this moment, a wide white Pulse button beside small ones, then a row with what
+  changes the picture or the place. The alternative, a round Pulse button in the
+  middle like a shutter, looked like a record button, had no word on it and made the bar taller. The bar buttons stop growing at the
   first accessibility size and have the large content viewer; everything else grows, and scrolls or gives way.
   The unsaved clip panel scrolls as a whole when it is too tall, and goes before the message of a blocked screen. Reduce Transparency puts plain black behind text, and
   Increase Contrast a darker shade. Black launch screen: the app is always dark.
+- **Touch and hold** on the picture fires the flash from there, through a UIKit recognizer on the `MTKView`, because SwiftUI's long press
+  does not say where. The phone taps back at once, as the flash itself is not seen until its light has come back. A tap still only brings the
+  controls back. **Pulse** is amber for either flash. VoiceOver users have the button, which fires from the phone.
+- **Effects panel:** the switches take the place of the buttons, under the slider, so the picture stays in view while its look is chosen, and
+  the demo caption makes room, as it does for the delay map's key and a held moment. It scrolls where it does not fit. At `Real` the three light effects cannot do anything, so their switches rest
+  and a line says why, but what was chosen is kept and comes back with a slower speed. Delay map works at every speed. Nothing is kept
+  between launches. **Effects** in the bar is amber while any is on, and VoiceOver reads their names.
+- **Things to try:** `Experiment.all` holds a title, a symbol, settings and two texts: one for the camera and one for the demo room, which has
+  nobody to ask. Choosing one sets the speed, the effects and the delay map, lets go of a held moment and shows the text over the picture
+  until it is closed. What it set stays. The subject faces the back of the phone and cannot see the screen, so each text says who watches.
+  Someone who is as fast as the flash is never lit by it, so "Race the light" sends someone off 2 m ahead of a light at 3 m/s, first walking
+  (caught within the 5 m that the camera sees, up to 1.8 m/s) and then running.
+  The list keeps to 290 points, except at accessibility text sizes, where it takes all the room there is.
+- **Self-timer:** `ShotTimer` waits 3 or 10 s before a photo or the start of a recording, because the subject stands 4 m from the phone. The
+  number is large on the picture and VoiceOver hears the start and the last three. Whoever is in the picture faces the back of the phone,
+  so each number also ticks and the shot has a higher, longer sound (`TimerSound`). They are system sounds, which obey the silent switch and
+  leave other apps' music alone, and `tools/sound/make_sounds.swift` makes the two files. A clip has no sound, so it cannot hold them. The button that was pressed becomes **Cancel**, and the
+  other shot and Freeze rest. What ends a recording (`stopRecording`: another source, an interruption, heat, the background) cancels it
+  too. Stopping a recording never waits, nor does a photo of a held moment.
 - **Demo caption:** the room's two clocks run in step at 0.97 m and 4.93 m from the lens, so the far one looks `3.96 / c` seconds behind the
   near one. `DemoCaption` holds the two distances, and a test measures them in `SyntheticScene.room`. While filling, the far clock is
   not on screen and nothing is said about it. The caption is left out where it does not fit whole.
-- **Controls:** fade after 3 s and return on tap; they never fade while VoiceOver or Switch Control is on, while a recording runs or is saved, or during a drag.
-  The slider maps x in 0...0.9 to `20^(x/0.9)` m/s, stays at 20 until 0.97, and is `Real` from there; VoiceOver steps through 1, 2, 3, 5, 10, 20, Real with spoken values. The canvas label is "Live view. Things 5 metres away
+- **Controls:** fade after 3 s and return on tap; they never fade while VoiceOver or Switch Control is on, while a recording runs or is saved, while a panel is open, while the self-timer counts, or during a drag.
+  The slider maps x in 0...0.9 to `20^(x/0.9)` m/s, stays at 20 until 0.97, and is `Real` from there; VoiceOver steps through 1, 2, 3, 5, 10, 20, Real with spoken values. Beside the number stands what moves
+  about as fast, the nearest on this scale (`SpeedScale.pace`), and VoiceOver reads it too. At accessibility text sizes it has a line of its own. The canvas label is "Live view. Things 5 metres away
   appear 2.5 seconds late". The countdown is announced once at the start and once at the end.
   `AppModel` announces what became of a clip and takes the words away after 3 s. The view cannot: SwiftUI drops the second of two changes in one frame.
 
@@ -510,13 +614,21 @@ A stop, a change of source and an interruption do draw: one dark picture, becaus
 
 That is 54 combinations. Each scripted run is reused for all three speeds, so only 18 histories are rendered. At c = 20, 1 s is already full.
 
+The recession is compared in the same runs, on the shader's own march: within 0.02 m/s on at least 99% of all texels, and of those with a speed.
+`RecessionTests` has worlds with known speeds, moving phones and noise. The demo room frozen at t = 5 and seen by the moving phones of
+`PanningTests` has a speed at 23 of 49,152 texels while panning, 13 while drifting and 0 at rest, mostly at creases in the figure.
+`DopplerTests` compares moving walls with the formulas, and still ones, exact and with 1 cm of noise in the depth, with no effects.
+
 **Other GPU tests**
-- `layout_echo`: every struct field written in Swift comes back from the shader; `MemoryLayout` strides are 112, 80, 32, 8.
+- `layout_echo`: every struct field written in Swift comes back from the shader; `MemoryLayout` strides are 112, 96, 32, 8.
 - `ingest_depth` against `DepthRepair` on hand-made textures with known radial values: within one half-float step (4 mm at 5 m), including
   0, NaN, low confidence, an unrepairable hole and off-axis pixels. This does not go through the synthetic scene.
 - Composite: a red object before a green wall has no blended hue at the edge; a tilted wall whose colour encodes time has no step larger than
   one slice's change; half-scale slices do not bleed; filling pixels are dark; upright orientation (red ball left, floor at the bottom).
-- Pulse: brightest distance is `c*(now - t0)/2` within one frame. Recorder: 60 frames give a playable upright file with increasing PTS;
+- Freeze, on a view on the simulator's screen: what comes while frozen leaves the picture, a new speed or effect draws another without
+  frames, the last of twenty quick changes is the one shown, and going on, a stop and an interruption end it.
+- Pulse: brightest distance is `c*(now - t0)/2` within one frame, and brightest `|P - S| + |P|` is `c*(now - t0)` for one from elsewhere,
+  also through the engine with a turning phone. Recorder: 60 frames give a playable upright file with increasing PTS;
   a blocked consumer drops frames while the display path still completes.
 
 **Moving phone, still room (`PanningTests`)**, at c = 2, pan 10 degrees/s, drift 0.1 m/s and both, four moments each, 720x960.

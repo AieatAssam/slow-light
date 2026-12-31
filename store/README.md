@@ -24,7 +24,7 @@ Do this before adding the secrets in step 7. Uploads fail until the record exist
 |---|---|
 | Subtitle | `Live camera with light delay` |
 | Primary category | Photo & Video |
-| Secondary category | Entertainment. Education is the other candidate, but the app has no lessons |
+| Secondary category | Entertainment. Education is the other candidate. The app lists seven experiments, but it teaches no course |
 | Content rights | No, it does not contain third-party content |
 | License agreement | Apple's standard one |
 
@@ -34,7 +34,7 @@ Do this before adding the secrets in step 7. Uploads fail until the record exist
 |---|---|---|
 | Violence, horror, and every other content question | None | The app shows only the camera view or a drawn room |
 | Gambling, simulated gambling, contests, loot boxes | None / No | There are none |
-| Messaging, user content, social media, web access, ads | No | The app is offline. A recorded clip goes only where the user saves or shares it |
+| Messaging, user content, social media, web access, ads | No | The app is offline. A photo or clip goes only where the user saves or shares it |
 | Parental controls, age checks | No | There are none |
 | Made for Kids | No | Choosing it adds stricter rules, and later updates must keep to them even if you change your mind |
 
@@ -47,7 +47,7 @@ These answers should give **4+**. App Store Connect shows the result before you 
 | Privacy policy URL | `https://github.com/AieatAssam/slow-light/blob/main/store/PRIVACY.md` |
 | Do you or your partners collect data? | **No, we do not collect data from this app** |
 
-Then press **Publish**. Using the camera on the device does not count as collecting data, because no picture leaves the iPhone.
+Then press **Publish**. Using the camera on the device does not count as collecting data, because no picture leaves the iPhone unless the user saves or shares it.
 
 The code and the built app have been checked. The app's own code makes no network calls and links no networking framework, and its privacy manifest (`SlowLight/PrivacyInfo.xcprivacy`) declares no tracking and no collected data. The manifest also gives the reason for the one listed API the app uses, `UserDefaults`, which remembers that the first instructions were seen.
 
@@ -95,12 +95,12 @@ base64 -i Slow_Light_App_Store.mobileprovision | gh secret set APPLE_IOS_PROFILE
 Once the secrets are set, a build goes to TestFlight after each push to `main`. Create an internal group, add yourself and install through the TestFlight app. Internal testing doesn't need a public listing.
 
 ## 8. Submit
-The listing, the privacy policy, the support page and the review notes were checked against the app in the simulator, in Demo mode. Nobody has checked them against the live camera view. Before you submit, use the TestFlight build on a LiDAR iPhone and read them once more beside it.
+The listing, the privacy policy, the support page and the review notes were checked against the app in the simulator, in Demo mode. Nobody has checked them against the live camera view. The simulator has no silent switch either, so nobody has checked that silent mode silences the timer, or that the timer can be heard from 4 metres. Check 34 in [docs/DEVICE-CHECKS.md](../docs/DEVICE-CHECKS.md) covers both. Before you submit, use the TestFlight build on a LiDAR iPhone and read them once more beside it.
 
 On the version page, fill in the listing, pick a build and press **Add for Review**. **The version number must match the build**: App Store Connect starts at 1.0, but builds are numbered by date, such as 2026.12.31.
 
 ## Taking the pictures
-Run `tools/store_shots.sh` on a Mac, and again after visual changes. It runs the UI test class `StoreShots` in a new simulator for each size and saves every picture at Apple's exact size. To retake only some, name them: `tools/store_shots.sh store/app-store 04-speed:iphone-6.9`. The pictures in the `screenshots` folder are from the last run. App Store Connect accepts at most ten screenshots per size, as JPEG or PNG without transparency.
+Run `tools/store_shots.sh` on a Mac, and again after visual changes. It runs the UI test class `StoreShots` in a new simulator for each size and saves every picture at Apple's exact size. To retake only some, name them: `tools/store_shots.sh store/app-store 06-speed:iphone-6.9`. The pictures in the `screenshots` folder are from the last run. App Store Connect accepts at most ten screenshots per size, as JPEG or PNG without transparency.
 
 The simulator has no camera, so these pictures all show Demo mode.
 
@@ -108,5 +108,5 @@ The simulator has no camera, so these pictures all show Demo mode.
 
 1. Install the TestFlight build on a LiDAR iPhone. An iPhone 16 Pro or later takes screenshots at the 6.3-inch size, and an iPhone 16 Pro Max or later at the 6.9-inch size.
 2. Prop up the iPhone and have someone wave from 4 metres away.
-3. Take screenshots of the wave, the pulse and the delay map. Get the agreement of anyone who can be recognised.
+3. Take screenshots of the wave, the pulse, split colours on waving arms and the delay map. Get the agreement of anyone who can be recognised.
 4. Put the camera pictures first in App Store Connect, and the Demo mode pictures after them.

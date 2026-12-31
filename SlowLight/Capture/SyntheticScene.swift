@@ -11,7 +11,7 @@ struct SyntheticScene: Sendable {
     static let room = SyntheticScene { time in
         furniture + [
             clock(at: SIMD3(1.10, 1.66, -4.84), size: 0.68, time), clock(at: SIMD3(0.149, 1.035, -0.92), size: 0.17, time),
-            tram(time), person(time), cat(time),
+            tram(time), person(time), cat(time), pendulum(time),
         ]
     }
 }
@@ -204,5 +204,17 @@ private func cat(_ time: Double) -> [ScenePrimitive] {
         .ball(at(0, 0.302, 0.101), 0.008, ink),
         .ball(at(-0.036, 0.10, 0.085), 0.025, chest),
         .ball(at(0.036, 0.10, 0.085), 0.025, chest),
+    ]
+}
+
+/// The one thing that comes and goes along the line of sight, for the red shift. Close to the wall behind it, because its
+/// outline moves too. Grey takes on either colour, and white would leave no room for a brighter blue.
+private func pendulum(_ time: Double) -> [ScenePrimitive] {
+    let hook = SIMD3(-0.17, 2.6, -3.72), length = 0.62
+    let angle = 0.32 * sin(2 * .pi * time / 2.6)
+    let ball = hook + length * SIMD3(0, -cos(angle), sin(angle))
+    return [
+        .capsule(hook, ball, 0.02, SIMD3(0.55, 0.38, 0.14)),
+        .ball(ball, 0.14, SIMD3(0.4, 0.4, 0.4)),
     ]
 }

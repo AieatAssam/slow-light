@@ -22,12 +22,37 @@ import XCTest
     func answerSystemQuestion(_ button: String) {
         let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 10))
-        alert.buttons[button].firstMatch.tap()
+        // A slow Mac loses a tap while the question is still coming up.
+        for _ in 0..<3 where alert.exists {
+            alert.buttons[button].firstMatch.tap()
+            if alert.waitForNonExistence(timeout: 5) { return }
+        }
+        XCTAssertFalse(alert.exists)
     }
 
     func hasValue(_ value: String, _ element: XCUIElement, timeout: Double = 3) -> Bool {
         let expected = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: element)
         return XCTWaiter().wait(for: [expected], timeout: timeout) == .completed
+    }
+
+    /// Leaves the panel open, where `flip` finds the switches.
+    func openEffects(_ app: XCUIApplication) {
+        app.buttons["Effects"].tap()
+        XCTAssertTrue(app.switches["Delay map"].waitForExistence(timeout: 10))
+    }
+
+    func flip(_ name: String, _ app: XCUIApplication) {
+        let row = app.switches[name].firstMatch
+        for _ in 0..<4 where !row.isHittable { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
+        // The words beside a switch do not flip it.
+        row.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -30, dy: 0)).tap()
+    }
+
+    func toggleDelayMap(_ app: XCUIApplication) {
+        openEffects(app)
+        flip("Delay map", app)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Effects"].waitForExistence(timeout: 10))
     }
 
     func speed(_ app: XCUIApplication) -> XCUIElement {

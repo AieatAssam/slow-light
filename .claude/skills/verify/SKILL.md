@@ -31,7 +31,8 @@ Use a simulator that no other agent is using. The app has one bundle ID, so two 
 |---|---|
 | `-source demo` | Opens in the demo room |
 | `-controls pinned` | Stops the controls from fading after 3 seconds. A number, as in `-controls 10`, makes them wait that many seconds |
-| `-fresh YES` | Forgets the first run and deletes waiting clips |
+| `-fresh YES` | Forgets the first run and deletes waiting clips and photos |
+| `-effects redShift,headlight,splitColours` | Turns on any of the three light effects |
 | `-freeze 1` | Stops time in the drawn room after so many seconds, for a check that needs it to stand still |
 | `-capability lidar`, `-capability none` | Says whether the phone has a depth camera |
 | `-camera granted`, `denied` or `undecided` | Stands in for the camera permission |
@@ -62,9 +63,14 @@ The command launches the app itself, with the arguments in the test. It runs the
 
 | Control | How a test finds it |
 |---|---|
-| Speed slider | identifier `speed`. Its value reads "2 metres per second" |
-| Buttons | `Pulse`, `Delay map`, `Record`, `Stop recording`, `Demo`, `Camera`, `Start`, `Try the demo`, `Try again`, `Open Settings`, `Share the clip`, `Keep it for later`, `Delete the clip` |
+| Speed slider | identifier `speed`. Its value reads "2 metres per second, a brisk walk" |
+| Buttons | `Pulse`, `Photo`, `Effects`, `Done`, `Record`, `Stop recording`, `Freeze`, `Unfreeze`, `Try this`, `Self-timer`, `Cancel`, `Demo`, `Camera`, `Start`, `Try the demo`, `Try again`, `Open Settings`, `Share the clip`, `Keep it for later`, `Delete the clip`, and the same for `the photo` |
+| Switches in the Effects panel | `Delay map`, `Red shift`, `Headlight`, `Split colours`, as `app.switches`. `openEffects` and `flip` in `AppTestCase` use them |
 | Countdown | static text `countdown`, only while the picture fills |
+| Things to try | buttons in the panel that `Try this` opens, by title, such as `Race the light` |
+| Instruction of an experiment | static text `experiment`, closed with `Close the instruction` |
+| Number of the self-timer | static text `timer`. Its value is the seconds left |
+| Words over a held moment | static text `frozen` |
 | Delay map key | identifier `legend` |
 | Picture | identifier `picture` |
 
@@ -78,7 +84,7 @@ Everything goes to `build/evidence/`, which Git ignores. `tools/verify.sh` leave
 
 - `test` leaves `build/evidence/<class>-<method>/` with every picture the test kept, plus the result bundle and the log.
 - `shot NAME` saves `build/evidence/NAME.png`.
-- `files` lists the clips the app holds. A clip stays there until it is in Photos or deleted.
+- `files` lists the clips and photos the app holds. Each stays there until it is in Photos or deleted.
 
 Look at the pictures. A passing test proves that a button exists, not that the room looks right. For a change to a control, keep a picture before and after the tap. For recording, also check the side effect with `files`.
 

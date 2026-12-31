@@ -117,8 +117,13 @@ import Testing
     @Test func withoutArgumentsTheSpecHolds() throws {
         let plain = try services([:])
         #expect(plain.tolerance == HitTolerance(base: 0.1, gain: 1.5))
-        #expect(!plain.smoothedDepth && !plain.showsStats)
+        #expect(!plain.smoothedDepth && !plain.showsStats && plain.effects.isEmpty)
         #expect(plain.demoCamera.pose(at: 3) == CameraPath.still.pose(at: 0))
+    }
+
+    @Test func theEffectsAreReadByName() throws {
+        #expect(try services(["effects": "redShift"]).effects == .redShift)
+        #expect(try services(["effects": "headlight,splitColours"]).effects == [.headlight, .splitColours])
     }
 
     @Test func theTuningArgumentsAreRead() throws {

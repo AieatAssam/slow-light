@@ -8,7 +8,7 @@ Live iPhone camera that shows the room as if light travelled at about 2 m/s. Eac
 - Swift 6, SwiftUI, ARKit, Metal. No third-party dependencies.
 - iOS 17+, portrait, iPhone with LiDAR (Pro models). Other iPhones get Demo mode (section 7).
 - Everything stays on device. Camera permission at launch, Photos add-only permission on first save.
-- Describe it as "finite light delay". It does not model Doppler shift, aberration or length contraction, so never call it a relativity simulator.
+- Describe it as "finite light delay". Three light effects can be added to the delay: red shift, headlight and split colours. They are off at launch, simplified and exaggerated. The app does not model aberration, length contraction or time dilation, so never call it a relativity simulator.
 
 ## 2. Core algorithm
 
@@ -72,10 +72,18 @@ Allocate 152 slices once. Lock c to 1 m/s or faster.
 
 One full-screen view, with controls that fade after 3 seconds.
 
-- **Speed of light:** log slider, 1 to 20 m/s plus "Real". Default 2.
-- **Pulse:** a static room looks normal, which reads as broken. This button sends a virtual flash from the phone. The shell lights surfaces at `2 * distance / c` (out and back), so the user sees it cross the room.
+- **Speed of light:** log slider, 1 to 20 m/s plus "Real". Default 2. Words beside it name something about as fast, such as "a brisk walk".
+- **Pulse:** a static room looks normal, which reads as broken. This button sends a virtual flash from the phone. The shell lights surfaces at `2 * distance / c` (out and back), so the user sees it cross the room. Touching and holding a place on the picture sends the flash from there.
+- **Photo:** the composited picture to Photos, also while recording or frozen.
 - **Record:** composited video to Photos using `AVAssetWriter`. No audio.
-- **Delay map:** toggle that tints pixels by age, with a legend in seconds.
+- **Freeze:** holds the moment. The speed and the effects still change how it looks.
+- **Effects:** a panel of switches.
+  - **Delay map** tints pixels by age, with a legend in seconds.
+  - **Red shift** shifts the colour of things towards red as they move away and towards blue as they come closer.
+  - **Headlight** darkens things as they move away and brightens them as they come closer.
+  - **Split colours** lets red outrun green and green outrun blue, so what moves gets coloured edges.
+- **Try this:** a list of experiments. Choosing one applies its settings and shows its instruction.
+- **Timer:** waits 3 or 10 seconds before a photo or a recording. It shows the seconds and ticks, because the person in the picture cannot see the screen. The sound obeys the silent switch.
 - **While filling:** a small countdown until history reaches `dmax / c`.
 
 First run, three lines: "Prop up your phone. Stand 4 metres away. Wave." Below: "You will see it two seconds later."
@@ -100,9 +108,9 @@ SlowLight/
   App/         entry point, permissions
   Capture/     FrameSource, ARKitSource, SyntheticSource
   History/     HistoryRing
-  Render/      March.metal, Composite.metal, Pulse.metal, Renderer
-  Reference/   CPU marcher in plain Swift
-  Record/      VideoRecorder
+  Render/      March.metal, Recession.metal, Composite.metal, Renderer
+  Reference/   CPU marcher and light effects in plain Swift
+  Record/      VideoRecorder, PhotoWriter
   UI/
 SlowLightTests/
 ```

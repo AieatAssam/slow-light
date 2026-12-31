@@ -9,11 +9,13 @@ struct RootView: View {
     @State private var controlsShown = true
     @State private var dragging = false
     @State private var touches = 0
+    @State private var flashes = 0
+    @State private var panel: ControlPanel?
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            LiveView(attach: model.attach)
+            LiveView(attach: model.attach, onHold: flash)
                 .ignoresSafeArea()
                 .onTapGesture { touches += 1 }
                 .accessibilityElement()
@@ -21,21 +23,30 @@ struct RootView: View {
                 .accessibilityHidden(!showsPicture)
                 .accessibilityIdentifier("picture")
             VStack(spacing: 0) {
-                if case .unsaved(let clip, let reason) = model.recording {
+                if let unsavedPanel {
                     // The words over the picture would leave too little room for large text.
                     if showsPicture { Spacer(minLength: 0) } else { fullMessage }
-                    UnsavedClipPanel(
-                        clip: clip, reason: reason, othersWaiting: model.waitingClips.count,
-                        retry: { model.send(.retry) }, keep: { model.send(.keptForLater) },
-                        delete: { model.send(RecordingEvent.dismissed) }
-                    )
-                    .background { barBackground }
-                    // At the largest text there is room for one of the two. The message is back once the clip is dealt with.
-                    .layoutPriority(1)
+                    unsavedPanel
+                        .background { barBackground }
+                        // At the largest text there is room for one of the two. The message is back once the file is dealt with.
+                        .layoutPriority(1)
                 } else {
                     fullMessage
-                    if showsPicture, controlsShown { controls.transition(.opacity) }
+                    if showsPicture, controlsShown {
+                        controls.transition(.opacity)
+                            // At the largest text half the screen shows one line of the list.
+                            .layoutPriority(panel == .experiments ? 1 : 0)
+                    }
                 }
+            }
+        }
+        .overlay {
+            if !reduceMotion {
+                Color.white.ignoresSafeArea().phaseAnimator([0, 0.8], trigger: model.photos.count) { white, opacity in
+                    white.opacity(opacity)
+                } animation: { $0 > 0 ? .linear(duration: 0.05) : .easeOut(duration: 0.35) }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
         }
         .foregroundStyle(.white)
@@ -53,6 +64,10 @@ struct RootView: View {
             default: break
             }
         }
+        // The flash is seen only once its light has come back, up to seconds later.
+        .sensoryFeedback(.impact, trigger: flashes)
+        .sensoryFeedback(.impact, trigger: model.photos.count)
+        .onChange(of: showsPicture) { panel = nil }
         .task(id: Hold(isHeld: controlsHeld, touches: touches)) {
             withAnimation(.easeOut(duration: 0.15)) { controlsShown = true }
             guard !controlsHeld, let wait = model.controlsFadeAfter, (try? await Task.sleep(for: wait)) != nil else { return }
@@ -74,6 +89,14 @@ struct RootView: View {
 
     private var controlsHeld: Bool {
         voiceOver || switchControl || dragging || model.recording != .idle || !showsPicture
+            || panel != nil || model.timer.countdown != nil
+    }
+
+    private func flash(at place: CGPoint) {
+        guard showsPicture, model.canPulse else { return }
+        touches += 1
+        flashes += 1
+        model.firePulse(at: place)
     }
 
     private var showsPicture: Bool {
@@ -94,6 +117,23 @@ struct RootView: View {
             : "\(place). Things 5 metres away appear \(model.speed.fillTime.inSeconds) late."
     }
 
+    /// One at a time, the clip first, and none during a countdown, because it takes the place of the button that cancels. A
+    /// photo waits until a recording is over and its result has been read: the panel also takes the place of the button that
+    /// stops it, and must not turn into the clip's panel under a finger.
+    private var unsavedPanel: UnsavedPanel? {
+        guard model.timer.countdown == nil else { return nil }
+        if case .unsaved(let clip, let reason) = model.recording {
+            return UnsavedPanel(
+                kind: "clip", file: clip, reason: reason, othersWaiting: model.waitingClips.count,
+                retry: { model.send(.retry) }, keep: { model.send(.keptForLater) },
+                delete: { model.send(RecordingEvent.dismissed) })
+        }
+        guard model.recording == .idle, let photo = model.photos.unsaved.first else { return nil }
+        return UnsavedPanel(
+            kind: "photo", file: photo.file, reason: photo.reason, othersWaiting: model.photos.unsaved.count - 1,
+            retry: model.photos.retry, keep: model.photos.keepForLater, delete: model.photos.delete)
+    }
+
     private var fullMessage: some View { message.frame(maxWidth: .infinity, maxHeight: .infinity) }
 
     @ViewBuilder private var message: some View {
@@ -105,17 +145,31 @@ struct RootView: View {
             FirstRunCard(start: { model.send(.dismissedFirstRun) }, startDemo: { model.send(.choseDemo) })
         case .filling, .running:
             VStack(spacing: 10) {
-                if model.state.stage == .live(.demo), controlsShown { demoCaption.layoutPriority(1) }
+                if let experiment = model.experiment, panel == nil, model.timer.countdown == nil {
+                    ExperimentCard(words: model.words(for: experiment), close: model.closeExperiment).layoutPriority(1)
+                }
+                if showsDemoCaption { demoCaption.layoutPriority(1).allowsHitTesting(false) }
                 Spacer(minLength: 0)
                 Group {
                     notice
                     if model.delayMap { DelayLegend(speed: model.speed) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
+                .allowsHitTesting(false)
             }
             .padding(.vertical, 12)
-            .allowsHitTesting(false)
+            // With nothing to say the stack is as narrow as nothing, and so would the number be.
+            .frame(maxWidth: .infinity)
+            .overlay {
+                if let countdown = model.timer.countdown { CountdownNumber(seconds: countdown.seconds).allowsHitTesting(false) }
+            }
         }
+    }
+
+    /// One thing is explained at a time, and the rest of the room is for the picture.
+    private var showsDemoCaption: Bool {
+        model.state.stage == .live(.demo) && controlsShown && panel == nil && !model.delayMap && !model.isFrozen
+            && model.timer.countdown == nil && model.experiment == nil
     }
 
     /// Left out where it does not fit, because half a sentence helps nobody.
@@ -130,8 +184,19 @@ struct RootView: View {
         switch model.recording {
         case .saved: Text("Saved to Photos").caption()
         case .failed(let reason): Text(reason).caption()
-        default:
-            if model.readout.notice == .holdSteady {
+        default: photoNotice
+        }
+    }
+
+    @ViewBuilder private var photoNotice: some View {
+        switch model.photos.state {
+        case .saved: Text("Saved to Photos").caption()
+        case .kept: Text("Your photo is not in Photos yet").caption()
+        case .failed(let reason): Text(reason).caption()
+        case .idle, .taking:
+            if model.isFrozen {
+                Text(model.frozenWords).caption().accessibilityIdentifier("frozen")
+            } else if model.readout.notice == .holdSteady {
                 Text("Hold steady while your iPhone finds its place").caption()
             } else if case .filling(let remaining) = model.screen {
                 Text("Light from 5 m arrives in \(remaining, format: .number.precision(.fractionLength(1))) s")
@@ -150,7 +215,7 @@ struct RootView: View {
     }
 
     private var controls: some View {
-        ControlsView(model: model) { dragging = $0 }
+        ControlsView(model: model, panel: $panel) { dragging = $0 }
             .simultaneousGesture(TapGesture().onEnded { touches += 1 })
             .background { barBackground }
     }

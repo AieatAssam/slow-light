@@ -15,7 +15,8 @@ Do them in order. Stop at the first of checks 1 to 4 that fails, because the lat
 | `-epsBase 0.1` | Metres of slack for depth noise. 0.1 is the normal value |
 | `-epsGain 1.5` | Slack for the time between two frames. 1.5 is the normal value |
 | `-smoothedDepth YES` | Uses ARKit's depth averaged over time |
-| `-fresh YES` | Shows the first run again, and forgets a clip that waits to be saved |
+| `-effects redShift,headlight,splitColours` | Turns on any of the three light effects at launch |
+| `-fresh YES` | Shows the first run again, and deletes a photo or clip that waits to be saved |
 | `-thermal critical` | Acts as if the phone were too hot |
 | `-photos denied` | Acts as if Photos had been refused |
 
@@ -24,7 +25,7 @@ Do them in order. Stop at the first of checks 1 to 4 that fails, because the lat
 Prop the phone up, upright. Use `-stats YES`.
 
 1. **Orientation of the picture.** Look at a room with writing in it. It is upright and not mirrored.
-2. **Orientation of the depth.** Turn on Delay map. Hold a hand at the left edge, then at the top. The near colour appears where the hand is.
+2. **Orientation of the depth.** Tap Effects, switch on Delay map and tap Done. Hold a hand at the left edge, then at the top. The near colour appears where the hand is.
    If it appears elsewhere, depth is turned against colour. Stop there.
 3. **The delay.** At 2.0 m/s, stand 4 m away and wave. The wave appears about 2 s later. Then hold a hand 0.5 m from the phone. It lags about
    0.25 s. A second person with a stopwatch, or a film of both with another phone, is accurate enough.
@@ -82,3 +83,32 @@ Prop the phone up, upright. Use `-stats YES`.
 21. **Reduce Motion and larger text.** Turn on each in Settings. The pulse becomes a wide soft band. No text is cut off.
 22. **Icon.** On the Home Screen, touch and hold, choose Edit > Customise, and look at Dark, Clear and Tinted. The icon stays readable.
 23. **Name.** In App Store Connect, check that "Slow Light" is free.
+
+## Phase 5: light effects, photos and the timer
+
+Prop the phone up. Use `-stats YES`. Checks 24 to 28 need a second person.
+
+24. **Still things keep their colour.** At 2.0 m/s switch on Red shift and Headlight. Look at an empty room, then at a person who stands still 1, 2, 3 and 4 m away.
+    Neither may flicker or take on colour. Speeds under 0.12 m/s count as noise, and full colour starts at 0.24 m/s. If a still person is
+    coloured, note the distance, compare `-smoothedDepth YES`, and raise `deadZone` in `Recession.swift` and `Recession.metal`.
+25. **Red shift.** Ask the person to walk away from the phone and back, about 1 m a second. Do it with the slider at 1.0, 2.0 and 5.0 m/s. Their colours shift towards red on the way out and
+    towards blue on the way back, and the colour is weaker at 5.0. It covers the whole body, without holes or a ring in the old colour. At 1.0 m/s somebody who
+    comes closer as fast as the light is not seen until they arrive. That is right. A step sideways gives next to no colour.
+26. **Headlight.** Repeat check 25 with only Headlight on. The person is darker on the way out and brighter on the way back. The face does not turn plain white.
+27. **Split colours.** At 1.0, 2.0 and 5.0 m/s, ask the person to wave both arms 3 m away. The arms have coloured edges, wider with slower light. What stands still has none.
+    Tap Pulse. The band of light is coloured, with red in front.
+28. **Every experiment.** Tap Try this and do all seven with real people, exactly as each text says. Note every one whose text does not match what you see. In "Race the light" the
+    flash catches the walker, and catches the runner only after they stop.
+29. **Speed and heat with the most work.** Switch on all three light effects at 1.0 m/s. Record for 5 minutes and take a photo every 30 s. The line stays near 30 fps, dropped frames hardly
+    rise, and memory stays under 400 MB. Note when the line says "serious". Play the clip. It has no jumps where the photos were taken.
+30. **Touch and hold.** Hold a finger on a far corner. The phone taps back at once, and later a flash spreads from that corner. Turn the phone a little meanwhile. The flash
+    stays at its place in the room. A short tap sends no flash.
+31. **Freeze.** After 6 s of live picture tap Freeze, and drag the slider between 1.0 and 20 m/s for 10 s. The picture follows the finger without hitches. Switch each effect on and off.
+    Then walk away with the phone. The held picture does not change. Tap Unfreeze. The picture fills again.
+32. **Photo colour.** Photograph a scene with a strong red and a strong green thing. Compare the photo in Photos with the frozen picture on the same screen. The colours match.
+    The photo is upright, has the edges of the screen and shows no controls.
+33. **Photos refused.** Delete the app, install it again, take a photo and refuse Photos. The photo is kept, with Share, Open Settings, Keep it for later and Delete offered.
+    Allow Photos in Settings and come back. The photo is saved. Then refuse again, and take a photo while recording. The offer waits until the recording ends.
+34. **Timer sound.** Set the timer to 3 s, tap Photo and stand 4 m away. You hear three ticks and then a higher, longer sound as the photo is taken. Repeat with Record and with 10 s.
+    Set the phone to silent and repeat. You hear nothing, and the photo is still taken. Set it back, play music and repeat. The music does not stop or get quieter.
+    Note whether the ticks can be heard at half of the ringer volume. If not, change the pitch or length in `tools/sound/make_sounds.swift`.

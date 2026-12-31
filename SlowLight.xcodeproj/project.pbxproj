@@ -241,7 +241,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Slow Light shows your camera view with a finite light delay. Nothing leaves your iPhone.";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Slow Light saves the videos you record to your photo library.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Slow Light saves the photos you take and the videos you record to your photo library.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -262,7 +262,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Slow Light shows your camera view with a finite light delay. Nothing leaves your iPhone.";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Slow Light saves the videos you record to your photo library.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Slow Light saves the photos you take and the videos you record to your photo library.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;

@@ -8,8 +8,19 @@ import UIKit
     private(set) var readout = EngineReadout()
     /// Clips from earlier recordings that have not been offered since the app was opened.
     private(set) var waitingClips: [URL] = []
-    var speed = SpeedOfLight.standard { didSet { engine.settings.speed = speed } }
+    let photos: PhotoTaker
+    let timer: ShotTimer
+    var speed = SpeedOfLight.standard {
+        didSet {
+            engine.settings.speed = speed
+            // The instruction names the delay at its own speed. Over a held moment it may tell the user to change the speed.
+            if let experiment, speed != experiment.speed, !isFrozen { self.experiment = nil }
+        }
+    }
     var delayMap = false { didSet { engine.settings.delayMap = delayMap } }
+    var effects = LightEffects() { didSet { engine.settings.effects = effects } }
+    /// The one whose instruction is on the screen.
+    private(set) var experiment: Experiment?
     var reduceMotion = false { didSet { engine.settings.reduceMotion = reduceMotion } }
 
     @ObservationIgnored private let services: SystemServices
@@ -25,15 +36,21 @@ import UIKit
     var hasDepthCamera: Bool { services.hasDepthCamera() }
     var controlsFadeAfter: Duration? { services.controlsFadeAfter }
     var stats: EngineStats { engine.stats }
+    var isDrawing: Bool { engine.isDrawing }
 
     init(services: SystemServices, recorder: VideoRecorder = VideoRecorder()) throws {
         guard let queue = MTLCreateSystemDefaultDevice()?.makeCommandQueue() else { throw RenderError.outOfResources }
         self.services = services
         self.queue = queue
         self.recorder = recorder
-        engine = try Engine(queue: queue)
+        let engine = try Engine(queue: queue)
+        self.engine = engine
+        timer = ShotTimer(services: services)
+        photos = PhotoTaker(services: services) { try await engine.takePhoto() }
         engine.settings.speed = speed
         engine.settings.tolerance = services.tolerance
+        effects = services.effects
+        engine.settings.effects = effects
         engine.onReadout = { [weak self] in self?.readout = $0 }
         engine.onSourceEvent = { [weak self] event in
             switch event {
@@ -43,6 +60,7 @@ import UIKit
             case .frame, .trackingLimited, .exposureLocked: break
             }
         }
+        photos.onWorkChange = { [weak self] in self?.keepRunningInBackground() }
         // The phone reports changes only to an app that has read the state before it registers.
         _ = services.thermalState()
         NotificationCenter.default.addObserver(
@@ -67,6 +85,7 @@ import UIKit
                 if let kept = await recover(clip), isNew(kept) { waitingClips.append(kept) }
                 offerNextClip()
             }
+            photos.offerWaiting()
         }
     }
 
@@ -86,8 +105,9 @@ import UIKit
         return try? services.clips.keep(clip)
     }
 
+    /// Not during a countdown: a clip on its way to Photos would keep the recording from starting.
     private func offerNextClip() {
-        guard recording == .idle, !waitingClips.isEmpty else { return }
+        guard recording == .idle, timer.countdown == nil, !waitingClips.isEmpty else { return }
         send(.foundClip(waitingClips.removeFirst()))
     }
 
@@ -98,6 +118,7 @@ import UIKit
         // Also called when a system question goes away.
         guard wasAway else { return }
         waitingClips += services.clips.waiting().filter(isNew)
+        photos.offerWaiting()
         // Trying again in vain would close a share sheet that is still open.
         if services.photos.isAllowed() { send(.cameBackToApp) } else { offerNextClip() }
     }
@@ -106,7 +127,61 @@ import UIKit
 
     func announce(_ words: String) { services.announce(words) }
 
-    func firePulse() { engine.firePulse() }
+    var canPulse: Bool { speed != .real && !isFrozen }
+
+    /// From the phone, or from what the picture shows at a place in 0...1.
+    func firePulse(at place: CGPoint? = nil) { engine.firePulse(at: place) }
+
+    /// A held moment has nobody to wait for.
+    func pressPhoto() {
+        guard !isFrozen else { return photos.take() }
+        timer.press(.photo) { [weak self] in
+            self?.photos.take()
+            self?.offerNextClip()
+        }
+        offerNextClip()
+    }
+
+    func pressRecord() {
+        guard recording.canStart else { return send(.toggle) }
+        guard !isFrozen else { return }
+        timer.press(.recording) { [weak self] in if self?.recording.canStart == true { self?.send(.toggle) } }
+        offerNextClip()
+    }
+
+    var isFrozen: Bool { readout.isFrozen }
+    var canFreeze: Bool {
+        isFrozen || screen == .running && !recording.needsLivePicture && timer.countdown == nil
+    }
+
+    func toggleFreeze() {
+        guard canFreeze else { return }
+        engine.setFrozen(!isFrozen)
+        if isFrozen { announce(frozenWords) }
+    }
+
+    /// Lets go of a held moment, because its instruction is about what happens next.
+    func choose(_ new: Experiment) {
+        if isFrozen { toggleFreeze() }
+        speed = new.speed
+        effects = new.effects
+        delayMap = new.delayMap
+        experiment = new
+        announce(words(for: new))
+    }
+
+    func words(for experiment: Experiment) -> String {
+        state.stage == .live(.demo) ? experiment.inDemo : experiment.instruction
+    }
+
+    func closeExperiment() { experiment = nil }
+
+    /// The history can be too short for a slower light than it was held at.
+    var frozenWords: String {
+        speed.fillTime - readout.span > 0.05
+            ? "This moment is held. Light this slow has not come from the dark parts yet."
+            : "This moment is held. The slider and the effects still change it."
+    }
 
     func send(_ event: AppEvent) {
         for effect in reduce(&state, event) { perform(effect) }
@@ -117,10 +192,12 @@ import UIKit
     }
 
     func send(_ event: RecordingEvent) {
+        // A held moment has no frames to film.
+        if event == .toggle, isFrozen { return }
         let before = recording
         let effects = reduce(&recording, event)
         if recording != before { sayResult() }
-        keepRunningInBackground(recording.isWorking)
+        keepRunningInBackground()
         for effect in effects { perform(effect) }
         offerNextClip()
     }
@@ -160,6 +237,7 @@ import UIKit
         case .stop:
             engine.stop()
         case .stopRecording:
+            timer.cancel()
             send(.stop)
         case .saveFirstRunSeen:
             services.saveFirstRunSeen()
@@ -216,7 +294,9 @@ import UIKit
         }
     }
 
-    /// Leaving the app ends a recording, and the clip still has to be written and saved.
+    /// Leaving the app ends a recording, and the clip still has to be written and saved. So does a photo.
+    private func keepRunningInBackground() { keepRunningInBackground(recording.isWorking || photos.isWorking) }
+
     private func keepRunningInBackground(_ needed: Bool) {
         if needed, backgroundTask == .invalid {
             backgroundTask = services.beginBackgroundTask { [weak self] in self?.keepRunningInBackground(false) }

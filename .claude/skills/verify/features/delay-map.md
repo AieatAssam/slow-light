@@ -9,7 +9,7 @@
 
 ## How to get to it (user POV)
 
-- Tap **Delay map** in the control bar. Tap it again to turn it off.
+- Tap **Effects** in the control bar and switch **Delay map** on. **Done** brings the buttons back, and the tint stays.
 
 ## Driving it with drive.sh
 
