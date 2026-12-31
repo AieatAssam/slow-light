@@ -31,9 +31,9 @@ doctor)
 	check(){ if [ -n "$2" ]; then echo "ok      $1: $2"; else echo "MISSING $1: $3"; bad=1; fi; }
 	check "simulator" "$(xcrun simctl list devices booted | sed -n "/$udid/s/^ *//p")" "not booted, run launch"
 	check "build" "$(test -d "$app" && plutil -extract CFBundleIdentifier raw "$app/Info.plist")" "run build"
-	check "build is newer than the source" "$(test -d "$app" && test -z "$(find SlowLight -newer "$app/SlowLight" -type f ! -name .DS_Store | head -1)" && echo yes)" "run build"
+	check "build is newer than the source" "$(test -d "$app" && test -z "$(find SlowLight -newer "$app/SlowLight" -newer "$app/default.metallib" -type f ! -name .DS_Store | head -1)" && echo yes)" "run build"
 	installed=$(xcrun simctl get_app_container "$udid" $id 2>/dev/null || true)
-	check "installed app is this build" "$(test -n "$installed" && cmp -s "$installed/SlowLight" "$app/SlowLight" && echo yes)" "run launch"
+	check "installed app is this build" "$(test -n "$installed" && cmp -s "$installed/SlowLight" "$app/SlowLight" && cmp -s "$installed/default.metallib" "$app/default.metallib" && echo yes)" "run launch"
 	check "process" "$(xcrun simctl spawn "$udid" launchctl list 2>/dev/null | sed -n "/UIKitApplication:$id/s/[[:space:]].*//p")" "not running, run launch"
 	exit $bad;;
 launch)
