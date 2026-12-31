@@ -7,16 +7,36 @@ on:
 
 jobs:
   verify:
-    runs-on: xcode-27 # same Xcode as the release jobs; macos-latest still has Xcode 26
-    timeout-minutes: 45
+    # The iPhone simulators on the xcode-27 machine hang or run too slowly for tests that depend on real time
+    # (github.com/actions/runner-images/issues/15609). release.yml still builds the app with Xcode 27.
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
       - name: Install Metal toolchain
         run: xcrun -sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
+      - name: Start a simulator and let it settle
+        timeout-minutes: 20
+        run: |
+          udid=$(xcrun simctl list devices available --json \
+            | jq -r '[.devices | to_entries[] | select(.key | endswith("iOS-26-5")) | .value[] | select(.name | test("iPhone.* Pro$"))][0].udid // empty')
+          test -n "${udid}" || { echo "No iPhone Pro simulator with iOS 26.5"; exit 1; }
+          echo "SIMULATOR_UDID=${udid}" >> "${GITHUB_ENV}"
+          xcrun simctl bootstatus "${udid}" -b
+          # It keeps the machine busy for some minutes after it has started. Wait at most ten.
+          for _ in $(seq 40); do
+            load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
+            [ "${load}" -ge 100 ] || break
+            sleep 15
+          done
+          echo "Load ${load}"
       - name: Run unit and UI tests in the simulator
+        timeout-minutes: 35 # ends before the job does, so that the log below is still uploaded
         run: sh tools/verify.sh
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: failure() || cancelled()
         with:
           name: verify
           path: build/verify
