@@ -74,7 +74,10 @@ struct UnsavedPhoto: Equatable {
 
     func delete() { takeFirstUnsaved().map(services.photoFolder.delete) }
 
-    private func takeFirstUnsaved() -> URL? { unsaved.isEmpty ? nil : unsaved.removeFirst().file }
+    private func takeFirstUnsaved() -> URL? {
+        if state == .kept { show(.idle) }
+        return unsaved.isEmpty ? nil : unsaved.removeFirst().file
+    }
 
     private func save(_ photo: URL) async {
         saving.insert(photo.lastPathComponent)

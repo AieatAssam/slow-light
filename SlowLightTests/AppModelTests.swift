@@ -17,6 +17,7 @@ import UIKit
     private(set) var thermalReads = 0
     let recorder = VideoRecorder()
     var photosAnswer: (any Error)?
+    var saveTakes = Duration.zero
     var second = Duration.milliseconds(60)
     var cameraFailure: (any Error)?
     private(set) var cameraStarts = 0
@@ -60,8 +61,9 @@ import UIKit
         return try AppModel(services: services, recorder: recorder)
     }
 
-    private func save(_ clip: URL) throws {
+    private func save(_ clip: URL) async throws {
         saved.append(try Data(contentsOf: clip))
+        try await Task.sleep(for: saveTakes)
         if let photosAnswer { throw photosAnswer }
     }
 

@@ -43,5 +43,34 @@ extension GPUTests {
             model.closeExperiment()
             #expect(model.experiment == nil && model.effects == .splitColours, "what it set stays")
         }
+
+        /// It says how late things are at its own speed.
+        @Test func theInstructionGoesWhenAnotherSpeedMakesItUntrue() async throws {
+            let phone = try FakePhone()
+            let model = try phone.makeModel()
+            model.launch()
+            let jump = try #require(Experiment.all.last)
+            model.choose(jump)
+            try await phone.camera.play(frames(0...0.4))
+            model.speed = .finite(5)
+            #expect(model.experiment == nil)
+            model.speed = .finite(20)
+            model.choose(jump)
+            model.speed = jump.speed
+            #expect(model.experiment == jump)
+        }
+
+        @Test func overAHeldMomentTheInstructionStaysAsTheSpeedChanges() async throws {
+            let phone = try FakePhone()
+            let model = try phone.makeModel()
+            model.launch()
+            let jump = try #require(Experiment.all.last)
+            model.choose(jump)
+            try await phone.camera.play(frames(0...3))
+            model.toggleFreeze()
+            #expect(model.isFrozen)
+            model.speed = .finite(5)
+            #expect(model.experiment == jump)
+        }
     }
 }

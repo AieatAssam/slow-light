@@ -81,6 +81,31 @@ extension GPUTests {
             AudioServicesDisposeSystemSoundID(id)
         }
 
+        /// Of two clips left from earlier, the second is due while the timer runs.
+        @Test(arguments: [false, true]) func anEarlierClipWaitsForTheCountdown(_ cancelled: Bool) async throws {
+            let phone = try FakePhone()
+            defer { phone.cleanUp() }
+            phone.second = .seconds(1.5)
+            for byte in [UInt8(1), 2] {
+                let clip = try phone.clips.startClip()
+                try Data([byte]).write(to: clip)
+                _ = try phone.clips.keep(clip)
+            }
+            let model = try phone.makeModel()
+            model.launch()
+            #expect(try await eventually { model.recording == .saved })
+            phone.saveTakes = .seconds(60)
+            model.timer.length = .three
+            model.pressRecord()
+            #expect(try await eventually { model.recording == .idle })
+            if cancelled {
+                model.pressRecord()
+                #expect(phone.clips.waiting().count == 1 && model.recording.clip != nil, "its turn comes when the timer stops")
+            } else {
+                #expect(try await eventually { model.isRecording })
+            }
+        }
+
         enum End: CaseIterable { case background, interruption, heat, failure, demo }
 
         @Test(arguments: End.allCases) func whatEndsTheLivePictureCancelsIt(_ end: End) async throws {

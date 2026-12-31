@@ -455,8 +455,12 @@ the end of a freeze make it throw, and so does a second without a picture, as wh
   display the live picture may have been more saturated before.
 - `PhotoTaker` writes the file before it asks Photos, for the reason that clips have, into a `ClipFolder` of its own, and deletes it once
   Photos has it. What Photos refused is offered like a clip, tried again at launch and, once allowed, on a return to the app.
-- The panel for a refused photo waits until a recording is over and its clip saved or refused. It takes the place of the button that stops the
-  recording, and must not turn into the clip's panel under a finger. A line says that the photo is kept.
+- The panel for a refused photo waits until a recording is over, its clip saved or refused, and its result read. It takes the place of the
+  button that stops the recording, and must not turn into the clip's panel under a finger. A line says that the photo is not in Photos yet.
+- No panel comes up during a countdown, because it would take the place of the button that cancels. Clips from earlier wait too, because a clip
+  on its way to Photos would keep a timed recording from starting.
+- An experiment's instruction goes when the speed changes, because it says how late things are. Over a held moment it stays, because it may ask
+  for just that.
 - The screen blinks white when the picture is taken, not when the button is pressed, and the phone taps. With Reduce Motion it only taps.
 - A photo keeps the app running in the background until it is saved, as a clip does, under the one background task they share.
 

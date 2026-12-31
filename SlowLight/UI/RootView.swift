@@ -117,16 +117,18 @@ struct RootView: View {
             : "\(place). Things 5 metres away appear \(model.speed.fillTime.inSeconds) late."
     }
 
-    /// One at a time, the clip first. A photo waits until a recording is over and its clip saved: the panel takes the place
-    /// of the button that stops it, and must not turn into the clip's panel under a finger.
+    /// One at a time, the clip first, and none during a countdown, because it takes the place of the button that cancels. A
+    /// photo waits until a recording is over and its result has been read: the panel also takes the place of the button that
+    /// stops it, and must not turn into the clip's panel under a finger.
     private var unsavedPanel: UnsavedPanel? {
+        guard model.timer.countdown == nil else { return nil }
         if case .unsaved(let clip, let reason) = model.recording {
             return UnsavedPanel(
                 kind: "clip", file: clip, reason: reason, othersWaiting: model.waitingClips.count,
                 retry: { model.send(.retry) }, keep: { model.send(.keptForLater) },
                 delete: { model.send(RecordingEvent.dismissed) })
         }
-        guard !model.recording.needsLivePicture, !model.recording.isWorking, let photo = model.photos.unsaved.first else { return nil }
+        guard model.recording == .idle, let photo = model.photos.unsaved.first else { return nil }
         return UnsavedPanel(
             kind: "photo", file: photo.file, reason: photo.reason, othersWaiting: model.photos.unsaved.count - 1,
             retry: model.photos.retry, keep: model.photos.keepForLater, delete: model.photos.delete)
@@ -189,7 +191,7 @@ struct RootView: View {
     @ViewBuilder private var photoNotice: some View {
         switch model.photos.state {
         case .saved: Text("Saved to Photos").caption()
-        case .kept: Text("Your photo is kept until the recording ends").caption()
+        case .kept: Text("Your photo is not in Photos yet").caption()
         case .failed(let reason): Text(reason).caption()
         case .idle, .taking:
             if model.isFrozen {

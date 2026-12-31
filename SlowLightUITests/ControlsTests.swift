@@ -215,7 +215,7 @@ import XCTest
         let stop = app.buttons["Stop recording"]
         XCTAssertTrue(stop.waitForExistence(timeout: 5))
         app.buttons["Photo"].tap()
-        XCTAssertTrue(app.staticTexts["Your photo is kept until the recording ends"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Your photo is not in Photos yet"].waitForExistence(timeout: 5))
         XCTAssertTrue(stop.isHittable)
         keepScreenshot("photo-kept-while-recording")
         stop.tap()
@@ -231,6 +231,21 @@ import XCTest
         keepScreenshot("photo-refused")
         app.buttons["Delete the photo"].tap()
         XCTAssertTrue(app.buttons["Photo"].waitForExistence(timeout: 2))
+    }
+
+    func testTheTimerCanBeCancelledAfterPhotosRefusedAClip() {
+        let app = launchDemo("-photos", "denied")
+        app.buttons["Record"].tap()
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        app.buttons["Self-timer"].tap()
+        app.buttons["Self-timer"].tap()
+        app.buttons["Photo"].tap()
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 2))
+        app.buttons["Stop recording"].tap()
+        let panel = app.staticTexts["Your clip is not in Photos yet"]
+        XCTAssertFalse(panel.waitForExistence(timeout: 3))
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(panel.waitForExistence(timeout: 3))
     }
 
     func testAnExperimentSetsTheSceneAndItsInstructionStaysUntilDismissed() {

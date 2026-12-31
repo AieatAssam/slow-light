@@ -10,7 +10,13 @@ import UIKit
     private(set) var waitingClips: [URL] = []
     let photos: PhotoTaker
     let timer: ShotTimer
-    var speed = SpeedOfLight.standard { didSet { engine.settings.speed = speed } }
+    var speed = SpeedOfLight.standard {
+        didSet {
+            engine.settings.speed = speed
+            // Its words name the delay at its own speed. Over a held moment they tell the user to change the speed.
+            if let experiment, speed != experiment.speed, !isFrozen { self.experiment = nil }
+        }
+    }
     var delayMap = false { didSet { engine.settings.delayMap = delayMap } }
     var effects = LightEffects() { didSet { engine.settings.effects = effects } }
     /// The one whose instruction is on the screen.
@@ -71,7 +77,6 @@ import UIKit
         send(services.startsInDemo ? .choseDemo : .launched(cameraAccess, firstRunSeen: services.firstRunSeen()))
         waitingClips = services.clips.waiting()
         offerNextClip()
-        photos.offerWaiting()
         // Listed now, before a new recording can add its own.
         let cutOff = services.clips.unfinished()
         Task {
@@ -79,6 +84,7 @@ import UIKit
                 if let kept = await recover(clip), isNew(kept) { waitingClips.append(kept) }
                 offerNextClip()
             }
+            photos.offerWaiting()
         }
     }
 
@@ -98,8 +104,9 @@ import UIKit
         return try? services.clips.keep(clip)
     }
 
+    /// Not during a countdown: a clip on its way to Photos would keep the recording from starting.
     private func offerNextClip() {
-        guard recording == .idle, !waitingClips.isEmpty else { return }
+        guard recording == .idle, timer.countdown == nil, !waitingClips.isEmpty else { return }
         send(.foundClip(waitingClips.removeFirst()))
     }
 
@@ -126,7 +133,12 @@ import UIKit
 
     /// A held moment has nobody to wait for.
     func pressPhoto() {
-        if isFrozen { photos.take() } else { timer.press(.photo) { [weak self] in self?.photos.take() } }
+        guard !isFrozen else { return photos.take() }
+        timer.press(.photo) { [weak self] in
+            self?.photos.take()
+            self?.offerNextClip()
+        }
+        offerNextClip()
     }
 
     /// Only the start waits for the timer.
@@ -134,6 +146,7 @@ import UIKit
         guard recording.canStart else { return send(.toggle) }
         guard !isFrozen else { return }
         timer.press(.recording) { [weak self] in if self?.recording.canStart == true { self?.send(.toggle) } }
+        offerNextClip()
     }
 
     var isFrozen: Bool { readout.isFrozen }
