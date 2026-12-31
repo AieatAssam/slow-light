@@ -348,7 +348,7 @@ enum RecordingState: Equatable { case idle, starting, recording(startedAt: Doubl
 ```swift
 struct AppState: Equatable { var stage: Stage; var pauses: Set<PauseReason>; var thermal: ProcessInfo.ThermalState }  // colourScale derives from thermal
 enum Stage: Equatable { case launching, askingCamera, blocked(BlockReason), live(SourceKind, firstRun: Bool) }
-enum BlockReason: Equatable { case unsupported, cameraDenied, cameraFailed(String) }
+enum BlockReason: Equatable { case unsupported, cameraDenied, failed(String) }
 enum SourceKind: Equatable { case camera, demo }
 enum PauseReason: Hashable { case thermal, interrupted, background }
 
@@ -375,14 +375,17 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
     ├ undecided ─▶ askingCamera ─ granted ─▶ live(camera, firstRun) ─ dismissed ─▶ live(camera)
     └ denied ────▶ blocked(cameraDenied) ◀── denied           live(demo) ⇄ live(camera)   choseCamera re-checks capability, permission
 ```
-- The engine runs only when `stage` is `live` and `pauses` is empty. Pauses are a set because heat and a phone call can overlap;
+- **An interruption does not stop the source**: a paused `ARSession` might never report that the interruption ended. The engine clears
+  history at both ends of it and the screen covers the picture. Going to the background, or leaving the camera, drops the pause, because
+  the next run is a new session that reports its own interruptions.
+- Otherwise the engine runs only when `stage` is `live` and `pauses` is empty. Pauses are a set because heat and a phone call can overlap;
   ending one must not cancel the other. Any first pause gives `[stopRecording, stop]`; the last one leaving gives `run`.
 - `.critical` inserts `thermal`; it leaves only at `.fair` or cooler. `.serious` is not a state: it sets `colourScale = .half`.
 - Paused thermal says "Paused to let your phone cool down." Display order: thermal, interrupted, background.
 - Demo is a button on both blocked screens, on the first-run card and in the live controls. `choseDemo` never produces `askCamera`.
 - First run is a card over the live view, so history fills behind it. Demo does not mark it as seen.
 - `SystemServices` (capability, permission, thermal, first-run flag) is a struct of closures. In DEBUG, `LaunchOptions` replaces them:
-  `-source demo -capability none -camera denied -thermal critical -controls pinned`.
+  `-source demo -capability none|lidar -camera denied -thermal critical -controls pinned`.
 - **Controls:** fade after 3 s and return on tap; they never fade while VoiceOver is on. The slider maps x in 0...0.9 to `20^(x/0.9)` m/s and the last
   tenth to `Real`; VoiceOver steps through 1, 2, 3, 5, 10, 20, Real with spoken values. The canvas label is "Live view. Things 5 metres away
   appear 2.5 seconds late". The countdown is announced once at the start and once at the end.

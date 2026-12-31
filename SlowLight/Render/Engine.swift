@@ -64,7 +64,11 @@ struct EngineReadout: Equatable, Sendable {
             } catch {
                 onSourceEvent?(.failed(error.localizedDescription))
             }
-        case .interrupted, .interruptionEnded, .failed:
+        case .interrupted, .interruptionEnded:
+            ring.clear()
+            publish(EngineReadout())
+            onSourceEvent?(event)
+        case .failed:
             onSourceEvent?(event)
         }
     }
