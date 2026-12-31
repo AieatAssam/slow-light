@@ -22,7 +22,8 @@ if [ -z "$udid" ]; then
 fi
 
 status=0
-xcodebuild test -project SlowLight.xcodeproj -scheme SlowLight -destination "platform=iOS Simulator,id=$udid" \
+# caffeinate, because a Mac that sleeps in the middle of a test makes it time out.
+caffeinate -is xcodebuild test -project SlowLight.xcodeproj -scheme SlowLight -destination "platform=iOS Simulator,id=$udid" \
 	-derivedDataPath build/dd -resultBundlePath "$out/tests.xcresult" -parallel-testing-enabled NO \
 	-skip-testing:SlowLightUITests/StoreShots > "$out/xcodebuild.log" 2>&1 || status=$?
 if [ "$status" -ne 0 ]; then

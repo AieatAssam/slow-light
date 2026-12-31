@@ -57,7 +57,7 @@ for size in iphone-6.9 iphone-6.3; do
 	xcrun simctl bootstatus "$udid" -b > /dev/null
 	xcrun simctl status_bar "$udid" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
 		--cellularMode active --cellularBars 4 --operatorName '' --batteryState charged --batteryLevel 100
-	xcodebuild test -project SlowLight.xcodeproj -scheme SlowLight -destination "platform=iOS Simulator,id=$udid" \
+	caffeinate -is xcodebuild test -project SlowLight.xcodeproj -scheme SlowLight -destination "platform=iOS Simulator,id=$udid" \
 		-derivedDataPath build/dd -resultBundlePath "$work/$size.xcresult" -parallel-testing-enabled NO \
 		-only-testing:SlowLightUITests/StoreShots > "$work/$size.log" 2>&1 \
 		|| { echo "FAILED $size: StoreShots did not pass, see $work/$size.log"; bad=1; }

@@ -9,8 +9,8 @@ import XCTest
         defer { continueAfterFailure = false }
         try app.performAccessibilityAudit { issue in
             guard let element = issue.element else { return false }
-            // At the largest text the line about the flash leaves no room for the demo caption, which is then left out whole.
-            if screen == "pulse", element.label.hasPrefix("Demo room."), [.dynamicType, .textClipped].contains(issue.auditType) {
+            // At the largest text these lines leave no room for the demo caption, which is then left out whole.
+            if ["pulse", "hold-steady", "move-slower"].contains(screen), element.label.hasPrefix("Demo room."), [.dynamicType, .textClipped].contains(issue.auditType) {
                 return true
             }
             print("AUDIT \(screen): \(issue.compactDescription): \(element.label)")
@@ -112,6 +112,31 @@ import XCTest
         app.buttons["Delay map"].tap()
         app.buttons["Pulse"].tap()
         keepScreenshot("largest-text-pulse")
+    }
+
+    func testTheMovementNotices() throws {
+        let notices = [
+            (name: "hold-steady", pan: "500", words: "Hold steady while your iPhone finds its place"),
+            (name: "move-slower", pan: "25", words: "Move more slowly for a fuller picture"),
+        ]
+        for notice in notices {
+            let app = launch(demo + ["-pan", notice.pan])
+            XCTAssertTrue(app.staticTexts[notice.words].waitForExistence(timeout: 10))
+            try audit(app, notice.name)
+            app.terminate()
+
+            let large = launch(
+                demo + ["-pan", notice.pan, "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+            let words = large.staticTexts[notice.words]
+            XCTAssertTrue(words.waitForExistence(timeout: 10))
+            large.buttons["Delay map"].tap()
+            XCTAssertTrue(large.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 2))
+            XCTAssertTrue(words.waitForExistence(timeout: 5))
+            XCTAssertLessThanOrEqual(words.frame.maxY, speed(large).frame.minY)
+            XCTAssertGreaterThanOrEqual(words.frame.minY, 0)
+            keepScreenshot("largest-text-\(notice.name)")
+            large.terminate()
+        }
     }
 
     func testUnsavedClip() throws {
