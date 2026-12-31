@@ -160,9 +160,10 @@ extension GPUTests {
         }
 
         /// The camera turns, so a place that did not stay where it is in the room would light the middle at another time.
-        @Test(arguments: [CGPoint(x: 0.5, y: 0.5), CGPoint(x: 0.8, y: 0.8)])
-        func aTouchedPlaceSendsOutTheFlashAndStaysInTheRoom(touch: CGPoint) async throws {
-            let camera = CameraPath.pan(degreesPerSecond: 15, facingForwardAt: 1.6)
+        @Test(arguments: [(0.5, 0.5, 15.0), (0.8, 0.8, 15), (0.2, 0.8, 0)])
+        func aTouchedPlaceSendsOutTheFlashAndStaysInTheRoom(x: Double, y: Double, turning: Double) async throws {
+            let touch = CGPoint(x: x, y: y)
+            let camera = CameraPath.pan(degreesPerSecond: turning, facingForwardAt: 1.6)
             let run = try EngineRun(scene: plainScene { _ in [backdrop(2, grey)] }, camera: camera)
             var last = EngineReadout()
             run.engine.onReadout = { last = $0 }
@@ -203,6 +204,18 @@ extension GPUTests {
             run.engine.settings.speed = .finite(4)
             try await run.play(frames(1.834...2))
             #expect(!last.isPulsing, "a new speed cancels the touch")
+        }
+
+        /// Turning left, the phone has not looked there long enough: the dark band on the leading side.
+        @Test func aTouchInTheDarkBandOfAPanSendsOutNothing() async throws {
+            let run = try EngineRun(
+                scene: plainScene { _ in [backdrop(2, grey)] }, camera: .pan(degreesPerSecond: 15, facingForwardAt: 1.6))
+            var last = EngineReadout()
+            run.engine.onReadout = { last = $0 }
+            try await run.play(frames(0...1.6))
+            run.engine.firePulse(at: CGPoint(x: 0.2, y: 0.8))
+            try await run.play(frames(1.634...1.8))
+            #expect(!last.isPulsing)
         }
 
         @Test func theEngineEndsAPulseWhenItsLightIsBack() async throws {

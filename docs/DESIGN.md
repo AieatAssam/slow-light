@@ -21,7 +21,7 @@ AppModel (reducers, settings) ──RenderSettings──▶ Engine ──EngineR
 | In-flight slots, ARKit buffer lifetime | `Engine` | nothing |
 | Tracking rule | `TrackingGate`, private to `Engine` | `EngineReadout.notice` |
 | App stage, pauses, recording state, speed, delay map | `AppModel` | read-only observation |
-| Active pulse | `Engine` | `readout.pulseReach` |
+| Active pulse, freeze | `Engine` | `readout.isPulsing`, `pulseReach`, `isFrozen` |
 | `ARSession`, motion sensors, exposure lock | `ARKitSource` | `SourceEvent` |
 | `AVAssetWriter` | `actor VideoRecorder` | `RecordingInlet`, result |
 
@@ -235,9 +235,9 @@ enum EngineNotice: Sendable { case holdSteady, moveSlower }
     func beginRecording(into inlet: RecordingInlet, size: CGSize) throws
     func endRecording() async                                  // returns after in-flight video frames are yielded
 }
-@MainActor final class Renderer {                              // stateless apart from pipelines and 3 frame buffers
+@MainActor final class Renderer {                              // stateless apart from pipelines, 3 slots of buffers and a scratch one
     func encodeIngest(_ f: CapturedFrame, into s: SliceRecord, ring: HistoryRing, _ cb: any MTLCommandBuffer)
-    func encodeMarch(_ plan: LayeredPlan, ring: HistoryRing, slot: Int, _ cb: any MTLCommandBuffer) -> any MTLBuffer
+    func encodeMarch(_ plan: LayeredPlan, ring: HistoryRing, slot: Int, _ cb: any MTLCommandBuffer) -> Slot
     func encodeComposite(_ moment: Moment, _ style: CompositeStyle, ring: HistoryRing, slot: Int, to target: any MTLTexture, _ cb: any MTLCommandBuffer)
 }
 ```
@@ -264,7 +264,7 @@ typedef struct { simd_float4x4 sliceFromNow;      // 0
 typedef struct { simd_float4 nowIntrinsics;       // 0
                  simd_float4 sensorFromView;      // 16  2x2, column major
                  simd_float2 sensorOffset;        // 32
-                 uint32_t rowCount, flags;        // 40  flags: delayMap, real, reduceMotion
+                 uint32_t rowCount, flags;        // 40  flags: delayMap, real, reduceMotion, redShift, headlight
                  float dmax, speed, pulseAge, pulseWidth;  // 48  pulseAge < 0 = no pulse
                  float legendSeconds; uint32_t firstRow, layerCount;  // 64
                  simd_float3 pulseOrigin; } FrameUniforms;        // 80, stride 96
@@ -282,7 +282,7 @@ The two composites differ in view transform, so each passes its own `FrameUnifor
 | `ingest_colour` | kernel | source Y, CbCr, linear sampler → ring layer at the slice's scale |
 | `ingest_depth` | kernel | planar, confidence → repaired radial depth layer |
 | `march` | kernel | rows, radialDepth → `MarchTexel` buffer |
-| `recession` | kernel | rows, march buffer, radialDepth → metres per second, a float a texel; only for effects that need it |
+| `recession_mean`, `recession` | kernel | rows, march buffer, radialDepth → metres per second, a float a texel; only for effects that need it |
 | `composite_vertex`, `composite_fragment` | render | march buffer, rows, ring → screen or video |
 | `layout_echo` | kernel, test target only | structs → each field as float |
 
@@ -337,7 +337,7 @@ colour *= smoothstep(0, 0.5, sum of bilinear weights of resolved candidates)   /
   stop cancels it. The button is disabled at `Real`. Reduce Motion: 2.5 times as wide, a dim tint with no brightness spike.
   A touch can fire it from any place. The next march to finish says how far away what is seen there was, and that frame's pose makes it a
   place in the room, which stays put when the phone moves. Until then the touch waits, a frame or two. Where no light has arrived nothing
-  happens. Such a flash ends `|S|/c` later and has no reach, because what it lights lies on an ellipsoid and not at one distance.
+  happens, nor in the dark band on the leading side of a pan. Such a flash ends `|S|/c` later and has no reach, because what it lights lies on an ellipsoid and not at one distance.
   While one from the phone runs a line says how far away the flash lights things, because near the phone there is often nothing in view.
 
 ### Freeze

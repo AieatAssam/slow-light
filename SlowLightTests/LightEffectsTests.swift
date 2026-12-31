@@ -157,7 +157,7 @@ extension GPUTests {
             let changes = plain.pixels.indices.map { simd_reduce_max(simd_abs(plain.rgb($0) - shifted.rgb($0))) }
             let changed = changes.count { $0 > 1.5 / 255 }
             print("DOPPLER noise changes \(changed) of \(changes.count) pixels, by \(changes.max()! * 255) of 255 at most")
-            #expect(changes.max()! < 10.0 / 255 && changed < changes.count / 1000)
+            #expect(changes.max()! < 5.0 / 255 && changed < 50)
         }
     }
 }
