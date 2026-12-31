@@ -11,7 +11,7 @@ Do them in order. Stop at the first of checks 1 to 4 that fails, because the lat
 
 | Switch | What it does |
 |---|---|
-| `-stats YES` | Shows frames a second, dropped frames, memory, heat, tracking and exposure lock, once a second |
+| `-stats YES` | Shows frames a second, dropped frames, memory, heat, tracking, exposure lock and the size of the stored colour, once a second |
 | `-epsBase 0.1` | Metres of slack for depth noise. 0.1 is the normal value |
 | `-epsGain 1.5` | Slack for the time between two frames. 1.5 is the normal value |
 | `-smoothedDepth YES` | Uses ARKit's depth averaged over time |
@@ -53,7 +53,7 @@ Prop the phone up, upright. Use `-stats YES`.
     If iOS does not end the app, the clip is saved when you come back to it.
 12. **Camera refused, then allowed.** Delete and install again, and refuse the camera. The app offers the demo and Settings. Allow it, and the live view starts.
 13. **Ten minutes.** With `-stats YES` and the phone unplugged, run at 1.0 m/s for 10 minutes, 2 of them recording. It stays near 30 fps, and memory stays under 400 MB.
-14. **Heat.** Note what the stats line says about heat during check 13. Colour may get softer when it says "serious". At "critical" the app pauses, says so, and comes back
+14. **Heat.** Note what the stats line says about heat during check 13. When it says "serious", the line also says "colour half", and the picture gets softer. At "critical" the app pauses, says so, and comes back
     when the phone has cooled. `-thermal critical` shows that screen without the heat.
 
 ## Phase 3: in the hand

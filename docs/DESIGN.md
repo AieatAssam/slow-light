@@ -30,7 +30,7 @@ Derived, never stored: filling, countdown, N, eps, colour quality (from thermal 
 ## 1. Modules
 
 ```
-App/        SlowLightApp, AppModel, AppReducer, RecordingReducer, LaunchOptions, SystemServices
+App/        SlowLightApp, AppModel, AppReducer, RecordingReducer, SystemServices
 Capture/    FrameSource, CapturedFrame, FrameClock, FrameDecimator, ARKitSource, ExposureLock, Stillness, SyntheticSource, SyntheticScene
 History/    HistoryRing, SliceRecord, TrackingGate
 Reference/  SpeedOfLight, Camera (conventions, NormalizedIntrinsics), MarchPlan, Marcher, DepthRepair
@@ -359,6 +359,7 @@ enum RecordingState: Equatable { case idle, starting, cancelling, recording(sinc
 - The engine draws a second composite, 1920 high and as wide as the screen's shape makes it (884 on an iPhone 17), into a buffer from a `CVPixelBufferPool` with an allocation threshold of 6.
   The command buffer's completion handler yields it to a `.bufferingOldest(4)` stream.
 - **Nothing waits.** Pool at its threshold, stream full, or writer input not ready: that video frame is dropped and counted.
+- **Shape:** the height is fixed and the width follows the view, taken once when a recording starts. 9:16 is only for an engine without a view.
 - H.264, not HEVC. In the simulator the HEVC encoder took 14 to 42 of 60 frames and H.264 took all 60, so the format that ships is
   the one the tests cover, and it opens anywhere a clip is shared.
 - PTS is `timestamp - first timestamp`. Non-increasing timestamps are skipped, so dropped frames leave a longer frame, not a speed-up.
@@ -367,7 +368,8 @@ enum RecordingState: Equatable { case idle, starting, cancelling, recording(sinc
 - Denied Photos access keeps the file and offers Settings, the share sheet, keeping it for later or deleting it. iOS ends an app when its Photos access changes in
   Settings, so finished clips wait in Application Support (`ClipFolder`) and the next launch tries to save them again (`foundClip`),
   one after another, oldest first. So does a return from the background, with every clip that is neither in hand nor in the queue. A clip that
-  was refused is tried again on that return, and one that Photos failed to save has a "Try again" button instead. While more wait, the panel says how many, or the next panel would look like a dead button.
+  was refused is tried again on that return, and one that Photos failed to save has a "Try again" button instead.
+  While more wait, the panel says how many, or the next panel would look like a dead button.
 - A recording with no frames is `failed`, not an empty file.
 - **Cut off:** the file is written in fragments of 1 s, so what the end of the app or a full disk leaves can be played up to there. Each
   recording has its own file, "Unfinished" and its start time. The next launch lists those files before a recording can start, keeps the
@@ -422,9 +424,10 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
 - First run is a card over the live view, so history fills behind it. Demo does not mark it as seen. The card promises two seconds, so
   the speed goes back to 2 m/s whenever it comes up.
 - **Heat:** `AppModel` reads `thermalState` before it registers for the notification, because NSProcessInfo.h posts none otherwise.
-- `SystemServices` (capability, permission, the camera source, heat, idle timer, background task, first-run flag, Photos) is a struct of closures,
-  and `AppModelTests` puts a `FakePhone` there. In DEBUG, `LaunchOptions` replaces them:
-  `-source demo -capability none|lidar -camera denied -cameraFeed drawn -thermal critical -photos denied -controls pinned -fresh YES`.
+- `SystemServices` (capability, permission, the camera source, heat, idle timer, background task, VoiceOver announcements, first-run
+  flag, Photos) is a struct of closures,
+  and `AppModelTests` puts a `FakePhone` there. In DEBUG, launch arguments replace them:
+  `-source demo -capability none|lidar -camera denied -cameraFeed drawn -thermal critical -photos denied|failing -controls pinned -fresh YES`.
   `-pan 10 -drift 0.1` moves the drawn room's camera to and fro. `-epsBase`, `-epsGain`, `-smoothedDepth YES` and `-stats YES` are for
   tuning on a phone, see DEVICE-CHECKS.md.
   `-cameraFeed drawn` lets the drawn room stand in for camera pictures, so that the simulator can reach the live camera screens.

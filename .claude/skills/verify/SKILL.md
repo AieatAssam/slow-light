@@ -37,6 +37,7 @@ Use a simulator that no other agent is using. The app has one bundle ID, so two 
 | `-cameraFeed drawn` | Lets the drawn room stand in for camera pictures |
 | `-thermal serious`, `-thermal critical` | Stands in for a hot phone |
 | `-photos denied` | Refuses access to Photos |
+| `-photos failing` | Lets Photos fail the first time |
 
 `SlowLight/App/SystemServices.swift` holds the full list.
 
@@ -61,7 +62,7 @@ The command launches the app itself, with the arguments in the test. It runs the
 | Control | How a test finds it |
 |---|---|
 | Speed slider | identifier `speed`. Its value reads "2 metres per second" |
-| Buttons | `Pulse`, `Delay map`, `Record`, `Stop recording`, `Demo`, `Camera`, `Start`, `Try the demo`, `Open Settings`, `Share the clip`, `Delete the clip` |
+| Buttons | `Pulse`, `Delay map`, `Record`, `Stop recording`, `Demo`, `Camera`, `Start`, `Try the demo`, `Try again`, `Open Settings`, `Share the clip`, `Keep it for later`, `Delete the clip` |
 | Countdown | static text `countdown`, only while the picture fills |
 | Delay map key | identifier `legend` |
 | Picture | identifier `picture` |

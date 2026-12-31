@@ -92,6 +92,9 @@ concurrent ingest, and shows nothing new, since the image changes only when a sl
 - *Copy the drawable:* needs `framebufferOnly = false`, ties the file to the screen size and holds drawables longer.
 - *ReplayKit:* records controls, shows a system prompt, and the spec names `AVAssetWriter`.
 - *Actor call per frame through `Task`:* start order is not guaranteed. A stream keeps order and has a bound.
+- *Fragments of 1 s (chosen):* what the end of the app or a full disk leaves can be played, at the cost of a slightly larger file.
+- *One index at the end:* smaller, but a file that is cut off cannot be played at all.
+- *A video of 9:16:* the usual shape, but wider than the screen, so it showed people who were not in the picture.
 - *Waiting for the writer:* never drops, but freezes the display. Dropping is right for a live view.
 
 ## App state
