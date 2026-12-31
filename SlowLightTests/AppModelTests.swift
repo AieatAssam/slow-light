@@ -189,7 +189,22 @@ extension GPUTests {
             model.send(.keptForLater)
             #expect(try await eventually { phone.saved.count == 2 && model.unsavedClip != nil })
             #expect(phone.clips.waiting().count == 2 && phone.clips.unfinished().isEmpty)
-            #expect(await phone.clips.isPlayable(phone.clips.waiting()[0]))
+            #expect(try await phone.clips.isPlayable(phone.clips.waiting()[0]))
+        }
+
+        @Test func aCutOffClipThatCannotBeReadNowIsLeftForTheNextLaunch() async throws {
+            let phone = try FakePhone()
+            defer { phone.cleanUp() }
+            let cutOff = try await phone.leaveCutOffClip(), files = FileManager.default
+            try Data([1, 2, 3]).write(to: phone.clips.startClip())
+            try files.setAttributes([.posixPermissions: 0], ofItemAtPath: cutOff.path)
+            try phone.makeModel().launch()
+            #expect(try await eventually { phone.clips.unfinished().count < 2 })
+            #expect(phone.clips.unfinished().map(\.lastPathComponent) == [cutOff.lastPathComponent])
+            try files.setAttributes([.posixPermissions: 0o644], ofItemAtPath: cutOff.path)
+            let next = try phone.makeModel()
+            next.launch()
+            #expect(try await eventually { next.recording == .saved && phone.saved.count == 1 })
         }
 
         @Test func aClipKeptForLaterIsOfferedOnceForEachReturn() async throws {

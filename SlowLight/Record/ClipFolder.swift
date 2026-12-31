@@ -26,9 +26,14 @@ struct ClipFolder: Sendable {
     }
 
     /// The end of the app, or a full disk, can cut a recording off. The seconds before that can be played.
-    func isPlayable(_ clip: URL) async -> Bool {
-        guard let (playable, length) = try? await AVURLAsset(url: clip).load(.isPlayable, .duration) else { return false }
-        return playable && length > .zero
+    /// Throws when the file cannot be read now, which says nothing about what is in it.
+    func isPlayable(_ clip: URL) async throws -> Bool {
+        do {
+            let (playable, length) = try await AVURLAsset(url: clip).load(.isPlayable, .duration)
+            return playable && length > .zero
+        } catch AVError.fileFailedToParse, AVError.fileFormatNotRecognized {
+            return false
+        }
     }
 
     /// Clips that are complete, oldest first.

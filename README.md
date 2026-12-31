@@ -18,7 +18,7 @@ Both pictures show Demo mode. The two clocks run in step, so the difference betw
 - **Speed of light:** drag the slider between 1 and 20 metres a second, or to Real for no delay.
 - **Pulse:** a still room looks normal. This button sends a flash from the phone so that you can watch it cross the room and return.
 - **Delay map:** tints the picture by age, with a legend in seconds.
-- **Record:** saves a clip to Photos, without sound. If you refuse access to Photos, the app keeps the clip so that you can share it, keep it for later or delete it. If the app ends in the middle of a recording, it offers the part before that the next time you open it.
+- **Record:** saves a clip to Photos, without sound. If you refuse access to Photos, the app keeps the clip so that you can share it, keep it for later or delete it. If the app ends in the middle of a recording, it saves the part before that the next time you open it.
 - **Demo:** switches to the drawn room. **Camera** switches back.
 - **Move:** turn the iPhone slowly. Places whose light has not reached the new view stay dark.
 

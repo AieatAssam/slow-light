@@ -16,7 +16,7 @@ import UIKit
     @ObservationIgnored private let queue: any MTLCommandQueue
     @ObservationIgnored private let engine: Engine
     @ObservationIgnored private let recorder: VideoRecorder
-    /// The file of the latest recording, until it is kept or deleted.
+    /// The file of the latest recording.
     @ObservationIgnored private var unfinishedClip: URL?
     @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
 
@@ -74,9 +74,11 @@ import UIKit
         !(waitingClips + [recording.clip].compactMap(\.self)).contains { $0.lastPathComponent == clip.lastPathComponent }
     }
 
-    /// Keeps what can be played of a recording that was cut off, and deletes it if nothing can.
+    /// Keeps what can be played of a recording that was cut off, and deletes it if nothing can. A file that cannot be read
+    /// or renamed now stays for the next launch.
     private func recover(_ clip: URL) async -> URL? {
-        guard await services.clips.isPlayable(clip) else {
+        guard let isPlayable = try? await services.clips.isPlayable(clip) else { return nil }
+        guard isPlayable else {
             services.clips.delete(clip)
             return nil
         }
@@ -150,6 +152,7 @@ import UIKit
             let stop: @Sendable () -> Void = { [weak self] in
                 Task { @MainActor in self?.send(.stop) }
             }
+            unfinishedClip = nil
             Task {
                 do {
                     let size = VideoOutput.size(showing: engine.viewSize)

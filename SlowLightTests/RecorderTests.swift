@@ -161,7 +161,7 @@ extension GPUTests {
             #expect(failures.count == 1)
             await #expect(throws: VideoRecorder.Failure.self) { try await recorder.finish() }
             let folder = ClipFolder(directory: url.deletingLastPathComponent())
-            #expect(await folder.isPlayable(url))
+            #expect(try await folder.isPlayable(url))
             #expect(try await AVURLAsset(url: url).load(.duration).seconds >= 2)
         }
 
