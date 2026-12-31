@@ -16,6 +16,7 @@ typedef enum {
     FrameFlagReduceMotion = 4,
     FrameFlagRedShift = 8,
     FrameFlagHeadlight = 16,
+    FrameFlagStandIn = 32,
 } FrameFlag;
 
 /// The delay map's colour for a fraction of the longest delay, from yellow for none to deep blue.

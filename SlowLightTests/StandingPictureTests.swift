@@ -142,6 +142,33 @@ extension GPUTests {
             #expect(try await screen.red() < 20)
         }
 
+        /// Red all along, 2 m away, so light needs 1 s. What ends the history comes at 3 s.
+        @Test(arguments: ["lost", "jumped", "measured"]) func aHistoryThatStartsAgainDoesNotBlackOutThePicture(why: String) async throws {
+            let run = try EngineRun(scene: plainScene { _ in [backdrop(2, red)] }) { frame in
+                switch (why, frame.timestamp) {
+                case ("lost", 3..<3.4): .trackingLimited(at: frame.timestamp)
+                case ("measured", 3..<3.03): .exposureLocked
+                case ("jumped", 3...): .frame(CapturedFrame(
+                    timestamp: frame.timestamp, pose: frame.pose.map { translation(1, 0, 0) * $0 }, intrinsics: frame.intrinsics,
+                    luma: frame.luma, chroma: frame.chroma, planarDepth: frame.planarDepth, confidence: frame.confidence,
+                    keepAlive: frame.keepAlive))
+                default: .frame(frame)
+                }
+            }
+            var spans: [Double] = []
+            let screen = try Shown(run.engine)
+            try await run.play(frames(0...0.5))
+            #expect(try await screen.red() < 20, "the opening is dark until light arrives")
+            try await run.play(frames(0.534...2.98))
+            #expect(try await screen.red() > 150)
+            run.engine.onReadout = { spans.append($0.span) }
+            try await run.play(frames(3.01...3.5))
+            #expect(spans.contains(0), "the history did start again")
+            #expect(try await screen.red() > 150)
+            try await run.play(frames(3.534...4.8))
+            #expect(try await screen.red() > 150)
+        }
+
         @Test func goingOnStartsFromAnEmptyHistory() async throws {
             let (run, screen) = try await frozenRun()
             var last: EngineReadout?

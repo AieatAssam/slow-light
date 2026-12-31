@@ -10,6 +10,8 @@ enum Moment {
 struct CompositeStyle: Equatable, Sendable {
     var delayMap = false
     var reduceMotion = false
+    /// While the history fills, show its oldest moment where light is still on the way, instead of black.
+    var standsIn = false
     /// Seconds since the flash.
     var pulseAge: Double?
     /// Where the flash was fired, in the current camera's space. Zero is the phone.
@@ -160,6 +162,7 @@ struct CompositeStyle: Equatable, Sendable {
                 uniforms.layerCount = UInt32(plan.layers.count)
                 if plan.effects.contains(.redShift) { uniforms.flags |= FrameFlagRedShift.rawValue }
                 if plan.effects.contains(.headlight) { uniforms.flags |= FrameFlagHeadlight.rawValue }
+                if style.standsIn { uniforms.flags |= FrameFlagStandIn.rawValue }
                 if let pulseAge = style.pulseAge { uniforms.pulseAge = Float(pulseAge) }
                 uniforms.pulseOrigin = SIMD3<Float>(style.pulseOrigin)
                 uniforms.pulseWidth = Float(

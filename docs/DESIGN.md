@@ -336,7 +336,11 @@ The delay map's palette is one inline function in `ShaderTypes.h`, used by the s
 ## 8. Q1: the filling state
 
 - **Per pixel:** the plan stops at the oldest slice. A ray that has not met anything by then is `noData` and is drawn dark. So the picture
-  fills outwards: near things first, the 5 m wall last. The oldest slice is never shown as a stand-in, because that would be a wrong answer.
+  fills outwards: near things first, the 5 m wall last.
+- **Only the opening is dark.** Once the picture has been full, or the history has started again for lost tracking, a jump or the end of a
+  freeze, the oldest slice stands in for light that is still on the way (`withStandIn`). It used to be dark each time, because a stand-in is
+  too new. On an iPad in the hand that looked like the screen failing now and then. What should have arrived and has not, such as the band beside
+  a pan, fades to dark over the last 0.5 s. A new session and an interruption open in the dark again.
 - **Countdown:** `remaining = max(0, dmax/c - span)`, a pure function of `readout.span` and the speed. Shown to 0.1 s as "Light from 5 m
   arrives in 1.4 s". Lowering c can bring it back, raising c can end it at once. `Real` never fills.
 - Handheld "unknown everywhere" gives the same `noData` and darkness, but no countdown once `remaining` is 0.
@@ -359,7 +363,7 @@ else:
                                    there = slice k_i colour at the candidate texel's own ray
         score = bilinearWeight_i * exp(-|here - there|^2 / 0.01)
     colour = `here` of the best candidate           // one winner, no mixing
-colour *= smoothstep(0, 0.5, sum of bilinear weights of resolved candidates)   // soft fade to dark
+colour *= smoothstep(0, 0.5, sum of bilinear weights of resolved candidates)   // soft fade to dark, or to the stand-in
 ```
 - When the march went to another slice because these had no clear view, the crossfade is left out and the found slice is shown.
   Otherwise the outline that the march avoided would come back here.
@@ -384,7 +388,7 @@ colour *= smoothstep(0, 0.5, sum of bilinear weights of resolved candidates)   /
 change nothing. The held moment is marched and painted again whenever the settings change, so it can be seen at another speed of light or
 with other effects. When every slot is busy one repaint is owed and made at the next release, so the last of many changes is always drawn.
 - A repaint is not filmed. No notice shows. A flash stands where it was, or where it would be at the new speed, and none can be fired.
-- The history can be too short for a slower light. The far part is then dark, as while the picture fills, and the line says why.
+- The history can be too short for a slower light. The oldest slice stands in for the far part, and the line says why.
 - Going on clears the history, because a gap would make eps huge. A stop, a new source and an interruption end the freeze as well.
 - In the app: **Freeze** is off while the picture fills and from the press on **Record** until the last frame is written. While frozen a line
   says that the moment is held and can still be changed, `screen` is `running` and never `filling`, because no more light comes, and **Pulse**

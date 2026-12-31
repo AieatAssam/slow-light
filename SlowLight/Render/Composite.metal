@@ -156,9 +156,30 @@ static float3 shiftLight(float3 colour, float recession, constant FrameUniforms 
 struct Appearance {
     float3 colour;
     float distance;
-    /// How much of the pixel light has reached, 0 to 1. Without any, the colour and the distance are 0.
+    /// How bright to show it, 0 to 1: how much of the pixel light has reached. Without any, the colour and the distance are 0.
     float resolved;
 };
+
+/// While the history fills again, the oldest moment in it stands where older light is still missing. `found` is what the
+/// march has for the rest of the pixel.
+static Appearance withStandIn(Appearance found, float2 uv, float3 ray, thread const Layer &layer) {
+    constant FrameUniforms &frame = layer.frame;
+    uint k = frame.rowCount - 1;
+    float age = layer.history.rows[k].age, full = frame.dmax / frame.speed;
+    if (!(frame.flags & FrameFlagStandIn) || found.resolved >= 1 || age >= full) { return found; }
+    float distance = abs(layer.history.depth(k, uv));
+    if (distance == unknownDepth) { distance = frame.dmax; }
+    float2 there = layer.history.uvInSlice(k, ray, distance);
+    // What should have arrived has another reason to be dark, such as a turn of the phone. It gets there without a jump.
+    bool isLate = distance / frame.speed > age - 0.1;
+    float strength = isLate ? 1 : 1 - smoothstep(full - 0.5, full, age);
+    float missing = (1 - found.resolved) * strength, sum = found.resolved + missing;
+    if (sum <= 0) { return found; }
+    float3 colour = saturate(layer.history.colour(k, there));
+    return {
+        (found.colour * found.resolved + colour * missing) / sum, found.resolved > 0.5 ? found.distance : distance, sum,
+    };
+}
 
 static Appearance appearance(float2 uv, float3 ray, thread const Layer &layer) {
     thread const History &history = layer.history;
@@ -181,7 +202,7 @@ static Appearance appearance(float2 uv, float3 ray, thread const Layer &layer) {
         if (candidates[i].texel.outcome != OutcomeNoData) { resolved += candidates[i].weight; }
         if (candidates[i].weight > candidates[nearest].weight) { nearest = i; }
     }
-    if (resolved <= 0) { return { 0, 0, 0 }; }
+    if (resolved <= 0) { return withStandIn({ 0, 0, 0 }, uv, ray, layer); }
 
     Seen seen = { 0, 0, 0 };
     if (!blendAlongSurface(candidates, nearest, ray, layer, seen)) {
@@ -197,7 +218,8 @@ static Appearance appearance(float2 uv, float3 ray, thread const Layer &layer) {
             if (score > best) { best = score; seen = { here, c.texel.distance, c.recession }; }
         }
     }
-    return { shiftLight(saturate(seen.colour), seen.recession, layer.frame), seen.distance, resolved };
+    float3 colour = shiftLight(saturate(seen.colour), seen.recession, layer.frame);
+    return withStandIn({ colour, seen.distance, smoothstep(0.0, 0.5, resolved) }, uv, ray, layer);
 }
 
 fragment float4 composite_fragment(ViewVertex in [[stage_in]],
@@ -241,5 +263,5 @@ fragment float4 composite_fragment(ViewVertex in [[stage_in]],
         resolved = seen.resolved;
     }
     colour = lightByPulse(colour, light, frame);
-    return float4(saturate(colour) * smoothstep(0.0, 0.5, resolved), 1);
+    return float4(saturate(colour) * resolved, 1);
 }
