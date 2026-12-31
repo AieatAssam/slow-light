@@ -153,8 +153,9 @@ extension ARKitSource: @MainActor ARSessionDelegate {}      // delegateQueue = n
 @MainActor final class SyntheticSource: FrameSource {
     init(queue: any MTLCommandQueue, clock: any FrameClock, scene: SyntheticScene, camera: CameraPath)
 }
-struct SyntheticScene: Sendable { func primitives(at time: Double) -> [ScenePrimitive] }    // .room, .flatWall, .sweep
-enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double), drift(metresPerSecond: Double) }
+struct SyntheticScene: Sendable { let primitives: @Sendable (Double) -> [ScenePrimitive] }   // .room; tests build their own
+enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double, facingForwardAt: Double),
+                            drift(metresPerSecond: Double, centredAt: Double) }    // a pan starting at t = 0 would leave the room
 ```
 
 - **ARKit callback:** the decimator runs first. For accepted frames it makes `CVMetalTexture`s from `capturedImage`, `depthMap` and
@@ -166,7 +167,7 @@ enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double), drift(met
 - **Synthetic:** primitives (planes, spheres, boxes) are ray traced by a kernel into planar depth, confidence, Y and CbCr, on the
   engine's queue, from a pool of 3 texture sets. Its camera is rolled as a portrait phone's sensor is: camera x = world down,
   y = world right, z = towards the viewer. The room is asymmetric (red ball left, dark floor), so a wrong rotation is visible.
-  It includes a patch of zero depth and one of low confidence, so repair always runs.
+  The black TV gives no depth and the window gives low confidence, so repair always runs and some texels stay unknown.
 
 ## 5. History ring
 
@@ -229,7 +230,7 @@ ingest → `MarchPlan` → march → composite to drawable → if recording, com
 
 ## 7. GPU layout and shaders
 
-`ShaderTypes.h` is the bridging header and is included by every `.metal` file, so there is one definition.
+`ShaderTypes.h` is the bridging header of the app and the unit tests, and is included by every `.metal` file, so there is one definition.
 ```c
 typedef struct { simd_float4x4 sliceFromNow;      // 0
                  simd_float4 intrinsics;          // 64  fu fv cu cv
@@ -250,7 +251,7 @@ The two composites differ in view transform, so each passes its own `FrameUnifor
 
 | Entry point | Kind | Inputs → output |
 |---|---|---|
-| `synthetic_scene` | kernel | primitives → Y, CbCr, planar depth, confidence |
+| `synthetic_colour`, `synthetic_depth` | kernel | primitives → Y and CbCr; planar depth and confidence |
 | `ingest_colour` | kernel | source Y, CbCr, linear sampler → ring layer at the slice's scale |
 | `ingest_depth` | kernel | planar, confidence → repaired radial depth layer |
 | `march` | kernel | rows, radialDepth → `MarchTexel` buffer |
@@ -417,7 +418,8 @@ also restarts. `.moveSlower` is a hint only, when now differs from the oldest ma
    agreement for the whole image, for moving pixels and for pixels the CPU calls swept, separately; each must be >= 99%.
    Each speed must total at least 200 swept pixels over its cases.
 5. **Negative control:** a test-only marcher without the swept branch must disagree in kind and distance on the pixels the real one calls swept
-   (count asserted above zero). `|dk|` is not used here.
+   (count asserted above zero): kind never agrees, distance on under 5%. `|dk|` is not used here. Distance alone cannot reach 0% at c = 20,
+   because a dropped frame there makes `c*gap` larger than some ghosts are far from the truth. Still camera only.
 
 | Axis | Values |
 |---|---|

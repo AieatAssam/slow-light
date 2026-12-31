@@ -1,0 +1,85 @@
+import Metal
+import simd
+
+/// Pipelines plus one set of CPU-written buffers per frame in flight.
+@MainActor final class Renderer {
+    static let framesInFlight = 3
+    private static let rowsOffset = 256
+
+    private struct Slot {
+        let table, march: any MTLBuffer
+    }
+
+    private let ingestColour, ingestDepth, march: any MTLComputePipelineState
+    private let slots: [Slot]
+
+    init(device: any MTLDevice) throws {
+        let library = try device.makeAppLibrary()
+        ingestColour = try device.makeComputePipeline("ingest_colour", in: library)
+        ingestDepth = try device.makeComputePipeline("ingest_depth", in: library)
+        march = try device.makeComputePipeline("march", in: library)
+        slots = try (0..<Self.framesInFlight).map { _ in
+            let tableLength = Self.rowsOffset + HistoryRing.capacity * MemoryLayout<SliceRow>.stride
+            guard let table = device.makeBuffer(length: tableLength, options: .storageModeShared),
+                  let march = device.makeBuffer(
+                    length: DepthGrid.count * MemoryLayout<MarchTexel>.stride, options: .storageModeShared)
+            else { throw RenderError.outOfResources }
+            return Slot(table: table, march: march)
+        }
+    }
+
+    func encodeIngest(
+        _ frame: CapturedFrame, into slice: SliceRecord, ring: HistoryRing, _ commands: any MTLCommandBuffer
+    ) throws {
+        let scale = slice.colourScale == .full ? 1 : 2
+        let width = HistoryRing.colourWidth / scale, height = HistoryRing.colourHeight / scale
+        var uniforms = IngestUniforms(
+            intrinsics: SIMD4<Float>(frame.intrinsics), dmax: Float(MarchPlan.dmax), layer: UInt32(slice.layer),
+            colourWidth: UInt32(width), colourHeight: UInt32(height))
+        guard let encoder = commands.makeComputeCommandEncoder() else { throw RenderError.outOfResources }
+        encoder.setBytes(&uniforms, length: MemoryLayout<IngestUniforms>.stride, index: 0)
+        encoder.setTextures([frame.luma, frame.chroma, ring.luma, ring.chroma], range: 0..<4)
+        encoder.dispatch(ingestColour, width: width, height: height)
+        encoder.setTextures([frame.planarDepth, frame.confidence, ring.radialDepth], range: 0..<3)
+        encoder.dispatch(ingestDepth, width: DepthGrid.width, height: DepthGrid.height)
+        encoder.endEncoding()
+    }
+
+    /// Returns `DepthGrid.count` `MarchTexel`s, valid once `commands` completes and until the slot is used again.
+    func encodeMarch(
+        _ plan: MarchPlan, ring: HistoryRing, slot: Int, _ commands: any MTLCommandBuffer
+    ) throws -> any MTLBuffer {
+        let slot = slots[slot]
+        slot.table.contents().storeBytes(of: FrameUniforms(plan), as: FrameUniforms.self)
+        let rows = slot.table.contents().advanced(by: Self.rowsOffset).assumingMemoryBound(to: SliceRow.self)
+        for (k, row) in plan.rows.enumerated() { rows[k] = SliceRow(row) }
+
+        guard let encoder = commands.makeComputeCommandEncoder() else { throw RenderError.outOfResources }
+        encoder.setBuffer(slot.table, offset: 0, index: 0)
+        encoder.setBuffer(slot.table, offset: Self.rowsOffset, index: 1)
+        encoder.setBuffer(slot.march, offset: 0, index: 2)
+        encoder.setTexture(ring.radialDepth, index: 0)
+        encoder.dispatch(march, width: DepthGrid.width, height: DepthGrid.height)
+        encoder.endEncoding()
+        return slot.march
+    }
+}
+
+extension FrameUniforms {
+    init(_ plan: MarchPlan) {
+        self.init(
+            nowIntrinsics: SIMD4<Float>(plan.rows[0].slice.intrinsics), sensorFromView: SIMD4(1, 0, 0, 1),
+            sensorOffset: .zero, rowCount: UInt32(plan.rows.count), flags: 0, dmax: Float(MarchPlan.dmax),
+            speed: Float(plan.speed), pulseAge: -1, pulseWidth: 0, legendSeconds: Float(MarchPlan.dmax / plan.speed),
+            pad: (0, 0, 0))
+    }
+}
+
+extension SliceRow {
+    init(_ row: MarchPlan.Row) {
+        self.init(
+            sliceFromNow: simd_float4x4(row.sliceFromNow), intrinsics: SIMD4<Float>(row.slice.intrinsics),
+            age: Float(row.age), reach: Float(row.reach), eps: Float(row.eps),
+            colourScale: row.slice.colourScale.rawValue, layer: UInt32(row.slice.layer), pad: (0, 0, 0))
+    }
+}
