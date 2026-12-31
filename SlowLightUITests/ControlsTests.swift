@@ -56,6 +56,29 @@ import XCTest
         XCTAssertTrue(hasValue("Ready", pulse, timeout: 12))
     }
 
+    func testTouchAndHoldFiresAFlashThereAndATapDoesNot() {
+        let app = launchDemo()
+        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        let pulse = app.buttons["Pulse"], wall = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4))
+        wall.tap()
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertEqual(pulse.value as? String, "Ready")
+        wall.press(forDuration: 0.8)
+        XCTAssertTrue(hasValue("Crossing the room", pulse))
+        Thread.sleep(forTimeInterval: 0.7)
+        keepScreenshot("flash-from-a-spot-1")
+        Thread.sleep(forTimeInterval: 0.4)
+        keepScreenshot("flash-from-a-spot-2")
+        let words = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'The flash lights'"))
+        XCTAssertEqual(words.count, 0)
+        XCTAssertTrue(hasValue("Ready", pulse, timeout: 12))
+
+        drag(app, from: 0.24, to: 1.05)
+        wall.press(forDuration: 0.8)
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertEqual(pulse.value as? String, "Ready")
+    }
+
     func testTheDelayMapHasALegendInSeconds() {
         let app = launchDemo()
         XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))

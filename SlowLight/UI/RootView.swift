@@ -9,12 +9,13 @@ struct RootView: View {
     @State private var controlsShown = true
     @State private var dragging = false
     @State private var touches = 0
+    @State private var flashes = 0
     @State private var panel: ControlPanel?
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            LiveView(attach: model.attach)
+            LiveView(attach: model.attach, onHold: flash)
                 .ignoresSafeArea()
                 .onTapGesture { touches += 1 }
                 .accessibilityElement()
@@ -54,6 +55,8 @@ struct RootView: View {
             default: break
             }
         }
+        // The flash is seen only once its light has come back, up to seconds later.
+        .sensoryFeedback(.impact, trigger: flashes)
         .onChange(of: showsPicture) { panel = nil }
         .task(id: Hold(isHeld: controlsHeld, touches: touches)) {
             withAnimation(.easeOut(duration: 0.15)) { controlsShown = true }
@@ -77,6 +80,13 @@ struct RootView: View {
     private var controlsHeld: Bool {
         voiceOver || switchControl || dragging || model.recording != .idle || !showsPicture
             || panel != nil
+    }
+
+    private func flash(at place: CGPoint) {
+        guard showsPicture, model.speed != .real else { return }
+        touches += 1
+        flashes += 1
+        model.firePulse(at: place)
     }
 
     private var showsPicture: Bool {

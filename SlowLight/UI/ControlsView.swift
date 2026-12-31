@@ -35,7 +35,7 @@ struct ControlsView: View {
 
     private var pulse: some View {
         let isOff = model.speed == .real
-        return Button(action: model.firePulse) {
+        return Button { model.firePulse() } label: {
             HStack {
                 if !textSize.isAccessibilitySize { Image(systemName: "dot.radiowaves.left.and.right") }
                 Text("Pulse").fixedSize()
@@ -44,12 +44,12 @@ struct ControlsView: View {
             .foregroundStyle(isOff ? .white.opacity(0.75) : .black)
             .frame(maxWidth: .infinity, minHeight: 52)
             .background(
-                isOff ? .white.opacity(0.1) : model.readout.pulseReach != nil ? Color.active : .white, in: .capsule)
+                isOff ? .white.opacity(0.1) : model.readout.isPulsing ? Color.active : .white, in: .capsule)
         }
         .buttonStyle(BarButtonStyle())
         .disabled(isOff)
         .accessibilityLabel("Pulse")
-        .accessibilityValue(model.readout.pulseReach != nil ? "Crossing the room" : "Ready")
+        .accessibilityValue(model.readout.isPulsing ? "Crossing the room" : "Ready")
         .accessibilityHint(
             isOff ? "Needs a slower speed of light" : "Sends a flash of light from the phone and shows it cross the room")
         .accessibilityShowsLargeContentViewer { Label("Pulse", systemImage: "dot.radiowaves.left.and.right") }

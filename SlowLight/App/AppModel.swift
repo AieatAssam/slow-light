@@ -109,7 +109,8 @@ import UIKit
 
     func announce(_ words: String) { services.announce(words) }
 
-    func firePulse() { engine.firePulse() }
+    /// From the phone, or from what the picture shows at a place in 0...1.
+    func firePulse(at place: CGPoint? = nil) { engine.firePulse(at: place) }
 
     func send(_ event: AppEvent) {
         for effect in reduce(&state, event) { perform(effect) }

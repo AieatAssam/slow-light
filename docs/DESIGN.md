@@ -498,6 +498,9 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
   first accessibility size and have the large content viewer; everything else grows, and scrolls or gives way.
   The unsaved clip panel scrolls as a whole when it is too tall, and goes before the message of a blocked screen. Reduce Transparency puts plain black behind text, and
   Increase Contrast a darker shade. Black launch screen: the app is always dark.
+- **Touch and hold** on the picture fires the flash from there, through a UIKit recognizer on the `MTKView`, because SwiftUI's long press
+  does not say where. The phone taps back at once, as the flash itself is not seen until its light has come back. A tap still only brings the
+  controls back. **Pulse** is amber for either flash. VoiceOver users have the button, which fires from the phone.
 - **Effects panel:** the switches take the place of the buttons, under the slider, so the picture stays in view while its look is chosen, and
   the demo caption makes room. It scrolls where it does not fit. At `Real` the three light effects cannot do anything, so their switches rest
   and a line says why, but what was chosen is kept and comes back with a slower speed. Delay map works at every speed. Nothing is kept
