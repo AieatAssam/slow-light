@@ -21,7 +21,9 @@ func specPseudocode(c: Double, fps: Double, dmax: Double, depth: (Int) -> Double
         let r = c * Double(k) * dt
         let d = min(depth(k), dmax)
         if d <= r + 1e-6 {
-            if r - d > eps { return (k - 1, false) }
+            let before = k == 0 ? d : min(depth(k - 1), dmax)
+            let same = abs(d - before) < 0.05 + 0.04 * min(d, before)
+            if r - d > (same ? eps : c * dt) { return (k - 1, false) }
             return (k, false)
         }
     }
@@ -124,6 +126,21 @@ func specPseudocode(c: Double, fps: Double, dmax: Double, depth: (Int) -> Double
             k == 75 ? .unknown : .sample(pointDistance: plan.rows[k].reach, depth: 5, offRay: 0)
         }
         #expect(unknownAtLimit == .noData)
+    }
+
+    @Test func aSliceWithoutAClearViewIsPassedOver() throws {
+        let plan = try #require(MarchPlan(newestFirst: slices(at: timestamps(152)), speed: .finite(2)))
+        func march(_ unclear: Set<Int>, _ depth: (Int) -> Double) -> MarchSample {
+            Marcher.march(plan) { k in
+                .sample(pointDistance: plan.rows[k].reach, depth: depth(k), offRay: 0, isClear: !unclear.contains(k))
+            }
+        }
+        // The object at 1 m left after slice 30. Slices 26 to 29 saw the wall right beside it.
+        #expect(march([26, 27, 28, 29]) { $0 < 30 ? 4 : 1 } == MarchSample(outcome: .swept(25), distance: 4))
+        // Beside something that stands still nothing better was ever seen.
+        #expect(march(Set(0...151)) { _ in 4 } == MarchSample(outcome: .hit(60), distance: 4))
+        // The wall was reached while the view was not clear, and nothing crossed it.
+        #expect(march(Set(55...70)) { _ in 4 } == MarchSample(outcome: .hit(54), distance: 4))
     }
 
     @Test func fillingShowsOnlyWhatHasArrived() throws {

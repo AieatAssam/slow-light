@@ -13,14 +13,14 @@ import Testing
         let depth = DepthImages(width: 256, height: 192, slices: plan.rows.map { _ in
             (0..<DepthGrid.count).map { _ in
                 let r = Double.random(in: 0...1, using: &random)
-                return r < 0.03 ? -1 : r < 0.6 ? 5 : .random(in: 0.2...5, using: &random)
+                return r < 0.03 ? 0 : r < 0.6 ? 5 : .random(in: 0.2...5, using: &random)
             }
         })
         let handheld = marchAll(plan, depth)
         for (index, sample) in handheld.enumerated() {
             let fixed = Marcher.march(plan) { k in
                 let d = Double(depth.slices[k][index])
-                return d < 0 ? .unknown : .sample(pointDistance: plan.rows[k].reach, depth: d, offRay: 0)
+                return d == 0 ? .unknown : .sample(pointDistance: plan.rows[k].reach, depth: d, offRay: 0)
             }
             #expect(sample.outcome == fixed.outcome)
         }
@@ -51,7 +51,7 @@ import Testing
         let plan = try #require(MarchPlan(newestFirst: slices(at: timestamps(80)), speed: .finite(2)))
         var images = [[Float]](repeating: [Float](repeating: 1, count: DepthGrid.count), count: plan.rows.count)
         images[0] = [Float](repeating: 5, count: DepthGrid.count)
-        for k in 1...20 { images[k] = [Float](repeating: -1, count: DepthGrid.count) }
+        for k in 1...20 { images[k] = [Float](repeating: 0, count: DepthGrid.count) }
         images[1] = [Float](repeating: 0.01, count: DepthGrid.count)
         let samples = marchAll(plan, DepthImages(width: 256, height: 192, slices: images))
         #expect(samples.allSatisfy { $0.outcome == .hit(1) })

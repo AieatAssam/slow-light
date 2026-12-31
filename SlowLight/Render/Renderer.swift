@@ -44,16 +44,19 @@ struct CompositeStyle: Equatable, Sendable {
     /// Of the finished picture, on the screen and in a photo. A clip says ITU-R 709, which has the same primaries.
     nonisolated static let colourSpace = CGColorSpace(name: CGColorSpace.sRGB)!
 
-    private let ingestColour, ingestDepth, march, recessionMean, recession: any MTLComputePipelineState
+    private let ingestColour, ingestDepth, ingestOutlines, march, recessionMean, recession: any MTLComputePipelineState
     private let composite: any MTLRenderPipelineState
     private let slots: [Slot]
     /// Between the two recession kernels. The queue takes the layers and slots one after another.
     private let means: any MTLBuffer
+    /// Between the two depth kernels.
+    private let repaired: any MTLTexture
 
     init(device: any MTLDevice) throws {
         let library = try device.makeAppLibrary()
         ingestColour = try device.makeComputePipeline("ingest_colour", in: library)
         ingestDepth = try device.makeComputePipeline("ingest_depth", in: library)
+        ingestOutlines = try device.makeComputePipeline("ingest_outlines", in: library)
         march = try device.makeComputePipeline("march", in: library)
         recessionMean = try device.makeComputePipeline("recession_mean", in: library)
         recession = try device.makeComputePipeline("recession", in: library)
@@ -61,6 +64,7 @@ struct CompositeStyle: Equatable, Sendable {
             throw RenderError.outOfResources
         }
         self.means = means
+        repaired = try device.makeTexture(.r32Float, width: DepthGrid.width, height: DepthGrid.height)
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.vertexFunction = library.makeFunction(name: "composite_vertex")
         descriptor.fragmentFunction = library.makeFunction(name: "composite_fragment")
@@ -88,8 +92,10 @@ struct CompositeStyle: Equatable, Sendable {
         encoder.setBytes(&uniforms, length: MemoryLayout<IngestUniforms>.stride, index: 0)
         encoder.setTextures([frame.luma, frame.chroma, ring.luma, ring.chroma], range: 0..<4)
         encoder.dispatch(ingestColour, width: width, height: height)
-        encoder.setTextures([frame.planarDepth, frame.confidence, ring.radialDepth], range: 0..<3)
+        encoder.setTextures([frame.planarDepth, frame.confidence, repaired], range: 0..<3)
         encoder.dispatch(ingestDepth, width: DepthGrid.width, height: DepthGrid.height)
+        encoder.setTextures([repaired, ring.radialDepth], range: 0..<2)
+        encoder.dispatch(ingestOutlines, width: DepthGrid.width, height: DepthGrid.height)
         encoder.endEncoding()
     }
 

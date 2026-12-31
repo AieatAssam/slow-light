@@ -21,7 +21,7 @@ struct Past {
         float low = INFINITY, high = 0, sum = 0;
         for (uint i = 0; i < 4; i++) {
             int2 step = int2(i & 1, i >> 1);
-            float depth = radialDepth.read(uint2(clamp(corner + step, int2(0), size - 1)), layer).r;
+            float depth = abs(radialDepth.read(uint2(clamp(corner + step, int2(0), size - 1)), layer).r);
             if (depth <= 0 || depth >= frame.dmax) { return unknownDepth; }
             float2 side = select(1 - f, f, step == 1);
             low = min(low, depth);

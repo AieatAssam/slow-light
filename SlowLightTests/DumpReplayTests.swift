@@ -50,8 +50,9 @@ struct BackgroundMatch {
     /// Metres. People were nearer than this, and the walls further.
     static let background: Float = 1.2
 
-    /// `wrong` has no match within a pixel, and `ghost` none within a depth texel either. `other` shows something else than the
-    /// newest frame's background: who walked by, or a ghost at a distance where nothing was.
+    /// `wrong` has no match within a depth texel. That can be the camera, whose brightness adapts to what comes close. `ghost`
+    /// has none either when the brightness of what is around it is made the same. `other` shows something else than the newest
+    /// frame's background: who walked by, or a ghost at a distance where nothing was.
     var claimed = 0, wrong = 0, ghost = 0, other = 0, dark = 0
     var ghostPixels: [Int] = []
 
@@ -73,16 +74,33 @@ struct BackgroundMatch {
             if resolved == 0 { return 1 }
             guard resolved == 4 else { return 0 }
             if claims < 4 { return 2 }
-            if newest.explains(seen, at: x, y, within: 1) { return 3 }
-            return newest.explains(seen, at: x, y, within: StillRoomMatch.outlineSlack) ? 4 : 5
+            return newest.explains(seen, at: x, y, within: StillRoomMatch.outlineSlack) ? 3 : 4
+        }
+        let isGhost: [Bool] = parallelMap(720 * 960) { index in
+            guard kinds[index] == 4 else { return false }
+            let x = index % 720, y = index / 720
+            var changes: [SIMD3<Double>] = []
+            for ny in stride(from: max(0, y - 16), through: min(959, y + 16), by: 4) {
+                for nx in stride(from: max(0, x - 16), through: min(719, x + 16), by: 4) where kinds[ny * 720 + nx] >= 3 {
+                    changes.append(shown.rgb(ny * 720 + nx) - newest.rgb(ny * 720 + nx))
+                }
+            }
+            func median(_ channel: Int) -> Double { changes.map { $0[channel] }.sorted()[changes.count / 2] }
+            let change = SIMD3(median(0), median(1), median(2))
+            return !newest.explains(shown.rgb(index) - change, at: x, y, within: StillRoomMatch.outlineSlack)
         }
         for (index, kind) in kinds.enumerated() {
             switch kind {
             case 1: dark += 1
             case 2: other += 1
             case 3: claimed += 1
-            case 4: claimed += 1; wrong += 1
-            case 5: claimed += 1; wrong += 1; ghost += 1; ghostPixels.append(index)
+            case 4:
+                claimed += 1
+                wrong += 1
+                if isGhost[index] {
+                    ghost += 1
+                    ghostPixels.append(index)
+                }
             default: break
             }
         }

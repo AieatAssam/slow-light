@@ -102,7 +102,7 @@ extension DepthImages {
         for i in 0..<4 {
             let step = SIMD2(Double(i & 1), Double(i >> 1))
             let texel = simd_clamp(corner + step, .zero, SIMD2(Double(width - 1), Double(height - 1)))
-            let depth = Double(slices[k][Int(texel.y) * width + Int(texel.x)])
+            let depth = abs(Double(slices[k][Int(texel.y) * width + Int(texel.x)]))
             guard depth > 0, depth < MarchPlan.dmax else { return nil }
             low = min(low, depth)
             high = max(high, depth)

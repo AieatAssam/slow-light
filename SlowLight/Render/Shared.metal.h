@@ -6,7 +6,7 @@
 
 using namespace metal;
 
-constant float unknownDepth = -1;
+constant float unknownDepth = 0;
 
 // Same conventions as Camera.swift.
 static inline float3 cameraRay(float2 uv, float4 intrinsics) {

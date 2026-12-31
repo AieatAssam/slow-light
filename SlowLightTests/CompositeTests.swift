@@ -196,8 +196,8 @@ extension GPUTests {
             let view = try OffscreenView(width: 720, height: 960)
             try view.play(scene, frames((now - 3)...now))
             let picture = try view.picture()
-            // Seen where it was half a second ago, with a trail as long as the hit tolerance of 0.2 m of light.
-            let trail = (end - 0.6 * speed - half - 0.02)...(end - 0.5 * speed + half + 0.02)
+            // Seen where it was half a second ago, with no more of a trail than one frame.
+            let trail = (end - 0.534 * speed - half - 0.02)...(end - 0.5 * speed + half + 0.02)
             var specks = 0, seen = 0
             for index in picture.pixels.indices where picture.rgb(index).x > 0.3 {
                 let x = Double(index % 720) / 720 - 0.5

@@ -20,7 +20,8 @@ struct Crossing: Sendable, CustomTestStringConvertible {
     static let slowPerson = Crossing(testDescription: "person 0.8 m, wall 1.8 m, 0.3 m/s", distance: 0.8, wall: 1.8, speed: 0.3)
     static let farPerson = Crossing(testDescription: "person 2 m, wall 4 m, 1.4 m/s", distance: 2, wall: 4, speed: 1.4)
     static let ball = Crossing(testDescription: "ball 1.5 m, wall 4 m, 1.4 m/s", distance: 1.5, wall: 4, speed: 1.4, isBall: true)
-    static let all = [person, slowPerson, farPerson, ball]
+    static let hand = Crossing(testDescription: "hand 0.6 m, wall 1.8 m, 2 m/s", distance: 0.6, wall: 1.8, speed: 2, isBall: true)
+    static let all = [person, slowPerson, farPerson, ball, hand]
 
     /// It is seen in the middle of the view at t = 5.
     func mover(_ time: Double) -> [ScenePrimitive] {
@@ -57,7 +58,8 @@ struct Ghosting {
     static let slack = 4
     static let width = 720, height = 960
 
-    var ghost = 0, lost = 0, dark = 0, mover = 0
+    /// `rough` lies within the slack of the mover's outline and shows the wrong side of it.
+    var ghost = 0, lost = 0, dark = 0, mover = 0, rough = 0
     var ghostPixels: [Int] = []
 
     /// Whether light that left the mover arrives now, for each pixel.
@@ -96,9 +98,15 @@ struct Ghosting {
                 if truth[index] { mover += 1 }
                 let seen = shown.rgb(index)
                 if seen == .zero { dark += 1; continue }
-                if truth[index] {
-                    if simd_abs(seen - Crossing.colour).max() > StillRoomMatch.tolerance, isInside(x, y) { lost += 1 }
-                } else if !background.explains(seen, at: x, y, within: 1), isInside(x, y) {
+                let isWrong = truth[index]
+                    ? simd_abs(seen - Crossing.colour).max() > StillRoomMatch.tolerance
+                    : !background.explains(seen, at: x, y, within: 1)
+                guard isWrong else { continue }
+                if !isInside(x, y) {
+                    rough += 1
+                } else if truth[index] {
+                    lost += 1
+                } else {
                     ghost += 1
                     ghostPixels.append(index)
                 }
@@ -110,9 +118,9 @@ struct Ghosting {
 extension GPUTests {
     @Suite(.serialized) @MainActor struct GhostingTests {
         struct Total: CustomStringConvertible {
-            var ghost = 0, lost = 0, dark = 0, mover = 0
+            var ghost = 0, lost = 0, dark = 0, mover = 0, rough = 0
             var share: Double { Double(ghost) / Double(mover) }
-            var description: String { "ghost \(ghost) lost \(lost) dark \(dark) of a mover of \(mover) px" }
+            var description: String { "ghost \(ghost) lost \(lost) dark \(dark) of a mover of \(mover) px, rough \(rough)" }
         }
 
         /// Three moments that differ in where between two frames the mover is met.
@@ -136,17 +144,58 @@ extension GPUTests {
                 total.lost += found.lost
                 total.dark += found.dark
                 total.mover += found.mover
+                total.rough += found.rough
                 try shown.save("ghost-\(crossing.distance)-\(crossing.speed)-c\(crossing.light)-\(flaws.testDescription)-\(step)".replacing("/", with: ""))
             }
             print("GHOSTING \(crossing.testDescription), c \(crossing.light) | \(flaws.testDescription) | \(total)")
             return total
         }
 
-        @Test(arguments: Crossing.all, SensorFlaws.each) func aMoverIsSeenOnce(_ crossing: Crossing, _ flaws: SensorFlaws) throws {
+        @Test(.enabled(if: ProcessInfo.processInfo.environment["REPLAY"] == "table"), arguments: Crossing.all, SensorFlaws.each)
+        func theWholeTable(_ crossing: Crossing, _ flaws: SensorFlaws) throws {
             _ = try measure(crossing, flaws)
         }
 
-        @Test(arguments: [1.0, 20]) func atOtherSpeedsOfLight(_ light: Double) throws {
+        /// The longest march, three times over: 1 m/s with split colours. A Mac's time, to compare one version with another.
+        @Test(.enabled(if: ProcessInfo.processInfo.environment["REPLAY"] == "table")) func whatAFrameCosts() throws {
+            let view = try OffscreenView(width: 1080, height: 1920, speed: .finite(1))
+            view.spoil = try Spoiler(.all, view.gpu, Crossing.person.scene, camera: .still).spoil
+            var last: CapturedFrame?
+            let spoil = view.spoil
+            view.spoil = { frame in
+                last = try spoil?(frame)
+                return last ?? frame
+            }
+            try view.play(Crossing.person.scene, frames(0...5.2))
+            let frame = try #require(last), slice = view.ring.newestFirst[0]
+            let plan = try #require(LayeredPlan(newestFirst: view.ring.newestFirst, speed: .finite(1), effects: .splitColours))
+            // By the wall clock, because the simulator's GPU times are too short to be true. Many in one go, and the best go.
+            func time(_ encode: (any MTLCommandBuffer) throws -> Void) throws -> Double {
+                let repeats = 50
+                return try (0..<30).map { _ in
+                    let commands = try #require(view.gpu.queue.makeCommandBuffer())
+                    for _ in 0..<repeats { try encode(commands) }
+                    let start = ContinuousClock.now
+                    commands.commit()
+                    commands.waitUntilCompleted()
+                    return (ContinuousClock.now - start) / .milliseconds(1) / Double(repeats)
+                }.min()!
+            }
+            let ingest = try time { try view.renderer.encodeIngest(frame, into: slice, ring: view.ring, $0) }
+            let march = try time { _ = try view.renderer.encodeMarch(plan, ring: view.ring, slot: 0, $0) }
+            let composite = try time {
+                try view.renderer.encodeComposite(.delayed(plan), ring: view.ring, slot: 0, to: view.target, $0)
+            }
+            print(String(format: "COST ingest %.2f march %.2f composite %.2f ms", ingest, march, composite))
+        }
+
+        @Test(arguments: [SensorFlaws.none, SensorFlaws.each[1], SensorFlaws.each[4], .all])
+        func aMoverIsSeenOnce(_ flaws: SensorFlaws) throws {
+            #expect(try measure(.person, flaws).share < 0.025)
+        }
+
+        @Test(.enabled(if: ProcessInfo.processInfo.environment["REPLAY"] == "table"), arguments: [1.0, 20])
+        func atOtherSpeedsOfLight(_ light: Double) throws {
             var crossing = Crossing.person
             crossing.light = light
             for flaws in [SensorFlaws.none, .all] { _ = try measure(crossing, flaws) }

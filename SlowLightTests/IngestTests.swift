@@ -95,13 +95,13 @@ extension GPUTests {
             let gpu = try GPU()
             let (ring, slice) = try ingest(gpu, planar: planar, confidence: confidence, intrinsics: intrinsics)
             let stored = try gpu.read(ring.radialDepth, layer: slice.layer, as: Float16.self)
-            let truth = DepthRepair.radial(
+            let truth = DepthRepair.stored(
                 planar: planar, confidence: confidence, width: width, height: height, intrinsics: intrinsics)
             for index in truth.indices {
                 #expect(abs(Float(stored[index]) - truth[index]) <= max(Float(Float16(truth[index].magnitude).ulp), 1e-4))
             }
             #expect(truth.contains(DepthRepair.unknown))
-            #expect(stored[25 * width + 45] == -1)
+            #expect(stored[25 * width + 45] == 0)
             #expect(try gpu.read(ring.radialDepth, layer: 0, as: Float16.self) != stored)
         }
 
