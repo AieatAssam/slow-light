@@ -171,6 +171,8 @@ indirect enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double, f
   `confidenceMap`, emits `CapturedFrame` and returns. No property or closure captures the `ARFrame`.
 - **Decimator:** a grid, not "at least 33 ms since the last one", so the average never exceeds 30 fps and c = 1 (151 slices) always fits.
   `if t < due - 0.25*p {reject}; due = (t - due > 0.25*p) ? t + p : due + p`, with `p = 1/30`.
+- **Relocalisation:** refused. History is cleared at an interruption, so the old coordinates are worth nothing, and ARKit would report limited
+  tracking while it looks for them.
 - **ExposureLock:** when tracking is normal and the device has not been adjusting exposure or white balance for 0.5 s, lock both and
   emit `.exposureLocked`; the engine clears history once so no slice predates the lock. Repeated after each interruption.
 - **Synthetic:** primitives (boxes, capsules) come in groups with a bounding sphere, so most rays skip most of the room. Without that the

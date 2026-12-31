@@ -141,6 +141,9 @@ extension ARKitSource: @MainActor ARSessionDelegate {
         sink?(.interrupted)
     }
 
+    /// The history is cleared by then, so the old coordinates are worth nothing, and waiting for them shows nothing.
+    func sessionShouldAttemptRelocalization(_ session: ARSession) -> Bool { false }
+
     func sessionInterruptionEnded(_ session: ARSession) {
         adjustExposureAgain()
         sink?(.interruptionEnded)
