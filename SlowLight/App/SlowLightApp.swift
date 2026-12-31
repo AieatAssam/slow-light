@@ -2,12 +2,12 @@ import SwiftUI
 
 @main
 struct SlowLightApp: App {
+    #if DEBUG
     /// Unit tests run inside this app and need the GPU and the memory for themselves.
     private static let hostsUnitTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-
-    #if DEBUG
     private static let services = SystemServices.fromLaunchArguments()
     #else
+    private static let hostsUnitTests = false
     private static let services = SystemServices.phone
     #endif
 
