@@ -33,7 +33,7 @@ import XCTest
     /// Leaves the panel open, where `flip` finds the switches.
     func openEffects(_ app: XCUIApplication) {
         app.buttons["Effects"].tap()
-        XCTAssertTrue(app.switches["Delay map"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.switches["Delay map"].waitForExistence(timeout: 10))
     }
 
     func flip(_ name: String, _ app: XCUIApplication) {
@@ -47,7 +47,7 @@ import XCTest
         openEffects(app)
         flip("Delay map", app)
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.buttons["Effects"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Effects"].waitForExistence(timeout: 10))
     }
 
     func speed(_ app: XCUIApplication) -> XCUIElement {

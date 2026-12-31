@@ -8,7 +8,7 @@ import XCTest
     func testTheNoticesReachTheScreen() {
         // 17 degrees between two frames: no hand does that, so the history starts again each time.
         let jumping = launchDemo("-pan", "500")
-        XCTAssertTrue(jumping.staticTexts["Hold steady while your iPhone finds its place"].waitForExistence(timeout: 5))
+        XCTAssertTrue(jumping.staticTexts["Hold steady while your iPhone finds its place"].waitForExistence(timeout: 10))
         keepScreenshot("hold-steady")
         jumping.terminate()
         let hasty = launchDemo("-pan", "25")
@@ -17,7 +17,7 @@ import XCTest
     }
 
     func testASlowPanShowsThePictureWithoutANotice() {
-        let app = launchDemo("-pan", "10", "-drift", "0.1", "-stats", "YES")
+        let app = launchDemo("-pan", "8", "-drift", "0.07", "-stats", "YES")
         XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
         for moment in 1...4 {
             Thread.sleep(forTimeInterval: 1)

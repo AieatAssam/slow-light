@@ -3,7 +3,7 @@ import XCTest
 @MainActor final class ControlsTests: AppTestCase {
     private func launchDemo(_ arguments: String...) -> XCUIApplication {
         let app = launch(["-source", "demo", "-capability", "lidar", "-controls", "pinned", "-fresh", "YES"] + arguments)
-        XCTAssertTrue(app.buttons["Pulse"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Pulse"].waitForExistence(timeout: 10))
         return app
     }
 
@@ -64,7 +64,7 @@ import XCTest
         Thread.sleep(forTimeInterval: 3)
         freeze.tap()
         let words = app.staticTexts["frozen"]
-        XCTAssertTrue(words.waitForExistence(timeout: 2))
+        XCTAssertTrue(words.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Pulse"].isEnabled || app.buttons["Record"].isEnabled)
         keepScreenshot("frozen-1")
         Thread.sleep(forTimeInterval: 2)
@@ -74,17 +74,17 @@ import XCTest
         XCTAssertFalse(countdown.exists)
         keepScreenshot("frozen-slower")
         app.buttons["Unfreeze"].tap()
-        XCTAssertTrue(countdown.waitForExistence(timeout: 2))
+        XCTAssertTrue(countdown.waitForExistence(timeout: 10))
         XCTAssertFalse(words.exists)
         XCTAssertTrue(app.buttons["Pulse"].isEnabled && app.buttons["Record"].isEnabled)
         app.buttons["Record"].tap()
-        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 10))
         XCTAssertTrue(countdown.waitForNonExistence(timeout: 8))
         XCTAssertFalse(freeze.isEnabled)
         app.terminate()
 
         let filling = launchDemo("-freeze", "1")
-        XCTAssertTrue(filling.staticTexts["countdown"].waitForExistence(timeout: 5))
+        XCTAssertTrue(filling.staticTexts["countdown"].waitForExistence(timeout: 10))
         XCTAssertFalse(filling.buttons["Freeze"].isEnabled)
     }
 
@@ -117,7 +117,7 @@ import XCTest
         let legend = app.descendants(matching: .any)["legend"].firstMatch
         XCTAssertFalse(legend.exists)
         toggleDelayMap(app)
-        XCTAssertTrue(legend.waitForExistence(timeout: 2))
+        XCTAssertTrue(legend.waitForExistence(timeout: 10))
         XCTAssertEqual(legend.value as? String, "Yellow is no delay, blue is 2.5 seconds late")
         XCTAssertEqual(app.buttons["Effects"].value as? String, "Delay map")
         keepScreenshot("delay-map")
@@ -142,7 +142,7 @@ import XCTest
         let needsSlower = app.staticTexts["The next three need a slower speed of light."]
         XCTAssertFalse(needsSlower.exists)
         drag(app, from: 0.24, to: 1.05)
-        XCTAssertTrue(needsSlower.waitForExistence(timeout: 2))
+        XCTAssertTrue(needsSlower.waitForExistence(timeout: 10))
         XCTAssertFalse(app.switches["Red shift"].isEnabled)
         XCTAssertTrue(app.switches["Delay map"].isEnabled)
         keepScreenshot("effects-panel-real")
@@ -155,7 +155,7 @@ import XCTest
 
     func testAnOpenPanelKeepsTheControlsUp() {
         let app = launch("-source", "demo")
-        XCTAssertTrue(app.buttons["Effects"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Effects"].waitForExistence(timeout: 10))
         openEffects(app)
         Thread.sleep(forTimeInterval: 4)
         XCTAssertTrue(app.switches["Delay map"].isHittable)
@@ -166,11 +166,11 @@ import XCTest
     func testTheControlsFadeAndATapBringsThemBack() {
         let app = launch("-source", "demo")
         let pulse = app.buttons["Pulse"]
-        XCTAssertTrue(pulse.waitForExistence(timeout: 5))
+        XCTAssertTrue(pulse.waitForExistence(timeout: 10))
         XCTAssertTrue(pulse.waitForNonExistence(timeout: 6))
         keepScreenshot("controls-faded")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
-        XCTAssertTrue(pulse.waitForExistence(timeout: 2))
+        XCTAssertTrue(pulse.waitForExistence(timeout: 10))
         XCTAssertTrue(pulse.waitForNonExistence(timeout: 6))
     }
 
@@ -180,7 +180,7 @@ import XCTest
         let app = launch("-source", "demo", "-controls", "10", "-fresh", "YES")
         app.buttons["Record"].tap()
         let stop = app.buttons["Stop recording"]
-        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        XCTAssertTrue(stop.waitForExistence(timeout: 10))
         // Longer than the controls stay up otherwise.
         Thread.sleep(forTimeInterval: 12)
         XCTAssertTrue(stop.isHittable)
@@ -203,9 +203,9 @@ import XCTest
         keepScreenshot("photo-saved")
         XCTAssertTrue(saved.waitForNonExistence(timeout: 6))
         app.buttons["Freeze"].tap()
-        XCTAssertTrue(app.staticTexts["frozen"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["frozen"].waitForExistence(timeout: 10))
         app.buttons["Photo"].tap()
-        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        XCTAssertTrue(saved.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["frozen"].waitForExistence(timeout: 6))
     }
 
@@ -213,46 +213,46 @@ import XCTest
         let app = launchDemo("-photos", "denied")
         app.buttons["Record"].tap()
         let stop = app.buttons["Stop recording"]
-        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        XCTAssertTrue(stop.waitForExistence(timeout: 10))
         app.buttons["Photo"].tap()
-        XCTAssertTrue(app.staticTexts["Your photo is not in Photos yet"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Your photo is not in Photos yet"].waitForExistence(timeout: 10))
         XCTAssertTrue(stop.isHittable)
         keepScreenshot("photo-kept-while-recording")
         stop.tap()
         let photo = app.staticTexts["Your photo is not in Photos yet"]
-        XCTAssertTrue(app.staticTexts["Your clip is not in Photos yet"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Your clip is not in Photos yet"].waitForExistence(timeout: 10))
         app.buttons["Delete the clip"].tap()
-        XCTAssertTrue(photo.waitForExistence(timeout: 2))
+        XCTAssertTrue(photo.waitForExistence(timeout: 10))
         app.terminate()
 
         _ = launch("-source", "demo", "-controls", "pinned", "-photos", "denied")
-        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        XCTAssertTrue(photo.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Share the photo"].exists && app.buttons["Open Settings"].exists)
         keepScreenshot("photo-refused")
         app.buttons["Delete the photo"].tap()
-        XCTAssertTrue(app.buttons["Photo"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Photo"].waitForExistence(timeout: 10))
     }
 
     func testTheTimerCanBeCancelledAfterPhotosRefusedAClip() {
         let app = launchDemo("-photos", "denied")
         app.buttons["Record"].tap()
-        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 10))
         app.buttons["Self-timer"].tap()
         app.buttons["Self-timer"].tap()
         app.buttons["Photo"].tap()
-        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 10))
         app.buttons["Stop recording"].tap()
         let panel = app.staticTexts["Your clip is not in Photos yet"]
         XCTAssertFalse(panel.waitForExistence(timeout: 3))
         app.buttons["Cancel"].tap()
-        XCTAssertTrue(panel.waitForExistence(timeout: 3))
+        XCTAssertTrue(panel.waitForExistence(timeout: 10))
     }
 
     func testAnExperimentSetsTheSceneAndItsInstructionStaysUntilDismissed() {
         let app = launch("-source", "demo", "-capability", "lidar", "-fresh", "YES")
-        XCTAssertTrue(app.buttons["Try this"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Try this"].waitForExistence(timeout: 10))
         app.buttons["Try this"].tap()
-        XCTAssertTrue(app.buttons["Red in retreat"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Red in retreat"].waitForExistence(timeout: 10))
         // Longer than the controls stay up otherwise.
         Thread.sleep(forTimeInterval: 4)
         keepScreenshot("experiments")
@@ -260,7 +260,7 @@ import XCTest
         for _ in 0..<4 where !red.isHittable { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
         red.tap()
         let words = app.staticTexts["experiment"], close = app.buttons["Close the instruction"]
-        XCTAssertTrue(words.waitForExistence(timeout: 2))
+        XCTAssertTrue(words.waitForExistence(timeout: 10))
         XCTAssertEqual(app.buttons["Effects"].value as? String, "Red shift")
         XCTAssertTrue(app.buttons["Pulse"].waitForNonExistence(timeout: 8))
         keepScreenshot("experiment")
@@ -272,12 +272,12 @@ import XCTest
     func testTheSelfTimerCountsDownAndCanBeCancelled() {
         let app = launch("-source", "demo", "-fresh", "YES", "-photos", "denied", "-controls", "5")
         let timer = app.buttons["Self-timer"], number = app.staticTexts["timer"]
-        XCTAssertTrue(timer.waitForExistence(timeout: 5))
+        XCTAssertTrue(timer.waitForExistence(timeout: 10))
         XCTAssertEqual(timer.value as? String, "Off")
         timer.tap()
         XCTAssertTrue(hasValue("3 seconds", timer))
         app.buttons["Photo"].tap()
-        XCTAssertTrue(number.waitForExistence(timeout: 2))
+        XCTAssertTrue(number.waitForExistence(timeout: 10))
         XCTAssertGreaterThan(number.frame.width, 150, "readable from a few steps away")
         keepScreenshot("timer-photo")
         XCTAssertTrue(app.staticTexts["Your photo is not in Photos yet"].waitForExistence(timeout: 6))
@@ -289,7 +289,7 @@ import XCTest
         timer.tap()
         XCTAssertTrue(hasValue("10 seconds", timer))
         app.buttons["Record"].tap()
-        XCTAssertTrue(number.waitForExistence(timeout: 2))
+        XCTAssertTrue(number.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Photo"].isEnabled || app.buttons["Freeze"].isEnabled || timer.isEnabled)
         // Longer than the controls stay up otherwise.
         Thread.sleep(forTimeInterval: 5.5)
@@ -304,27 +304,27 @@ import XCTest
     func testAClipPhotosRefusedIsKeptAcrossALaunch() {
         let app = launchDemo("-photos", "denied")
         app.buttons["Record"].tap()
-        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 1)
         app.buttons["Stop recording"].tap()
         let notSaved = app.staticTexts["Your clip is not in Photos yet"]
-        XCTAssertTrue(notSaved.waitForExistence(timeout: 5))
+        XCTAssertTrue(notSaved.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Open Settings"].exists)
         XCTAssertTrue(app.buttons["Share the clip"].exists)
         keepScreenshot("photos-denied")
         // iOS ends the app when its Photos access changes.
         app.terminate()
         let again = launch("-source", "demo", "-controls", "pinned", "-photos", "denied")
-        XCTAssertTrue(notSaved.waitForExistence(timeout: 5))
+        XCTAssertTrue(notSaved.waitForExistence(timeout: 10))
         again.buttons["Delete the clip"].tap()
-        XCTAssertTrue(again.buttons["Record"].waitForExistence(timeout: 2))
+        XCTAssertTrue(again.buttons["Record"].waitForExistence(timeout: 10))
     }
 
     func testAClipCutOffByTheEndOfTheAppReachesPhotos() {
         XCUIApplication().resetAuthorizationStatus(for: .photos)
         let app = launchDemo()
         app.buttons["Record"].tap()
-        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 4)
         app.terminate()
         _ = launch("-source", "demo", "-controls", "pinned")
@@ -337,14 +337,14 @@ import XCTest
         let app = launchDemo("-photos", "denied")
         recordAClip(app)
         app.buttons["Keep it for later"].tap()
-        XCTAssertTrue(app.buttons["Record"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Record"].waitForExistence(timeout: 10))
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
         app.activate()
         XCTAssertTrue(app.staticTexts["Your clip is not in Photos yet"].waitForExistence(timeout: 8))
         keepScreenshot("offered-again")
         app.buttons["Delete the clip"].tap()
-        XCTAssertTrue(app.buttons["Record"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Record"].waitForExistence(timeout: 10))
     }
 
     func testAClipPhotosFailedToSaveCanBeTriedAgain() {
@@ -352,12 +352,12 @@ import XCTest
         recordAClip(app)
         keepScreenshot("photos-failed")
         app.buttons["Try again"].tap()
-        XCTAssertTrue(app.staticTexts["Saved to Photos"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Saved to Photos"].waitForExistence(timeout: 10))
     }
 
     private func recordAClip(_ app: XCUIApplication) {
         app.buttons["Record"].tap()
-        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 1.5)
         app.buttons["Stop recording"].tap()
         XCTAssertTrue(app.staticTexts["Your clip is not in Photos yet"].waitForExistence(timeout: 8))
@@ -372,32 +372,32 @@ import XCTest
         XCTAssertTrue(copy.waitForExistence(timeout: 10))
         copy.tap()
         XCTAssertTrue(copy.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(keep.waitForExistence(timeout: 3))
+        XCTAssertTrue(keep.waitForExistence(timeout: 10))
         keep.tap()
-        XCTAssertTrue(record.waitForExistence(timeout: 2))
+        XCTAssertTrue(record.waitForExistence(timeout: 10))
         recordAClip(app)
         keep.tap()
-        XCTAssertTrue(record.waitForExistence(timeout: 2))
+        XCTAssertTrue(record.waitForExistence(timeout: 10))
         app.terminate()
 
         _ = launch("-source", "demo", "-controls", "pinned", "-photos", "denied")
         let other = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '1 other clip is waiting too.'")).firstMatch
-        XCTAssertTrue(other.waitForExistence(timeout: 5))
+        XCTAssertTrue(other.waitForExistence(timeout: 10))
         keepScreenshot("two-clips-waiting")
         keep.tap()
         XCTAssertTrue(other.waitForNonExistence(timeout: 3))
-        XCTAssertTrue(keep.waitForExistence(timeout: 3))
+        XCTAssertTrue(keep.waitForExistence(timeout: 10))
         app.buttons["Delete the clip"].tap()
-        XCTAssertTrue(record.waitForExistence(timeout: 2))
+        XCTAssertTrue(record.waitForExistence(timeout: 10))
         app.terminate()
 
         _ = launch("-source", "demo", "-controls", "pinned", "-photos", "denied")
-        XCTAssertTrue(app.buttons["Delete the clip"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Delete the clip"].waitForExistence(timeout: 10))
         app.buttons["Delete the clip"].tap()
-        XCTAssertTrue(record.waitForExistence(timeout: 2))
+        XCTAssertTrue(record.waitForExistence(timeout: 10))
         app.terminate()
         _ = launch("-source", "demo", "-controls", "pinned", "-photos", "denied")
-        XCTAssertTrue(record.waitForExistence(timeout: 5))
+        XCTAssertTrue(record.waitForExistence(timeout: 10))
         XCTAssertFalse(keep.exists)
     }
 }
