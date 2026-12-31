@@ -62,7 +62,7 @@ import XCTest
     }
 
     func testTheInstructionsAreShownOnce() {
-        let camera = ["-capability", "lidar", "-camera", "granted", "-cameraFeed", "drawn"]
+        let camera = ["-capability", "lidar", "-camera", "granted", "-cameraFeed", "drawn", "-controls", "pinned"]
         let app = launch(camera + ["-fresh", "YES"])
         let card = app.staticTexts["Prop up your phone. Stand 4 metres away. Wave."]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
