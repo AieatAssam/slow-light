@@ -7,15 +7,15 @@ on:
 
 jobs:
   verify:
-    runs-on: xcode-27 # same Xcode as the release jobs; macos-latest still has Xcode 26
-    timeout-minutes: 45
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     # Temporary comparison to find the cause of the timeout.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: before, xcode: "/Applications/Xcode.app", runtime: "" }
-          - { name: ios-27-2, xcode: "/Applications/Xcode_27.2.app", runtime: "iOS-27-2" }
+          - { name: ios-27-2-settled, runner: xcode-27, xcode: "/Applications/Xcode_27.2.app", runtime: "iOS-27-2" }
+          - { name: ios-26-5, runner: macos-26, xcode: "/Applications/Xcode_26.6.app", runtime: "iOS-26-5" }
     env:
       DEVELOPER_DIR: ${{ matrix.xcode }}/Contents/Developer
     steps:
@@ -29,13 +29,20 @@ jobs:
           mkdir -p build
           (while :; do echo "$(date -u +%T) $(uptime)"; sleep 30; done) > build/load.log 2>&1 &
           # The runner may ignore a step time limit, so stop the tests from here and keep their log.
-          (sleep 1800; echo "$(date -u +%T) stopped after 30 minutes"; pkill -INT xcodebuild; sleep 90; pkill -KILL xcodebuild) >> build/watchdog.log 2>&1 &
-          if [ -n "${RUNTIME}" ]; then
-            SIMULATOR_UDID=$(xcrun simctl list devices available --json \
-              | jq -r --arg runtime "${RUNTIME}" '[.devices | to_entries[] | select(.key | endswith($runtime)) | .value[] | select(.name | test("iPhone.* Pro$"))][0].udid // empty')
-            test -n "${SIMULATOR_UDID}"
-            export SIMULATOR_UDID
-          fi
+          (sleep 3000; echo "$(date -u +%T) stopped after 50 minutes"; pkill -INT xcodebuild; sleep 90; pkill -KILL xcodebuild) >> build/watchdog.log 2>&1 &
+          SIMULATOR_UDID=$(xcrun simctl list devices available --json \
+            | jq -r --arg runtime "${RUNTIME}" '[.devices | to_entries[] | select(.key | endswith($runtime)) | .value[] | select(.name | test("iPhone.* Pro$"))][0].udid // empty')
+          test -n "${SIMULATOR_UDID}"
+          export SIMULATOR_UDID
+          # A simulator that has just started keeps the machine busy, and the tests run in real time.
+          xcrun simctl bootstatus "${SIMULATOR_UDID}" -b > build/boot.log
+          for _ in $(seq 40); do
+            load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
+            [ "${load}" -ge 6 ] || break
+            sleep 15
+          done
+          echo "Load ${load} before the tests"
+          top -l 2 -n 25 -o cpu -stats pid,command,cpu,time > build/top.log
           xcodebuild -version
           sh tools/verify.sh
       - uses: actions/upload-artifact@v7
