@@ -40,6 +40,10 @@ for target in SlowLightTests SlowLightUITests; do
 	}
 	passed=$(count Passed)
 	echo "$target: $passed passed, $(count Failed) failed, $(count Skipped) skipped"
+	# The log has no "error:" line for some failures of Swift Testing.
+	jq -r --arg target "$target" '.. | objects | select((.nodeType // "" | endswith("test bundle")) and .name == $target)
+		| .. | objects | select(.nodeType == "Test Case" and .result == "Failed")
+		| "FAILED \(.nodeIdentifier // .name)", (.. | objects | select(.nodeType == "Failure Message") | "  \(.name)")' "$out/tests.json"
 	[ "$passed" -gt 0 ] || { echo "$target: FAILED, no test passed"; status=1; }
 done
 exit "$status"

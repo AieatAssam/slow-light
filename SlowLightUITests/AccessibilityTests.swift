@@ -7,7 +7,7 @@ import XCTest
     private func audit(_ app: XCUIApplication, _ screen: String) throws {
         continueAfterFailure = true
         defer { continueAfterFailure = false }
-        try auditOnceKnown(app) { issue in
+        try app.performAccessibilityAudit { issue in
             guard let element = issue.element else { return false }
             // At the largest text these lines leave no room for the demo caption, which is then left out whole.
             if ["pulse", "hold-steady", "move-slower"].contains(screen), element.label.hasPrefix("Demo room."), [.dynamicType, .textClipped].contains(issue.auditType) {
@@ -21,19 +21,6 @@ import XCTest
             }
         }
         keepScreenshot("audit-\(screen)")
-    }
-
-    /// For a moment after a launch the audit may not know the app yet, and says "Invalid target app".
-    private func auditOnceKnown(_ app: XCUIApplication, _ isAcceptable: @escaping (XCUIAccessibilityAuditIssue) throws -> Bool) throws {
-        let deadline = Date(timeIntervalSinceNow: 10)
-        while true {
-            do {
-                return try app.performAccessibilityAudit(for: .all, isAcceptable)
-            } catch let error as NSError where error.domain == "com.apple.accessibilityAudit" && error.code == -902 && Date() < deadline {
-                print("AUDIT waits for the app")
-                Thread.sleep(forTimeInterval: 0.5)
-            }
-        }
     }
 
     /// Four buttons in a row stop growing at the first accessibility size, and show their names large when held.
@@ -67,12 +54,13 @@ import XCTest
         let screens: [(name: String, arguments: [String], title: String)] = [
             ("unsupported", ["-capability", "none"], "This iPhone has no depth camera"),
             ("camera-denied", ["-capability", "lidar", "-camera", "denied"], "Slow Light needs the camera"),
-            ("camera-failed", ["-capability", "lidar", "-camera", "granted", "-fresh", "YES"], "The camera stopped"),
+            ("camera-failed", ["-capability", "lidar", "-camera", "granted"], "The camera stopped"),
             ("first-run", drawnCamera, "Prop up your phone. Stand 4 metres away. Wave."),
             ("too-hot", ["-source", "demo", "-thermal", "critical"], "Paused to let your phone cool down"),
         ]
         for screen in screens {
-            let app = launch(screen.arguments)
+            // A clip that the test before this one left behind would bring up the question about Photos, over the app.
+            let app = launch(screen.arguments + ["-fresh", "YES"])
             XCTAssertTrue(app.staticTexts[screen.title].waitForExistence(timeout: 5), screen.name)
             try audit(app, screen.name)
         }
