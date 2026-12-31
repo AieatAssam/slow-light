@@ -76,6 +76,7 @@ struct SystemServices: Sendable {
     ///
     ///     -epsBase <metres>                  -epsGain <times c * dt>
     ///     -smoothedDepth YES                 -stats YES
+    ///     -dump <seconds> (keeps the camera's frames, see DumpingSource)
     ///     -effects redShift,headlight,splitColours (any of them)
     static func fromLaunchArguments(_ defaults: UserDefaults = .standard) -> SystemServices {
         var services = phone
@@ -121,6 +122,11 @@ struct SystemServices: Sendable {
         if defaults.string(forKey: "cameraFeed") == "drawn" {
             services.makeCamera = { [path = services.demoCamera, lastsFor = services.demoLastsFor] queue, _ in
                 try SyntheticSource(queue: queue, clock: LiveClock(lastsFor: lastsFor), scene: .room, camera: path)
+            }
+        }
+        if let seconds = number("dump") {
+            services.makeCamera = { [makeCamera = services.makeCamera] queue, smoothedDepth in
+                DumpingSource(try makeCamera(queue, smoothedDepth), seconds: seconds)
             }
         }
         services.tolerance.base = number("epsBase") ?? services.tolerance.base
