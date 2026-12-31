@@ -75,14 +75,14 @@ import Metal
         _ = setAdjusting(true)
     }
 
-    private func lockExposureOnceSettled(at time: Double, trackingNormal: Bool) {
+    private func holdExposure(at time: Double, _ tracking: Tracking) {
         guard let device else { return }
         let isAdjusting = device.isAdjustingExposure || device.isAdjustingWhiteBalance
-        guard exposure.shouldLock(at: time, trackingNormal: trackingNormal, isAdjusting: isAdjusting) else { return }
-        if setAdjusting(false) {
-            sink?(.exposureLocked)
-        } else {
-            exposure = ExposureLock()
+        switch exposure.next(at: time, tracking, isAdjusting: isAdjusting) {
+        case .none: break
+        case .lock where setAdjusting(false): sink?(.exposureLocked)
+        case .lock: exposure = ExposureLock()
+        case .measureAgain: _ = setAdjusting(true)
         }
     }
 
@@ -120,9 +120,10 @@ import Metal
 extension ARKitSource: @MainActor ARSessionDelegate {
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
         guard let sink, decimator.accepts(frame.timestamp) else { return }
-        let trackingNormal = if case .normal = frame.camera.trackingState { true } else { false }
-        lockExposureOnceSettled(at: frame.timestamp, trackingNormal: trackingNormal)
-        guard trackingNormal else {
+        let tracking: Tracking =
+            if case .normal = frame.camera.trackingState { .tracked(simd_double4x4(frame.camera.transform)) } else { .lost }
+        holdExposure(at: frame.timestamp, tracking)
+        guard case .tracked = tracking else {
             sink(.trackingLimited(at: frame.timestamp))
             return
         }

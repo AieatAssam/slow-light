@@ -2,6 +2,12 @@ import simd
 
 enum EngineNotice: Equatable, Sendable { case holdSteady, moveSlower }
 
+/// What is known of where the phone is.
+enum Tracking {
+    case tracked(simd_double4x4)
+    case lost
+}
+
 enum TrackingVerdict: Equatable, Sendable {
     case accept, skip
     /// The history no longer fits the phone's position. A frame with a pose starts the new one.
@@ -44,7 +50,7 @@ struct TrackingGate: Sendable {
     }
 }
 
-private extension simd_double4x4 {
+extension simd_double4x4 {
     func isBeyond(_ limit: (metres: Double, degrees: Double), from other: simd_double4x4) -> Bool {
         let turn = other.inverse * self
         let cosine = (turn.columns.0.x + turn.columns.1.y + turn.columns.2.z - 1) / 2

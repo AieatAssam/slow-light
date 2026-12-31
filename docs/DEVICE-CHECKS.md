@@ -38,7 +38,10 @@ Prop the phone up, upright. Use `-stats YES`.
 ## Phase 2: the app
 
 6. **Exposure lock.** With `-stats YES`, start the app and hold still. "exposure free" becomes "exposure locked" within a few seconds, and the picture fills again once.
+   Start the app again over a dark desk, wait for "exposure locked", and prop the phone up facing a bright room. Within about 3 s it measures again,
+   and the picture fills once more. Pan slowly for a minute. It must not measure again.
    Then switch a lamp on. The picture gets brighter and stays so. Check again after 10 minutes. The brightness must not step or drift.
+   `configurableCaptureDeviceForPrimaryCamera` is nil without an ultra-wide camera, so exposure is never locked there (some iPads).
 7. **Interruption.** Let someone call you, or open Control Center, then go to the Home Screen and come back. The picture returns, fills from near to far, and exposure locks again.
    Then hold the speed slider halfway, and leave the app with another finger. When you come back the speed is where you held it, and the controls still fade.
 8. **Pulse.** Tap Pulse in a dim room. A bright shell runs from near to far. At 2.0 m/s it reaches a wall 4 m away after 4 s.

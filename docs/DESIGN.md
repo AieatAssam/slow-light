@@ -174,7 +174,9 @@ indirect enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double, f
 - **Relocalisation:** refused. History is cleared at an interruption, so the old coordinates are worth nothing, and ARKit would report limited
   tracking while it looks for them.
 - **ExposureLock:** when tracking is normal and the device has not been adjusting exposure or white balance for 0.5 s, lock both and
-  emit `.exposureLocked`; the engine clears history once so no slice predates the lock. Repeated after each interruption.
+  emit `.exposureLocked`; the engine clears history once so no slice predates the lock. Repeated after each interruption, and when the phone
+  has been put down elsewhere: at rest (within 5 cm and 3 degrees of one pose for 2 s) over 0.5 m or 30 degrees from where it locked. An app
+  opened over a dark desk and then propped up would otherwise stay wrongly exposed. A pan never rests, unless it is slower than 1.5 degrees/s.
 - **Synthetic:** primitives (boxes, capsules) come in groups with a bounding sphere, so most rays skip most of the room. Without that the
   room took longer than a frame on a busy Mac and the engine dropped frames. They are ray traced by a kernel into planar depth, confidence, Y and CbCr, on the
   engine's queue, from a pool of 3 texture sets. Its camera is rolled as a portrait phone's sensor is: camera x = world down,
