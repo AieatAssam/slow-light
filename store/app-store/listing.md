@@ -12,7 +12,8 @@ Must match the build you choose, e.g. build 2026.12.31 (26123101) needs:
 The pictures below show Demo mode. After a visual change, run `tools/store_shots.sh` to take them again. Take camera pictures on a LiDAR iPhone as well and put them first, as [../README.md](../README.md#taking-the-pictures) explains. Upload the rest in filename order.
 - **iPhone with Dynamic Island (medium display):** `screenshots/iphone-6.3`, 1206 × 2622. Required.
 - **iPhone with Dynamic Island (large display):** `screenshots/iphone-6.9`, 1320 × 2868. Optional, if you add that size in Media Manager.
-- **iPad, iPhone Duo and Apple Watch:** leave empty. The app is made for iPhone, has no Watch app, and hasn't been tested on the iPhone Duo.
+- **iPad and Apple Watch:** leave empty. The app is made for iPhone and has no Watch app.
+- **iPhone Duo:** leave empty for now, because the app hasn't been tested on it. From April 2027 Apple [requires these screenshots](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/) for any app built with the iOS 27.1 SDK or later. In portrait they are 1398 × 2034 for the outer display and 2007 × 2853 for the inner one.
 
 ## Header and search results images
 Optional. Leave them empty for the first version.
