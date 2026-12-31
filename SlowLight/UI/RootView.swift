@@ -83,7 +83,7 @@ struct RootView: View {
     }
 
     private func flash(at place: CGPoint) {
-        guard showsPicture, model.speed != .real else { return }
+        guard showsPicture, model.canPulse else { return }
         touches += 1
         flashes += 1
         model.firePulse(at: place)
@@ -118,7 +118,7 @@ struct RootView: View {
             FirstRunCard(start: { model.send(.dismissedFirstRun) }, startDemo: { model.send(.choseDemo) })
         case .filling, .running:
             VStack(spacing: 10) {
-                if model.state.stage == .live(.demo), controlsShown, panel == nil { demoCaption.layoutPriority(1) }
+                if showsDemoCaption { demoCaption.layoutPriority(1) }
                 Spacer(minLength: 0)
                 Group {
                     notice
@@ -129,6 +129,11 @@ struct RootView: View {
             .padding(.vertical, 12)
             .allowsHitTesting(false)
         }
+    }
+
+    /// One thing is explained at a time, and the rest of the room is for the picture.
+    private var showsDemoCaption: Bool {
+        model.state.stage == .live(.demo) && controlsShown && panel == nil && !model.delayMap && !model.isFrozen
     }
 
     /// Left out where it does not fit, because half a sentence helps nobody.
@@ -144,7 +149,9 @@ struct RootView: View {
         case .saved: Text("Saved to Photos").caption()
         case .failed(let reason): Text(reason).caption()
         default:
-            if model.readout.notice == .holdSteady {
+            if model.isFrozen {
+                Text(model.frozenWords).caption().accessibilityIdentifier("frozen")
+            } else if model.readout.notice == .holdSteady {
                 Text("Hold steady while your iPhone finds its place").caption()
             } else if case .filling(let remaining) = model.screen {
                 Text("Light from 5 m arrives in \(remaining, format: .number.precision(.fractionLength(1))) s")

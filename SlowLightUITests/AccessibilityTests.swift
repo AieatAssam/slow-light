@@ -38,7 +38,7 @@ import XCTest
 
     /// Four buttons in a row stop growing at the first accessibility size, and show their names large when held.
     private func isBarLabel(_ label: String) -> Bool {
-        ["Pulse", "Effects", "Record", "Camera", "Demo"].contains(label) || label.wholeMatch(of: /\d:\d\d/) != nil
+        ["Pulse", "Effects", "Record", "Freeze", "Unfreeze", "Camera", "Demo"].contains(label) || label.wholeMatch(of: /\d:\d\d/) != nil
     }
 
     /// The audit misjudges small text on a translucent bar, so its contrast findings are measured again: WCAG's ratio
@@ -124,6 +124,23 @@ import XCTest
         XCTAssertTrue(hasValue("1", large.switches["Split colours"]))
         keepScreenshot("largest-text-effects-end")
         XCTAssertTrue(large.buttons["Done"].isHittable && speed(large).isHittable)
+    }
+
+    func testTheFrozenPicture() throws {
+        let app = launch(demo)
+        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        app.buttons["Freeze"].tap()
+        XCTAssertTrue(app.staticTexts["frozen"].waitForExistence(timeout: 2))
+        try audit(app, "frozen")
+
+        let large = launch(demo + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(large.staticTexts["countdown"].waitForNonExistence(timeout: 8))
+        large.buttons["Freeze"].tap()
+        let words = large.staticTexts["frozen"]
+        XCTAssertTrue(words.waitForExistence(timeout: 2))
+        XCTAssertGreaterThanOrEqual(words.frame.minY, 0)
+        XCTAssertLessThanOrEqual(words.frame.maxY, speed(large).frame.minY)
+        keepScreenshot("largest-text-frozen")
     }
 
     func testTheDemoAtTheLargestText() {

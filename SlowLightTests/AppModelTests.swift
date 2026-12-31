@@ -284,6 +284,46 @@ extension GPUTests {
             #expect(try await eventually { !phone.camera.keepsExposure })
         }
 
+        @Test func aFrozenPictureCannotBeFilmedAndAFilmedOneCannotBeFrozen() async throws {
+            let phone = try FakePhone()
+            defer { phone.cleanUp() }
+            let model = try phone.makeModel()
+            model.launch()
+            model.speed = .finite(20)
+            model.toggleFreeze()
+            #expect(!model.isFrozen, "nothing to hold yet")
+            try await phone.camera.play(frames(0...0.1))
+            model.toggleFreeze()
+            #expect(!model.isFrozen, "still filling")
+            try await phone.camera.play(frames(0.134...0.4))
+            model.toggleFreeze()
+            #expect(model.isFrozen && !model.canPulse)
+            #expect(phone.announced == ["This moment is held. The slider and the effects still change it."])
+            model.speed = .finite(1)
+            #expect(model.screen == .running, "no countdown that never moves")
+            #expect(model.frozenWords.contains("dark parts"))
+            model.send(.toggle)
+            #expect(model.recording == .idle)
+            model.speed = .finite(20)
+            model.toggleFreeze()
+            #expect(!model.isFrozen && model.screen != .running)
+
+            try await phone.camera.play(frames(0.434...0.8))
+            model.send(.toggle)
+            model.toggleFreeze()
+            #expect(!model.isFrozen)
+            #expect(try await eventually { model.isRecording })
+            model.toggleFreeze()
+            #expect(!model.isFrozen && !model.canFreeze)
+            model.leaveAndReturn()
+            #expect(try await eventually { !model.recording.needsLivePicture })
+            try await phone.camera.play(frames(0.834...1.2))
+            model.toggleFreeze()
+            #expect(model.isFrozen)
+            model.leaveAndReturn()
+            #expect(!model.isFrozen)
+        }
+
         @Test func aFailedCameraComesBackByTheButtonOrOnReturn() throws {
             struct Gone: Error {}
             let phone = try FakePhone()

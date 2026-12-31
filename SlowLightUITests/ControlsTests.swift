@@ -56,6 +56,38 @@ import XCTest
         XCTAssertTrue(hasValue("Ready", pulse, timeout: 12))
     }
 
+    func testAFrozenMomentStaysWhileTheSpeedChanges() {
+        let app = launchDemo()
+        let freeze = app.buttons["Freeze"], countdown = app.staticTexts["countdown"]
+        XCTAssertTrue(countdown.waitForNonExistence(timeout: 8))
+        // The history of a light of 1 m/s is five seconds long.
+        Thread.sleep(forTimeInterval: 3)
+        freeze.tap()
+        let words = app.staticTexts["frozen"]
+        XCTAssertTrue(words.waitForExistence(timeout: 2))
+        XCTAssertFalse(app.buttons["Pulse"].isEnabled || app.buttons["Record"].isEnabled)
+        keepScreenshot("frozen-1")
+        Thread.sleep(forTimeInterval: 2)
+        keepScreenshot("frozen-2-seconds-later")
+        drag(app, from: 0.24, to: 0)
+        XCTAssertTrue(hasValue("1 metre per second", speed(app)))
+        XCTAssertFalse(countdown.exists)
+        keepScreenshot("frozen-slower")
+        app.buttons["Unfreeze"].tap()
+        XCTAssertTrue(countdown.waitForExistence(timeout: 2))
+        XCTAssertFalse(words.exists)
+        XCTAssertTrue(app.buttons["Pulse"].isEnabled && app.buttons["Record"].isEnabled)
+        app.buttons["Record"].tap()
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        XCTAssertTrue(countdown.waitForNonExistence(timeout: 8))
+        XCTAssertFalse(freeze.isEnabled)
+        app.terminate()
+
+        let filling = launchDemo("-freeze", "1")
+        XCTAssertTrue(filling.staticTexts["countdown"].waitForExistence(timeout: 5))
+        XCTAssertFalse(filling.buttons["Freeze"].isEnabled)
+    }
+
     func testTouchAndHoldFiresAFlashThereAndATapDoesNot() {
         let app = launchDemo()
         XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))

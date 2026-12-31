@@ -109,8 +109,26 @@ import UIKit
 
     func announce(_ words: String) { services.announce(words) }
 
+    var canPulse: Bool { speed != .real && !isFrozen }
+
     /// From the phone, or from what the picture shows at a place in 0...1.
     func firePulse(at place: CGPoint? = nil) { engine.firePulse(at: place) }
+
+    var isFrozen: Bool { readout.isFrozen }
+    var canFreeze: Bool { isFrozen || screen == .running && !recording.needsLivePicture }
+
+    func toggleFreeze() {
+        guard canFreeze else { return }
+        engine.setFrozen(!isFrozen)
+        if isFrozen { announce(frozenWords) }
+    }
+
+    /// The history can be too short for a slower light than it was held at.
+    var frozenWords: String {
+        speed.fillTime - readout.span > 0.05
+            ? "This moment is held. Light this slow has not come from the dark parts yet."
+            : "This moment is held. The slider and the effects still change it."
+    }
 
     func send(_ event: AppEvent) {
         for effect in reduce(&state, event) { perform(effect) }
@@ -121,6 +139,8 @@ import UIKit
     }
 
     func send(_ event: RecordingEvent) {
+        // A held moment has no frames to film.
+        if event == .toggle, isFrozen { return }
         let before = recording
         let effects = reduce(&recording, event)
         if recording != before { sayResult() }

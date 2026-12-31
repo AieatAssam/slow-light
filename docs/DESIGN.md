@@ -346,8 +346,12 @@ colour *= smoothstep(0, 0.5, sum of bilinear weights of resolved candidates)   /
 change nothing. The held moment is marched and painted again whenever the settings change, so it can be seen at another speed of light or
 with other effects. When every slot is busy one repaint is owed and made at the next release, so the last of many changes is always drawn.
 - A repaint is not filmed. No notice shows. A flash stands where it was, or where it would be at the new speed, and none can be fired.
-- The history can be too short for a slower light. The far part is then dark, as while the picture fills.
+- The history can be too short for a slower light. The far part is then dark, as while the picture fills, and the line says why.
 - Going on clears the history, because a gap would make eps huge. A stop, a new source and an interruption end the freeze as well.
+- In the app: **Freeze** is off while the picture fills and from the press on **Record** until the last frame is written. While frozen a line
+  says that the moment is held and can still be changed, `screen` is `running` and never `filling`, because no more light comes, and **Pulse**
+  and **Record** are off.
+- The camera may measure the light again meanwhile (`keepExposure` stays off). The held history ignores it, and going on clears the history anyway.
 - A view that changes size while frozen is not painted again until a setting changes.
 
 ### Light effects
@@ -493,8 +497,9 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
   tuning on a phone, see DEVICE-CHECKS.md.
   `-freeze 1` stops time in the drawn room after a second, so that an audit cannot outlast what it looks at.
   `-cameraFeed drawn` lets the drawn room stand in for camera pictures, so that the simulator can reach the live camera screens.
-- **Layout:** one bar: the slider, then a wide white Pulse button beside three small ones. The alternative, a round Pulse button in the
-  middle like a shutter, looked like a record button, had no word on it and made the bar taller. The four bar buttons stop growing at the
+- **Layout:** one bar: the slider, then a row with what acts on this moment, a wide white Pulse button beside small ones, then a row with what
+  changes the picture or the place. The alternative, a round Pulse button in the
+  middle like a shutter, looked like a record button, had no word on it and made the bar taller. The bar buttons stop growing at the
   first accessibility size and have the large content viewer; everything else grows, and scrolls or gives way.
   The unsaved clip panel scrolls as a whole when it is too tall, and goes before the message of a blocked screen. Reduce Transparency puts plain black behind text, and
   Increase Contrast a darker shade. Black launch screen: the app is always dark.
@@ -502,7 +507,7 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
   does not say where. The phone taps back at once, as the flash itself is not seen until its light has come back. A tap still only brings the
   controls back. **Pulse** is amber for either flash. VoiceOver users have the button, which fires from the phone.
 - **Effects panel:** the switches take the place of the buttons, under the slider, so the picture stays in view while its look is chosen, and
-  the demo caption makes room. It scrolls where it does not fit. At `Real` the three light effects cannot do anything, so their switches rest
+  the demo caption makes room, as it does for the delay map's key and a held moment. It scrolls where it does not fit. At `Real` the three light effects cannot do anything, so their switches rest
   and a line says why, but what was chosen is kept and comes back with a slower speed. Delay map works at every speed. Nothing is kept
   between launches. **Effects** in the bar is amber while any is on, and VoiceOver reads their names.
 - **Demo caption:** the room's two clocks run in step at 0.97 m and 4.93 m from the lens, so the far one looks `3.96 / c` seconds behind the

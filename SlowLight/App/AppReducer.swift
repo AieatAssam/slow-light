@@ -136,6 +136,8 @@ func screen(_ state: AppState, _ readout: EngineReadout, _ speed: SpeedOfLight) 
             return .paused(reason)
         }
         if kind == .camera, !state.firstRunSeen { return .firstRun }
+        // No more light comes to a held moment, so there is nothing to count down to.
+        if readout.isFrozen { return .running }
         let remaining = speed.fillTime - readout.span
         return remaining > 0.05 ? .filling(remaining: remaining) : .running
     }

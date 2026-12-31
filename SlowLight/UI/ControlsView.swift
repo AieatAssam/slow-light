@@ -23,18 +23,26 @@ struct ControlsView: View {
     }
 
     private var buttons: some View {
-        HStack(spacing: 4) {
-            pulse.padding(.trailing, 8)
-            effects
-            record
-            source
+        VStack(spacing: 6) {
+            HStack(spacing: 4) {
+                pulse.padding(.trailing, 8)
+                Group {
+                    record
+                    freeze
+                }
+                .frame(width: 64)
+            }
+            HStack(spacing: 4) {
+                effects
+                source
+            }
         }
         // Four buttons in a row cannot grow further. Holding one shows its name large.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     private var pulse: some View {
-        let isOff = model.speed == .real
+        let isOff = !model.canPulse
         return Button { model.firePulse() } label: {
             HStack {
                 if !textSize.isAccessibilitySize { Image(systemName: "dot.radiowaves.left.and.right") }
@@ -51,8 +59,18 @@ struct ControlsView: View {
         .accessibilityLabel("Pulse")
         .accessibilityValue(model.readout.isPulsing ? "Crossing the room" : "Ready")
         .accessibilityHint(
-            isOff ? "Needs a slower speed of light" : "Sends a flash of light from the phone and shows it cross the room")
+            model.isFrozen ? "Not while the picture is frozen"
+                : isOff ? "Needs a slower speed of light" : "Sends a flash of light from the phone and shows it cross the room")
         .accessibilityShowsLargeContentViewer { Label("Pulse", systemImage: "dot.radiowaves.left.and.right") }
+    }
+
+    private var freeze: some View {
+        BarButton(
+            title: model.isFrozen ? "Unfreeze" : "Freeze", symbol: model.isFrozen ? "play.fill" : "snowflake",
+            isActive: model.isFrozen, action: model.toggleFreeze
+        )
+        .disabled(!model.canFreeze)
+        .accessibilityHint(model.isFrozen ? "Goes back to the live picture" : "Holds this moment, to look at it at other speeds")
     }
 
     private var effects: some View {
@@ -81,7 +99,9 @@ struct ControlsView: View {
                 .disabled(true)
         case .idle, .saved, .failed, .unsaved:
             BarButton(title: "Record", symbol: "record.circle", isActive: false) { model.send(.toggle) }
-                .accessibilityHint("Records a silent video and saves it to Photos")
+                .disabled(model.isFrozen)
+                .accessibilityHint(
+                    model.isFrozen ? "Not while the picture is frozen" : "Records a silent video and saves it to Photos")
         }
     }
 
@@ -112,7 +132,7 @@ private struct BarButton: View {
             }
             .foregroundStyle(isActive ? Color.active : .white)
             .opacity(isEnabled ? 1 : 0.6)
-            .frame(minWidth: 60, minHeight: 52)
+            .frame(maxWidth: .infinity, minHeight: 52)
             .contentShape(.rect)
         }
         .buttonStyle(BarButtonStyle())
