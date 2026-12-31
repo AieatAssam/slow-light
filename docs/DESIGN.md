@@ -1,0 +1,449 @@
+# Slow Light: design (all four phases)
+
+## 0. Shape
+
+One `@MainActor` `Engine` owns the history ring, the renderer and the in-flight slots. **One accepted camera frame drives one
+GPU command buffer**: ingest, march, composite to screen, composite to video. There is no second render loop.
+All per-pixel work is on the GPU. The main actor only builds a table of at most 152 rows and encodes.
+
+```
+FrameSource ──CapturedFrame──▶ Engine ──▶ HistoryRing (textures + SliceRecords)
+ ARKitSource                     │  └────▶ MarchPlan (Double, pure) ──┬─▶ Marcher (CPU, truth)
+ SyntheticSource                 │                                    └─▶ SliceRow buffer ─▶ march.metal
+                                 ├──▶ MTKView drawable
+                                 └──▶ VideoFrame ──AsyncStream──▶ actor VideoRecorder ─▶ PhotosSaver
+AppModel (reducers, settings) ──RenderSettings──▶ Engine ──EngineReadout──▶ AppModel ──▶ SwiftUI
+```
+
+| State | Single owner | Others see |
+|---|---|---|
+| Slices, textures, ring head | `HistoryRing`, private to `Engine` | `MarchPlan` value |
+| In-flight slots, ARKit buffer lifetime | `Engine` | nothing |
+| Motion / tracking rule | `MotionGate`, private to `Engine` | `EngineReadout.notice` |
+| App stage, pauses, recording state, speed, delay map | `AppModel` | read-only observation |
+| Active pulse | `Engine` | `readout.pulseActive` |
+| `ARSession`, exposure lock | `ARKitSource` | `SourceEvent` |
+| `AVAssetWriter` | `actor VideoRecorder` | `RecordingInlet`, result |
+
+Derived, never stored: filling, countdown, N, eps, colour quality (from thermal state), legend range.
+
+## 1. Modules
+
+```
+App/        SlowLightApp, AppModel, AppReducer, RecordingReducer, LaunchOptions, SystemServices
+Capture/    FrameSource, CapturedFrame, FrameClock, FrameDecimator, ARKitSource, ExposureLock, SyntheticSource, SyntheticScene
+History/    HistoryRing, SliceRecord, MotionGate
+Reference/  SpeedOfLight, Camera (conventions, NormalizedIntrinsics), MarchPlan, Marcher, DepthRepair
+Render/     ShaderTypes.h, Engine, Renderer, DisplayTransform, Synthetic.metal, Ingest.metal, March.metal,
+            Composite.metal, Pulse.metal (inline function used by Composite), Shared.metal.h
+Record/     VideoRecorder, PhotosSaver
+UI/         RootView, LiveView (MTKView), ControlsView, SpeedSlider, DelayLegend, FirstRunCard, BlockedView, PauseView
+```
+`Reference/` imports only Foundation and simd. `UI/` sees only `AppModel`. Only `Render/`, `History/`, `Capture/` import Metal.
+
+## 2. Conventions (defined once, in `Camera.swift` and `Shared.metal.h`)
+
+- Everything before the final composite is in **sensor landscape**. `uv` is 0...1, origin top left, texel centre `(i+0.5)/size`.
+- Camera space is ARKit's: +x image right, +y image up, looks along -z. Image v points down.
+- Intrinsics are normalised (`fu = fx/width`, `cu = cx/width`), so one value serves depth, full colour and half colour.
+- Unit ray for uv: `normalize((u-cu)/fu, -(v-cv)/fv, -1)`. Radial depth is `z * length((u-cu)/fu, (v-cv)/fv, 1)`.
+- `dmax = 5`, exactly representable in half float. Stored depth is in `(0, 5]`; 5 means **open: nothing before 5 m**; `-1` means **unknown**.
+- Times are seconds in Double on the source's clock (ARKit's `frame.timestamp`, or the injected clock). Ages become Float only on upload.
+
+## 3. Core types (`Reference/`)
+
+```swift
+enum SpeedOfLight: Equatable, Sendable { case finite(Double) /* clamped 1...20 by init(metresPerSecond:) */, real }
+struct NormalizedIntrinsics: Equatable, Sendable { var fu, fv, cu, cv: Double }
+enum ColourScale: Float, Sendable { case full = 1, half = 0.5 }
+
+struct SliceRecord: Sendable {
+    let timestamp: Double; let pose: simd_double4x4; let intrinsics: NormalizedIntrinsics
+    let colourScale: ColourScale; let layer: Int
+}
+
+/// Everything one frame's march needs, newest first. Built once per frame; the CPU marcher and the GPU upload both read it.
+struct MarchPlan: Sendable {
+    struct Row: Sendable {
+        let age, reach, eps: Double            // reach = c * age
+        let sliceFromNow: simd_double4x4       // inverse(slice.pose) * now.pose
+        let slice: SliceRecord
+    }
+    let speed: Double
+    let rows: [Row]                            // ends at N, or at the oldest slice while filling
+    let reachesLimit: Bool                     // false while filling
+    init?(newestFirst: [SliceRecord], speed: SpeedOfLight, motion: MotionModel)   // nil for .real or no slices
+}
+enum MotionModel: Sendable { case propped /* identity transforms */, handheld }
+
+enum MarchOutcome: Equatable, Sendable { case hit(Int), swept(Int), horizon(Int), noData }
+struct MarchSample: Sendable { let outcome: MarchOutcome; let distance: Double }  // along the current ray
+
+enum Probe: Sendable { case unknown, sample(pointDistance: Double, depth: Double) }
+
+enum Marcher {
+    static func march(_ plan: MarchPlan, probe: (Int) -> Probe) -> MarchSample            // the only loop
+    static func march(_ plan: MarchPlan, uv: SIMD2<Double>, depth: DepthImages) -> MarchSample  // reprojecting probe
+}
+struct DepthImages: Sendable { let width, height: Int; let slices: [[Float]] }            // same order as plan.rows
+```
+
+**Plan.** `gap[k] = t[k-1] - t[k]` (0 for k = 0), `eps = 1.5*c*gap + 0.1`. N is the first k with `c*age >= dmax - 1e-6`.
+At 30 fps this gives 150, 75 and 8 for c = 1, 2, 20. It can be one more than the spec's `round()`: at c = 7 it is 22, not 21,
+because real timestamps have no single `dt`. The extra slice matters only at the horizon.
+
+**March (the algorithm is the design).** Static and handheld use this one loop; only the probe differs.
+```
+last = none
+for k in rows:
+    (rho, D) = probe(k)  or  continue if unknown          // rho: ray point's distance from slice k's camera
+    if D >= dmax:                                         // open: not a surface
+        if reach >= dmax - 1e-6: return horizon(k), distance dmax
+        last = k; continue
+    if D <= rho + 1e-6:
+        if rho - D > eps:                                 // surface is in front of the point
+            if last: return swept(last), distance = depth at last
+            continue                                      // entered the frame already behind something: unknown
+        return hit(k), distance = reach - (rho - D)
+    if reach >= dmax - 1e-6: return horizon(k), distance dmax
+    last = k
+return noData
+```
+**Reprojecting probe.** Row 0 is the current camera and its point is at the lens, so it reads the pixel's own texel with `rho = 0`
+(the "behind" rule below would wrongly discard it). For other rows, `p = sliceFromNow * (dir * reach)`; unknown if `p.z > -0.01`; project to uv; unknown outside 0..<1;
+nearest depth texel; unknown if the texel is -1; else `(length(p), texel)`. Never filter depth. For identity poses, `rho = reach` and
+a texel centre maps to itself, so it reproduces the static marcher. `swept(last)` is `k-1` whenever slice k-1 is known.
+
+Checked with a throwaway prototype: all 8 section 2 rows pass, and 20,000 random depth histories per speed equal the spec
+pseudocode at c = 1, 2, 3, 11, 20 (at c = 7, only the one-slice horizon difference above). With a constant arbitrary pose and random depth,
+the reprojecting probe gave the static outcome on all 49,152 pixels.
+
+**Repair.** `DepthRepair.radial(planar:confidence:intrinsics:) -> [Float]` is the Double reference for `ingest_depth`:
+good = finite, > 0, confidence above low. A bad texel takes the median planar z of the good texels in its 5x5 window (at least 3),
+then its own ray length. With fewer than 3 it keeps its raw z if finite and positive, otherwise it is unknown (-1).
+Keeping raw low-confidence z stops a far wall, which is often low confidence, from turning black. Clamp to dmax last.
+
+## 4. Capture
+
+```swift
+struct CapturedFrame {                  // not Sendable: never leaves the main actor
+    let timestamp: Double; let pose: simd_double4x4; let intrinsics: NormalizedIntrinsics
+    let luma, chroma: any MTLTexture    // r8Unorm, rg8Unorm (BT.601 full range), any size
+    let planarDepth, confidence: any MTLTexture     // r32Float, r8Uint, 256x192
+    let keepAlive: [AnyObject]          // CVMetalTextures; empty for synthetic
+}
+enum SourceEvent { case frame(CapturedFrame), trackingLimited, trackingNormal, exposureLocked,
+                        interrupted, interruptionEnded, failed(String) }
+
+@MainActor protocol FrameSource: AnyObject {
+    func start(_ sink: @escaping @MainActor (SourceEvent) -> Void) throws
+    func stop()
+}
+@MainActor protocol FrameClock: AnyObject {         // LiveClock (CADisplayLink at 30), ScriptedClock (tests)
+    func start(_ tick: @escaping @MainActor (Double) -> Void)
+    func stop()
+}
+struct FrameDecimator { mutating func accepts(_ timestamp: Double) -> Bool }
+
+@MainActor final class ARKitSource: NSObject, FrameSource { init(device: any MTLDevice) }
+extension ARKitSource: @MainActor ARSessionDelegate {}      // delegateQueue = nil, so callbacks are on main
+@MainActor final class SyntheticSource: FrameSource {
+    init(queue: any MTLCommandQueue, clock: any FrameClock, scene: SyntheticScene, camera: CameraPath)
+}
+struct SyntheticScene: Sendable { func primitives(at time: Double) -> [ScenePrimitive] }    // .room, .flatWall, .sweep
+enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double), drift(metresPerSecond: Double) }
+```
+
+- **ARKit callback:** the decimator runs first. For accepted frames it makes `CVMetalTexture`s from `capturedImage`, `depthMap` and
+  `confidenceMap`, emits `CapturedFrame` and returns. No property or closure captures the `ARFrame`.
+- **Decimator:** a grid, not "at least 33 ms since the last one", so the average never exceeds 30 fps and c = 1 (151 slices) always fits.
+  `if t < due - 0.25*p {reject}; due = (t - due > 0.25*p) ? t + p : due + p`, with `p = 1/30`.
+- **ExposureLock:** when tracking is normal and the device has not been adjusting exposure or white balance for 0.5 s, lock both and
+  emit `.exposureLocked`; the engine clears history once so no slice predates the lock. Repeated after each interruption.
+- **Synthetic:** primitives (planes, spheres, boxes) are ray traced by a kernel into planar depth, confidence, Y and CbCr, on the
+  engine's queue, from a pool of 3 texture sets. Its camera is rolled as a portrait phone's sensor is: camera x = world down,
+  y = world right, z = towards the viewer. The room is asymmetric (red ball left, dark floor), so a wrong rotation is visible.
+  It includes a patch of zero depth and one of low confidence, so repair always runs.
+
+## 5. History ring
+
+```swift
+@MainActor final class HistoryRing {
+    static let capacity = 152
+    let luma, chroma, radialDepth: any MTLTexture       // private storage, type2DArray
+    private(set) var newestFirst: [SliceRecord]
+    var span: Double { get }                            // newest - oldest timestamp
+    func push(timestamp: Double, pose: simd_double4x4, intrinsics: NormalizedIntrinsics, colourScale: ColourScale) -> SliceRecord
+    func clear()                                        // CPU only; textures are kept
+}
+```
+| Texture | Format | Size | 152 slices |
+|---|---|---|---|
+| luma | r8Unorm | 960x720 | 105 MB |
+| chroma | rg8Unorm | 480x360 | 53 MB |
+| radialDepth | r16Float | 256x192 | 15 MB |
+
+`half` colour writes the top-left quarter of the layer. Reads multiply uv by the slice's own scale, then clamp half a texel inside, so
+mixed-scale history is valid and nothing is reallocated. Slices are written only by GPU commands on the one queue; Metal's hazard
+tracking orders an overwrite after earlier frames' reads. c = 1 uses 151 slices, leaving one spare.
+
+## 6. Engine and concurrency
+
+```swift
+struct RenderSettings: Equatable, Sendable { var speed: SpeedOfLight; var delayMap: Bool; var reduceMotion: Bool; var colourScale: ColourScale }
+struct EngineReadout: Equatable, Sendable { var span: Double; var notice: EngineNotice?; var pulseActive: Bool }
+enum EngineNotice: Sendable { case propMeUp, trackingLimited }
+
+@MainActor final class Engine {
+    init(queue: any MTLCommandQueue, motion: MotionModel) throws   // AppModel makes one queue, for the engine and SyntheticSource
+    var settings: RenderSettings
+    var onReadout: (@MainActor (EngineReadout) -> Void)?       // called only when the value rounded to 0.1 s changes
+    var onSourceEvent: (@MainActor (SourceEvent) -> Void)?     // interruption and failure only
+    func attach(_ view: MTKView)                               // isPaused = true; the engine calls draw
+    func run(_ source: any FrameSource) throws                 // replaces any current source, clears history
+    func stop()                                                // stops source, clears history and pulse
+    func firePulse()
+    func beginRecording(into inlet: RecordingInlet, size: CGSize) throws
+    func endRecording() async                                  // returns after in-flight video frames are yielded
+}
+@MainActor final class Renderer {                              // stateless apart from pipelines and 3 frame buffers
+    func encodeIngest(_ f: CapturedFrame, into s: SliceRecord, ring: HistoryRing, _ cb: any MTLCommandBuffer)
+    func encodeMarch(_ plan: MarchPlan, ring: HistoryRing, slot: Int, _ cb: any MTLCommandBuffer) -> any MTLBuffer
+    func encodeComposite(_ input: CompositeInput, to target: any MTLTexture, _ cb: any MTLCommandBuffer)
+}
+```
+
+**One frame:** take a free slot (3 exist; none free: drop the frame, which real timestamps tolerate) → motion gate → `ring.push` →
+ingest → `MarchPlan` → march → composite to drawable → if recording, composite to pixel buffer → commit.
+
+**Ownership rules**
+- `MainActor`: `Engine`, ring, renderer, sources, `AppModel`. `actor VideoRecorder`: the writer. Nothing else is shared.
+- `keepAlive` is stored in the slot, not captured by the completion handler. The handler hops to the main actor with the slot number
+  and the slot is emptied there. So ARKit's buffers outlive the GPU work and no `@unchecked` is needed for them.
+- The only `@unchecked Sendable` is `VideoFrame`: a pixel buffer written once by the GPU and handed over after completion.
+- No CPU per-pixel work on the main actor in the app. The CPU marcher runs only in tests.
+- These isolation patterns were typechecked in Swift 6 mode against the iOS 27.3 simulator SDK with a 17.0 target.
+
+## 7. GPU layout and shaders
+
+`ShaderTypes.h` is the bridging header and is included by every `.metal` file, so there is one definition.
+```c
+typedef struct { simd_float4x4 sliceFromNow;      // 0
+                 simd_float4 intrinsics;          // 64  fu fv cu cv
+                 float age, reach, eps, colourScale; // 80
+                 uint32_t layer; uint32_t pad[3]; } SliceRow;            // 96, stride 112
+typedef struct { simd_float4 nowIntrinsics;       // 0
+                 simd_float4 sensorFromView;      // 16  2x2, column major
+                 simd_float2 sensorOffset;        // 32
+                 uint32_t rowCount, flags;        // 40  flags: delayMap, real, reduceMotion
+                 float dmax, speed, pulseAge, pulseWidth;  // 48  pulseAge < 0 = no pulse
+                 float legendSeconds; float pad[3]; } FrameUniforms;     // 64, stride 80
+typedef struct { simd_float4 intrinsics; float dmax; uint32_t layer, colourWidth, colourHeight; } IngestUniforms; // 32
+typedef struct { uint16_t k; uint16_t outcome; float distance; } MarchTexel;   // 8; outcome 0 noData 1 hit 2 swept 3 horizon
+```
+Per slot, one shared `MTLBuffer`: `FrameUniforms` at 0, `SliceRow[152]` at 256 (17,024 bytes, over the 4 KB `setBytes` limit), and
+one shared `MarchTexel[256*192]` buffer (384 KB). The march result is a buffer, not a texture, so tests read it directly.
+The two composites differ in view transform, so each passes its own `FrameUniforms` with `setFragmentBytes`.
+
+| Entry point | Kind | Inputs → output |
+|---|---|---|
+| `synthetic_scene` | kernel | primitives → Y, CbCr, planar depth, confidence |
+| `ingest_colour` | kernel | source Y, CbCr, linear sampler → ring layer at the slice's scale |
+| `ingest_depth` | kernel | planar, confidence → repaired radial depth layer |
+| `march` | kernel | rows, radialDepth → `MarchTexel` buffer |
+| `composite_vertex`, `composite_fragment` | render | march buffer, rows, ring → screen or video |
+| `layout_echo` | kernel, test target only | structs → each field as float |
+
+The simulator GPU reports Apple family 2, so `dispatchThreads` is not available. Use `dispatchThreadgroups` rounded up plus a bounds
+check in every kernel. The same probe confirmed there: compute writes to private 152-layer `r8Unorm`, `rg8Unorm` and `r16Float`
+arrays, blit readback of `r16Float`, and GPU writes into a BGRA `CVPixelBuffer` through `CVMetalTextureCache`.
+Turn fast math off for the app's Metal build; the comparisons near equality matter.
+
+`Real` skips the march. The composite reads slice 0 at the pixel's own uv.
+
+## 8. Q1: the filling state
+
+- **Per pixel:** the plan stops at the oldest slice. A ray that has not met anything by then is `noData` and is drawn dark. So the picture
+  fills outwards: near things first, the 5 m wall last. The oldest slice is never shown as a stand-in, because that would be a wrong answer.
+- **Countdown:** `remaining = max(0, dmax/c - span)`, a pure function of `readout.span` and the speed. Shown to 0.1 s as "Light from 5 m
+  arrives in 1.4 s". Lowering c can bring it back, raising c can end it at once. `Real` never fills.
+- Handheld "unknown everywhere" gives the same `noData` and darkness, but no countdown once `remaining` is 0.
+
+## 9. Q2: composite
+
+Per output pixel, in sensor uv, with the four surrounding `MarchTexel`s:
+```
+resolved = those with outcome != noData;  none -> dark
+continuous = all 4 resolved, and max(distance) - min(distance) < 0.05 + 0.04*min(distance)
+if continuous and none swept:
+    D   = bilinear(distance)                     // distance is interpolated, never k
+    a   = D / c;  find j near the candidates' k with age[j-1] <= a <= age[j]
+    uvA, uvB = reproject(ray*D) into j-1 and j
+    if stored depth at uvA and uvB differ by less than eps[j]:  colour = mix(slice j-1, slice j, fraction of a)
+    else colour = slice of the nearest candidate
+else:
+    for each resolved candidate i: here = slice k_i colour at this pixel's ray and distance_i
+                                   there = slice k_i colour at the candidate texel's own ray
+        score = bilinearWeight_i * exp(-|here - there|^2 / 0.01)
+    colour = `here` of the best candidate           // one winner, no mixing
+colour *= smoothstep(0, 0.5, sum of bilinear weights of resolved candidates)   // soft fade to dark
+```
+- The guide is each candidate's **own past slice**, not the current image, because the edges on screen belong to past slices.
+- Source uv is computed here, per output pixel, from ray, distance and slice pose. This replaces the spec's stored source uv: a
+  depth-resolution uv would make colour blocky.
+- **Delay map:** tint by `D / c` or the winner's age, over `0...dmax/c`; the legend uses the same number. `Real` shows a flat 0 s.
+- **Pulse:** lit by `exp(-((pulseAge - 2*D/c) / width)^2)`, width 0.06 s, added to luma. `noData` is not lit.
+  `t0` is the newest slice's timestamp at the press, so it is on the frame clock. It ends at `2*dmax/c + 3*width`. A speed change, clear or
+  stop cancels it. The button is disabled at `Real`. Reduce Motion: a wide (0.25 s), dim tint with no brightness spike.
+
+## 10. Q3: orientation
+
+```swift
+struct DisplayTransform: Equatable, Sendable {      // upright view uv -> sensor uv, aspect fill
+    init(viewAspect: Double, sensorAspect: Double)  // width / height; sensorAspect 4/3
+    func sensorUV(fromView: SIMD2<Double>) -> SIMD2<Double>
+    var matrix: simd_float2x2 { get }; var offset: SIMD2<Float> { get }
+}
+```
+The sensor image is turned 90 degrees clockwise to be upright: `u = y_view, v = 1 - x_view`, then a centred crop to fill.
+The marcher, ring and all poses stay in sensor landscape and never see the view. Screen and recording use the same type with
+different aspects. It is recomputed from `drawableSize` on every frame, so any screen shape works. SwiftUI is ordinary portrait.
+Recorded pixels are already upright, so the file has an identity transform.
+
+## 11. Q4: recording
+
+```swift
+struct VideoFrame: @unchecked Sendable { let pixelBuffer: CVPixelBuffer; let timestamp: Double }
+struct RecordingInlet: Sendable { let frames: AsyncStream<VideoFrame>.Continuation }
+struct RecordingResult: Sendable { let url: URL; let framesWritten: Int; let duration: Double }
+actor VideoRecorder {
+    func start(size: CGSize) throws -> RecordingInlet       // HEVC .mov, no audio, one consumer loop
+    func finish() async throws -> RecordingResult           // drains the stream, then finishWriting
+}
+struct PhotosSaver: Sendable { var save: @Sendable (URL) async throws -> Void }    // add-only permission inside
+
+enum RecordingState: Equatable { case idle, starting, recording(startedAt: Double), finishing, saving(URL),
+                                      needsPhotosAccess(URL), saved, failed(String) }
+```
+- The engine draws a second composite (1080x1920) into a buffer from a `CVPixelBufferPool` with an allocation threshold of 6.
+  The command buffer's completion handler yields it to a `.bufferingOldest(4)` stream.
+- **Nothing waits.** Pool at its threshold, stream full, or writer input not ready: that video frame is dropped and counted.
+- PTS is `timestamp - first timestamp`. Non-increasing timestamps are skipped, so dropped frames leave a longer frame, not a speed-up.
+- The video holds what the screen shows, including delay-map tint and pulse, without controls or legend.
+- Denied Photos access keeps the file and offers Settings or the share sheet. A recording with no frames is `failed`, not an empty file.
+- Backgrounding, interruption, `.critical` and leaving a source all send `stop`; the clip so far is saved under a background task.
+  Clearing history during recording is not a stop; the video shows the refill.
+
+## 12. Q5: app state
+
+```swift
+struct AppState: Equatable { var stage: Stage; var pauses: Set<PauseReason>; var thermal: ProcessInfo.ThermalState }  // colourScale derives from thermal
+enum Stage: Equatable { case launching, askingCamera, blocked(BlockReason), live(SourceKind, firstRun: Bool) }
+enum BlockReason: Equatable { case unsupported, cameraDenied, cameraFailed(String) }
+enum SourceKind: Equatable { case camera, demo }
+enum PauseReason: Hashable { case thermal, interrupted, background }
+
+enum AppEvent: Equatable { case launched(Capability, CameraPermission, firstRunSeen: Bool), cameraAnswered(granted: Bool),
+    choseDemo, choseCamera, dismissedFirstRun, thermalChanged(ProcessInfo.ThermalState),
+    interrupted, interruptionEnded, enteredBackground, enteredForeground(CameraPermission), sourceFailed(String) }
+enum AppEffect: Equatable { case askCamera, run(SourceKind), stop, stopRecording, saveFirstRunSeen }
+func reduce(_ s: inout AppState, _ e: AppEvent) -> [AppEffect]
+enum RecordingEvent { case toggle, stop, started(at: Double), finished(RecordingResult), photosDenied, savedToPhotos, failed(String), dismissed }
+enum RecordingEffect { case start, finish, save(URL), deleteFile(URL) }
+func reduce(_ s: inout RecordingState, _ e: RecordingEvent) -> [RecordingEffect]
+
+enum Screen: Equatable { case launching, blocked(BlockReason), paused(PauseReason), firstRun, filling(remaining: Double), running }
+func screen(_ s: AppState, _ r: EngineReadout, _ speed: SpeedOfLight) -> Screen     // filling is derived here
+
+@MainActor @Observable final class AppModel {
+    private(set) var state: AppState; private(set) var recording: RecordingState; private(set) var readout: EngineReadout
+    var speed: SpeedOfLight; var delayMap: Bool
+    func send(_ e: AppEvent); func toggleRecording(); func firePulse()
+}
+```
+```
+launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(demo)
+    ├ undecided ─▶ askingCamera ─ granted ─▶ live(camera, firstRun) ─ dismissed ─▶ live(camera)
+    └ denied ────▶ blocked(cameraDenied) ◀── denied           live(demo) ⇄ live(camera)   choseCamera re-checks capability, permission
+```
+- The engine runs only when `stage` is `live` and `pauses` is empty. Pauses are a set because heat and a phone call can overlap;
+  ending one must not cancel the other. Any first pause gives `[stopRecording, stop]`; the last one leaving gives `run`.
+- `.critical` inserts `thermal`; it leaves only at `.fair` or cooler. `.serious` is not a state: it sets `colourScale = .half`.
+- Paused thermal says "Paused to let your phone cool down." Display order: thermal, interrupted, background.
+- Demo is a button on both blocked screens, on the first-run card and in the live controls. `choseDemo` never produces `askCamera`.
+- First run is a card over the live view, so history fills behind it. Demo does not mark it as seen.
+- `SystemServices` (capability, permission, thermal, first-run flag) is a struct of closures. In DEBUG, `LaunchOptions` replaces them:
+  `-source demo -capability none -camera denied -thermal critical -controls pinned`.
+- **Controls:** fade after 3 s and return on tap; they never fade while VoiceOver is on. The slider maps x in 0...0.9 to `20^(x/0.9)` m/s and the last
+  tenth to `Real`; VoiceOver steps through 1, 2, 3, 5, 10, 20, Real with spoken values. The canvas label is "Live view. Things 5 metres away
+  appear 2.5 seconds late". The countdown is announced once at the start and once at the end.
+
+## 13. Q6: motion rule
+
+```swift
+struct MotionGate {                                   // pure; owned by Engine
+    init(model: MotionModel)
+    mutating func check(pose: simd_double4x4, timestamp: Double, trackingNormal: Bool) -> MotionVerdict
+}
+enum MotionVerdict: Equatable { case accept, skip(EngineNotice), restart(EngineNotice) }
+```
+- **Phases 1 and 2 (`propped`):** more than 2 cm or 1 degree from the first slice's pose restarts history and shows "Prop me up".
+- **After phase 3 (`handheld`):** the 2 cm / 1 degree rule and `MotionModel.propped` are deleted from the app. What remains is advice in
+  the first-run card, and one gate: limited tracking skips frames, and after 0.25 s restarts history with "Hold steady, finding my place"; a pose
+  jump over 0.3 m or 15 degrees between slices (relocalisation) also restarts. The static case stays as a unit test with identity poses.
+- **Known limit:** a surface hidden from an older camera position cannot be recovered. It shows as swept or dark. If a ray leaves the frame and re-enters behind something, the swept age can be too small.
+  Panning leaves a dark band on the leading side: at c = 2, 10 degrees/s and a wall 3 m away, about a third of the picture. Slow panning is the use case.
+
+## 14. Q7: tests
+
+**CPU, Double (`SlowLightTests`)**
+- The 8 section 2 rows, asserting outcome kind, k and delay. Random depth histories against a literal copy of the pseudocode (test target).
+- Unknown slices skipped; first resolvable sample already behind a surface; filling gives `noData`; dropped burst does not sweep a static wall.
+- Identity poses: static probe and reprojecting probe give identical outcomes at every pixel. Moving camera over a flat wall: distance is
+  within 2 cm of the analytic value (the prototype's worst was 1.1 cm), and row 0 is never skipped.
+- Decimator (60 fps jittered, 30 fps, gaps; 152 slices always span at least 5 s), motion gate, display transform corners, slider mapping.
+- Both reducers as event tables, including overlapping pauses, demo never emitting `askCamera`, denied Photos, and stop while starting.
+
+**GPU parity (`MarchParityTests`), in the simulator, no skips: a missing Metal device fails the test**
+1. `SyntheticSource` with `ScriptedClock` drives the real ring, ingest and march through `Renderer`.
+2. Blit every radial depth layer to a shared buffer and widen to `DepthImages`. The CPU marcher reads **these same half floats** and the same
+   `MarchPlan`, so a mismatch is a march error and not quantisation.
+3. Run `Marcher` for all 49,152 pixels. A pixel agrees if both are `noData`, or both resolve and `|dk| <= 1`. Because swept and hit differ
+   by one slice, that rule cannot see the ghost bug, so outcome kind and distance (within `c*gap + 0.02` m) are also compared.
+4. **Moving mask:** depth varies by more than 0.1 m across the marched rows. For moving cameras: any slice probed along the ray
+   lands on a moving primitive, computed on the CPU from `primitives(at:)`. Assert at least 500 pixels. Report index, kind and distance
+   agreement for the whole image and for moving pixels separately; each must be >= 99%.
+5. **Negative control:** a test-only marcher without the swept branch must disagree in kind and distance on the pixels the real one calls swept
+   (count asserted above zero). `|dk|` is not used here.
+
+| Axis | Values |
+|---|---|
+| c | 1, 2, 20 |
+| timestamps | uniform; seeded jitter of 4 ms; 10% dropped plus one 4-frame burst |
+| history | full; 1 s only |
+| camera | still; pan 10 degrees/s; drift 0.1 m/s |
+
+That is 54 combinations. Each scripted run is reused for all three speeds, so only 18 histories are rendered. At c = 20, 1 s is already full.
+
+**Other GPU tests**
+- `layout_echo`: every struct field written in Swift comes back from the shader; `MemoryLayout` strides are 112, 80, 32, 8.
+- `ingest_depth` against `DepthRepair` on hand-made textures with known radial values: within one half-float step (4 mm at 5 m), including
+  0, NaN, low confidence, an unrepairable hole and off-axis pixels. This does not go through the synthetic scene.
+- Composite: a red object before a green wall has no blended hue at the edge; a tilted wall whose colour encodes time has no step larger than
+  one slice's change; half-scale slices do not bleed; filling pixels are dark; upright orientation (red ball left, floor at the bottom).
+- Pulse: brightest distance is `c*(now - t0)/2` within one frame. Recorder: 60 frames give a playable upright file with increasing PTS;
+  a blocked consumer drops frames while the display path still completes.
+
+**UI tests (simulator, launch arguments):** unsupported → demo; denied → demo; first run once; countdown appears and ends; slider, pulse,
+delay map and legend; record → saved; critical pause. Screenshots attached.
+
+**Only on a phone:** depth rate and range, eps tuning, exposure hold, 30 fps for 10 minutes, memory under 400 MB, real panning, heat.
+
+## 15. Phase order
+
+| Phase | Adds | Left unchanged |
+|---|---|---|
+| 1 | Reference, ring, synthetic, ingest, march, composite, ARKit, state machine core; `MotionModel.propped`, c = 2 | |
+| 2 | Slider, pulse, delay map, exposure lock, recording, first run, thermal | Buffers, march |
+| 3 | Switch to `.handheld`, new gate rules, delete propped code | Shaders: they reproject from day one |
+| 4 | Labels, Reduce Motion, demo polish, privacy manifest (no tracking, no collected data, UserDefaults reason CA92.1), icon, store text | Core |
