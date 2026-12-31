@@ -430,6 +430,7 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
   `-source demo -capability none|lidar -camera denied -cameraFeed drawn -thermal critical -photos denied|failing -controls pinned -fresh YES`.
   `-pan 10 -drift 0.1` moves the drawn room's camera to and fro. `-epsBase`, `-epsGain`, `-smoothedDepth YES` and `-stats YES` are for
   tuning on a phone, see DEVICE-CHECKS.md.
+  `-freeze 1` stops time in the drawn room after a second, so that an audit cannot outlast what it looks at.
   `-cameraFeed drawn` lets the drawn room stand in for camera pictures, so that the simulator can reach the live camera screens.
 - **Layout:** one bar: the slider, then a wide white Pulse button beside three small ones. The alternative, a round Pulse button in the
   middle like a shutter, looked like a record button, had no word on it and made the bar taller. The four bar buttons stop growing at the

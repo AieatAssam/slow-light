@@ -8,6 +8,10 @@ import QuartzCore
 @MainActor final class LiveClock: NSObject, FrameClock {
     private var link: CADisplayLink?
     private var tick: (@MainActor (Double) -> Void)?
+    private let lastsFor: Double
+    private var first: Double?
+
+    init(lastsFor: Double = .infinity) { self.lastsFor = lastsFor }
 
     func start(_ tick: @escaping @MainActor (Double) -> Void) {
         stop()
@@ -22,9 +26,12 @@ import QuartzCore
         link?.invalidate()
         link = nil
         tick = nil
+        first = nil
     }
 
     @objc private func step(_ link: CADisplayLink) {
-        tick?(link.timestamp)
+        let first = first ?? link.timestamp
+        self.first = first
+        if link.timestamp - first <= lastsFor { tick?(link.timestamp) }
     }
 }

@@ -65,18 +65,15 @@ import XCTest
         }
     }
 
+    /// An audit takes longer than either of them lasts, so time stands still meanwhile.
     func testTheFillingPictureAndThePulse() throws {
-        let app = launch(demo)
-        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
-        // At 1 m/s the picture takes five seconds to fill again, which leaves time for an audit.
-        drag(app, from: 0.24, to: 0)
-        XCTAssertTrue(hasValue("1 metre per second", speed(app)))
-        XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
-        app.activate()
-        XCTAssertTrue(app.staticTexts["countdown"].waitForExistence(timeout: 3))
-        try audit(app, "filling")
-        XCTAssertTrue(app.staticTexts["countdown"].exists, "The audit outlasted the countdown")
+        let filling = launch(demo + ["-freeze", "1"])
+        XCTAssertTrue(filling.staticTexts["countdown"].waitForExistence(timeout: 5))
+        try audit(filling, "filling")
+        XCTAssertTrue(filling.staticTexts["countdown"].exists)
+
+        // The picture fills in 2.5 s. A pulse lasts 5 s, so none that starts after that can end before second 6.
+        let app = launch(demo + ["-freeze", "6"])
         XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
         app.buttons["Pulse"].tap()
         try audit(app, "pulse")

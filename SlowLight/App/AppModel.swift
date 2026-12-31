@@ -206,7 +206,8 @@ import UIKit
     private func makeSource(_ kind: SourceKind) throws -> any FrameSource {
         switch kind {
         case .camera: try services.makeCamera(queue, services.smoothedDepth)
-        case .demo: try SyntheticSource(queue: queue, clock: LiveClock(), scene: .room, camera: services.demoCamera)
+        case .demo: try SyntheticSource(
+            queue: queue, clock: LiveClock(lastsFor: services.demoLastsFor), scene: .room, camera: services.demoCamera)
         }
     }
 }

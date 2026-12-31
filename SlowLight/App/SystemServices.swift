@@ -22,6 +22,8 @@ struct SystemServices: Sendable {
     var startsInDemo = false
     var controlsPinned = false
     var demoCamera = CameraPath.still
+    /// Seconds until time stands still in the drawn room.
+    var demoLastsFor = Double.infinity
     var tolerance = HitTolerance()
     var smoothedDepth = false
     var showsStats = false
@@ -59,6 +61,8 @@ struct SystemServices: Sendable {
     ///     -thermal serious|critical          -photos denied|failing (the first time)
     ///     -controls pinned                   -fresh YES (forgets the first run and any waiting clip)
     ///     -pan <degrees a second>            -drift <metres a second> (the drawn room's camera, to and fro)
+    ///
+    ///     -freeze <seconds> (after which time stands still in the drawn room)
     ///
     /// These are for tuning on a phone, and do change what the app does:
     ///
@@ -99,10 +103,11 @@ struct SystemServices: Sendable {
                 .pan(degreesPerSecond: pan ?? 0, facingForwardAt: 0), .drift(metresPerSecond: drift ?? 0, centredAt: 0)),
                 seconds: 2)
         }
+        services.demoLastsFor = number("freeze") ?? .infinity
         // The drawn room stands in for the camera's pictures.
         if defaults.string(forKey: "cameraFeed") == "drawn" {
-            services.makeCamera = { [path = services.demoCamera] queue, _ in
-                try SyntheticSource(queue: queue, clock: LiveClock(), scene: .room, camera: path)
+            services.makeCamera = { [path = services.demoCamera, lastsFor = services.demoLastsFor] queue, _ in
+                try SyntheticSource(queue: queue, clock: LiveClock(lastsFor: lastsFor), scene: .room, camera: path)
             }
         }
         services.tolerance.base = number("epsBase") ?? services.tolerance.base
