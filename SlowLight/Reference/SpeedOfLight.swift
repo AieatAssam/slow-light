@@ -1,3 +1,5 @@
+import Foundation
+
 enum SpeedOfLight: Equatable, Sendable {
     case finite(Double)
     case real
@@ -14,5 +16,34 @@ enum SpeedOfLight: Equatable, Sendable {
         case .finite(let speed): MarchPlan.dmax / speed
         case .real: 0
         }
+    }
+}
+
+/// The speed slider's scale: logarithmic up to 0.9, then the real speed at the end. Most of the gap between them
+/// still means the fastest finite speed, which a finger would otherwise jump over.
+enum SpeedScale {
+    static let finiteEnd = 0.9
+    static let realStart = 0.97
+    static let steps: [SpeedOfLight] = [1, 2, 3, 5, 10, 20].map(SpeedOfLight.finite) + [.real]
+
+    static func speed(at position: Double) -> SpeedOfLight {
+        guard position < realStart else { return .real }
+        return SpeedOfLight(metresPerSecond: pow(SpeedOfLight.range.upperBound, position / finiteEnd))
+    }
+
+    static func position(of speed: SpeedOfLight) -> Double {
+        switch speed {
+        case .finite(let c): finiteEnd * log(c) / log(SpeedOfLight.range.upperBound)
+        case .real: 1
+        }
+    }
+
+    /// The next step up or down, for VoiceOver.
+    static func step(from speed: SpeedOfLight, up: Bool) -> SpeedOfLight {
+        let here = position(of: speed)
+        let next = up
+            ? steps.first { position(of: $0) > here + 1e-9 }
+            : steps.last { position(of: $0) < here - 1e-9 }
+        return next ?? speed
     }
 }

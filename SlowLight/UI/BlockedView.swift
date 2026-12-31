@@ -3,19 +3,15 @@ import SwiftUI
 struct BlockedView: View {
     let reason: BlockReason
     let startDemo: () -> Void
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(spacing: 20) {
             Text(title).font(.title2.bold())
-            Text(explanation)
+            Text(explanation).foregroundStyle(.white.opacity(0.8))
             Button("Try the demo", action: startDemo)
-                .buttonStyle(.borderedProminent)
-            if reason == .cameraDenied {
-                Button("Open Settings") {
-                    if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
-                }
-            }
+                .buttonStyle(MainButtonStyle())
+                .padding(.top, 12)
+            if reason == .cameraDenied { SettingsButton().buttonStyle(PlainButtonStyle()) }
         }
         .cover()
     }

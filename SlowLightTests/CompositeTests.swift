@@ -47,14 +47,16 @@ struct Picture {
     let renderer: Renderer
     let target: any MTLTexture
     private let speed: SpeedOfLight
+    var style = CompositeStyle()
+    var pulseStart: Double?
 
-    init(width: Int = 360, height: Int = 480, speed: Double = 2) throws {
+    init(width: Int = 360, height: Int = 480, speed: SpeedOfLight = .finite(2)) throws {
         gpu = try GPU()
         ring = try HistoryRing(device: gpu.queue.device)
         renderer = try Renderer(device: gpu.queue.device)
         target = try gpu.queue.device.makeTexture(
             Renderer.targetFormat, width: width, height: height, usage: [.renderTarget, .shaderRead])
-        self.speed = SpeedOfLight(metresPerSecond: speed)
+        self.speed = speed
     }
 
     func play(
@@ -71,11 +73,13 @@ struct Picture {
             do {
                 let slice = ring.push(
                     timestamp: frame.timestamp, pose: frame.pose, intrinsics: frame.intrinsics, colourScale: colourScale)
-                let plan = try #require(MarchPlan(newestFirst: ring.newestFirst, speed: speed))
+                let plan = MarchPlan(newestFirst: ring.newestFirst, speed: speed)
+                style.pulseAge = pulseStart.map { frame.timestamp - $0 }
                 try gpu.run {
                     try renderer.encodeIngest(frame, into: slice, ring: ring, $0)
-                    _ = try renderer.encodeMarch(plan, ring: ring, slot: 0, $0)
-                    try renderer.encodeComposite(plan, ring: ring, slot: 0, to: target, $0)
+                    if let plan { _ = try renderer.encodeMarch(plan, ring: ring, slot: 0, $0) }
+                    let moment = plan.map(Moment.delayed) ?? .newest(slice)
+                    try renderer.encodeComposite(moment, style, ring: ring, slot: 0, to: target, $0)
                 }
                 if let each { each(frame.timestamp, try picture()) }
             } catch { Issue.record(error) }
@@ -88,18 +92,18 @@ struct Picture {
     }
 }
 
-private func plainScene(_ things: @escaping @Sendable (Double) -> [ScenePrimitive]) -> SyntheticScene {
+func plainScene(_ things: @escaping @Sendable (Double) -> [ScenePrimitive]) -> SyntheticScene {
     SyntheticScene { [things($0)] }
 }
 
-private let red = SIMD3(1.0, 0, 0), green = SIMD3(0.0, 1, 0), blue = SIMD3(0.0, 0, 1)
+let red = SIMD3(1.0, 0, 0), green = SIMD3(0.0, 1, 0), blue = SIMD3(0.0, 0, 1)
 
 /// A plain wall `distance` in front of the still camera, square to its tilted view.
-private func backdrop(_ distance: Double, _ colour: SIMD3<Double>) -> ScenePrimitive {
+func backdrop(_ distance: Double, _ colour: SIMD3<Double>) -> ScenePrimitive {
     .box(SIMD3(0, 1.35, -distance - 0.05), SIMD3(20, 20, 0.1), colour, SurfaceUnlit)
 }
 
-private func frames(_ range: ClosedRange<Double>) -> [Double] {
+func frames(_ range: ClosedRange<Double>) -> [Double] {
     (0...Int(((range.upperBound - range.lowerBound) * 30).rounded())).map { range.lowerBound + Double($0) / 30 }
 }
 

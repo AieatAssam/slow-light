@@ -16,6 +16,22 @@ typedef enum {
     FrameFlagReduceMotion = 4,
 } FrameFlag;
 
+/// The delay map's colour for a fraction of the longest delay, from yellow for none to deep blue.
+/// The shader and the legend share it.
+static inline simd_float3 delayColour(float fraction) {
+    const float stops[5][3] = {
+        {1.00f, 0.88f, 0.45f}, {0.98f, 0.56f, 0.36f}, {0.80f, 0.32f, 0.55f}, {0.44f, 0.30f, 0.76f}, {0.13f, 0.28f, 0.66f},
+    };
+    float at = (fraction < 0 ? 0 : fraction > 1 ? 1 : fraction) * 4;
+    int i = at < 3 ? (int)at : 3;
+    float f = at - (float)i;
+    simd_float3 colour;
+    colour.x = stops[i][0] + (stops[i + 1][0] - stops[i][0]) * f;
+    colour.y = stops[i][1] + (stops[i + 1][1] - stops[i][1]) * f;
+    colour.z = stops[i][2] + (stops[i + 1][2] - stops[i][2]) * f;
+    return colour;
+}
+
 typedef struct {
     simd_float4x4 sliceFromNow;
     simd_float4 intrinsics;  // fu fv cu cv

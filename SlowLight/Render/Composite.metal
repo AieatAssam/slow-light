@@ -1,6 +1,12 @@
 #include "Shared.metal.h"
 
 constant float guideSharpness = 0.01;
+constant float3 lumaWeights = float3(0.299, 0.587, 0.114);
+
+struct Seen {
+    float3 colour;
+    float distance;
+};
 
 struct ViewVertex {
     float4 position [[position]];
@@ -75,7 +81,7 @@ struct Candidate {
 
 /// One smooth surface: interpolate the distance, never the slice index, and fade between the two slices around it.
 static bool blendAlongSurface(thread const Candidate (&candidates)[4], uint nearest, float3 ray,
-                              constant FrameUniforms &frame, thread const History &history, thread float3 &colour) {
+                              constant FrameUniforms &frame, thread const History &history, thread Seen &seen) {
     float low = INFINITY, high = 0, distance = 0;
     for (uint i = 0; i < 4; i++) {
         MarchTexel t = candidates[i].texel;
@@ -95,11 +101,28 @@ static bool blendAlongSurface(thread const Candidate (&candidates)[4], uint near
     float depthNewer = history.depth(j - 1, uvNewer), depthOlder = history.depth(j, uvOlder);
     if (depthNewer <= 0 || depthOlder <= 0 || abs(depthNewer - depthOlder) >= history.rows[j].eps) {
         uint k = candidates[nearest].texel.k;
-        colour = history.colour(k, history.uvInSlice(k, ray, distance));
+        seen = { history.colour(k, history.uvInSlice(k, ray, distance)), distance };
         return true;
     }
-    colour = mix(history.colour(j - 1, uvNewer), history.colour(j, uvOlder), saturate((age - newer) / (older - newer)));
+    float fraction = saturate((age - newer) / (older - newer));
+    seen = { mix(history.colour(j - 1, uvNewer), history.colour(j, uvOlder), fraction), distance };
     return true;
+}
+
+/// By how late light from there is, not by the age of the slice shown. Where something crossed in front, a newer slice
+/// stands in for the one that was covered, and its age would draw stripes across a wall that is all equally far.
+static float3 tintByDelay(float3 colour, float seconds, constant FrameUniforms &frame) {
+    float fraction = frame.legendSeconds > 0 ? seconds / frame.legendSeconds : 0;
+    return mix(float3(dot(colour, lumaWeights)), delayColour(fraction), 0.7);
+}
+
+/// The flash has gone out and come back, so it lights what is `distance` away after twice the travel time.
+static float3 lightByPulse(float3 colour, float distance, constant FrameUniforms &frame) {
+    if (frame.pulseAge < 0) { return colour; }
+    float late = (frame.pulseAge - 2 * distance / frame.speed) / frame.pulseWidth;
+    float light = exp(-late * late);
+    if (frame.flags & FrameFlagReduceMotion) { return mix(colour, float3(1.0, 0.8, 0.5), 0.25 * light); }
+    return colour + light * float3(1.0, 0.88, 0.66) * (0.3 + 1.1 * colour);
 }
 
 fragment float4 composite_fragment(ViewVertex in [[stage_in]],
@@ -113,6 +136,11 @@ fragment float4 composite_fragment(ViewVertex in [[stage_in]],
     float2x2 sensorFromView = float2x2(frame.sensorFromView.xy, frame.sensorFromView.zw);
     float2 uv = sensorFromView * in.uv + frame.sensorOffset;
     float3 ray = cameraRay(uv, frame.nowIntrinsics);
+    bool showsDelay = frame.flags & FrameFlagDelayMap;
+    if (frame.flags & FrameFlagReal) {
+        float3 colour = saturate(history.colour(0, uv));
+        return float4(showsDelay ? tintByDelay(colour, 0, frame) : colour, 1);
+    }
 
     int2 size = int2(radialDepth.get_width(), radialDepth.get_height());
     float2 at = uv * float2(size) - 0.5;
@@ -131,8 +159,8 @@ fragment float4 composite_fragment(ViewVertex in [[stage_in]],
     }
     if (resolved <= 0) { return float4(0, 0, 0, 1); }
 
-    float3 colour = 0;
-    if (!blendAlongSurface(candidates, nearest, ray, frame, history, colour)) {
+    Seen seen = { 0, 0 };
+    if (!blendAlongSurface(candidates, nearest, ray, frame, history, seen)) {
         // An edge: one candidate wins, judged by whether its own past slice looks the same here as at its texel.
         float best = -1;
         for (uint i = 0; i < 4; i++) {
@@ -142,8 +170,11 @@ fragment float4 composite_fragment(ViewVertex in [[stage_in]],
             float3 here = history.colour(k, history.uvInSlice(k, ray, c.texel.distance));
             float3 there = history.colour(k, history.uvInSlice(k, cameraRay(c.uv, frame.nowIntrinsics), c.texel.distance));
             float score = c.weight * exp(-length_squared(here - there) / guideSharpness);
-            if (score > best) { best = score; colour = here; }
+            if (score > best) { best = score; seen = { here, c.texel.distance }; }
         }
     }
+    float3 colour = saturate(seen.colour);
+    if (showsDelay) { colour = tintByDelay(colour, seen.distance / frame.speed, frame); }
+    colour = lightByPulse(colour, seen.distance, frame);
     return float4(saturate(colour) * smoothstep(0.0, 0.5, resolved), 1);
 }

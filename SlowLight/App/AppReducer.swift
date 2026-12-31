@@ -1,6 +1,13 @@
+import Foundation
+
 enum SourceKind: Equatable, Sendable { case camera, demo }
-enum PauseReason: Hashable, Sendable { case interrupted, background }
+enum PauseReason: Hashable, Sendable { case thermal, interrupted, background }
 enum CameraPermission: Equatable, Sendable { case undecided, granted, denied }
+
+struct CameraAccess: Equatable, Sendable {
+    let hasDepthCamera: Bool
+    let permission: CameraPermission
+}
 
 enum BlockReason: Equatable, Sendable {
     case unsupported
@@ -18,18 +25,25 @@ enum Stage: Equatable, Sendable {
 struct AppState: Equatable, Sendable {
     var stage = Stage.launching
     var pauses: Set<PauseReason> = []
+    var thermal = ProcessInfo.ThermalState.nominal
+    var firstRunSeen = false
 
     /// What the engine should be running. An interrupted camera keeps running, or it could not report that it is back.
     var running: SourceKind? {
-        guard case .live(let kind) = stage, !pauses.contains(.background) else { return nil }
+        guard case .live(let kind) = stage, pauses.isDisjoint(with: [.background, .thermal]) else { return nil }
         return kind
     }
+
+    var colourScale: ColourScale { thermal.rawValue >= ProcessInfo.ThermalState.serious.rawValue ? .half : .full }
 }
 
 enum AppEvent: Equatable, Sendable {
-    case launched(hasDepthCamera: Bool, CameraPermission)
+    case launched(CameraAccess, firstRunSeen: Bool)
     case cameraAnswered(granted: Bool)
     case choseDemo
+    case choseCamera(CameraAccess)
+    case dismissedFirstRun
+    case thermalChanged(ProcessInfo.ThermalState)
     case interrupted
     case interruptionEnded
     case enteredBackground
@@ -41,29 +55,38 @@ enum AppEffect: Equatable, Sendable {
     case askCamera
     case run(SourceKind)
     case stop
+    case stopRecording
+    case saveFirstRunSeen
 }
 
 func reduce(_ state: inout AppState, _ event: AppEvent) -> [AppEffect] {
     let before = state
     switch event {
-    case .launched(let hasDepthCamera, let permission):
-        state.stage = switch permission {
-        case _ where !hasDepthCamera: .blocked(.unsupported)
-        case .undecided: .askingCamera
-        case .granted: .live(.camera)
-        case .denied: .blocked(.cameraDenied)
-        }
+    case .launched(let access, let firstRunSeen):
+        state.stage = stage(for: access)
+        state.firstRunSeen = firstRunSeen
+    case .choseCamera(let access):
+        state.stage = stage(for: access)
     case .cameraAnswered(let granted):
         guard state.stage == .askingCamera else { break }
         state.stage = granted ? .live(.camera) : .blocked(.cameraDenied)
     case .choseDemo:
         state.stage = .live(.demo)
+    case .dismissedFirstRun:
+        state.firstRunSeen = true
+    case .thermalChanged(let thermal):
+        state.thermal = thermal
+        switch thermal {
+        case .critical: state.pauses.insert(.thermal)
+        case .nominal, .fair: state.pauses.remove(.thermal)
+        default: break
+        }
     case .interrupted:
-        if state.stage == .live(.camera) { state.pauses.insert(.interrupted) }
+        if state.running == .camera { state.pauses.insert(.interrupted) }
     case .interruptionEnded:
         state.pauses.remove(.interrupted)
     case .enteredBackground:
-        state.pauses = [.background]
+        state.pauses.insert(.background)
     case .enteredForeground(let permission):
         state.pauses.remove(.background)
         if state.stage == .live(.camera), permission != .granted { state.stage = .blocked(.cameraDenied) }
@@ -71,18 +94,32 @@ func reduce(_ state: inout AppState, _ event: AppEvent) -> [AppEffect] {
     case .sourceFailed(let reason):
         if case .live = state.stage { state.stage = .blocked(.failed(reason)) }
     }
-    if state.stage != before.stage { state.pauses.remove(.interrupted) }
+    // The next run is a new session, which reports its own interruptions.
+    if state.running != before.running { state.pauses.remove(.interrupted) }
 
     var effects: [AppEffect] = []
+    let wasShooting = before.running != nil && !before.pauses.contains(.interrupted)
+    if wasShooting, state.running != before.running || state.pauses.contains(.interrupted) { effects.append(.stopRecording) }
     if state.running != before.running { effects.append(state.running.map(AppEffect.run) ?? .stop) }
     if state.stage == .askingCamera, before.stage != .askingCamera { effects.append(.askCamera) }
+    if event == .dismissedFirstRun, !before.firstRunSeen { effects.append(.saveFirstRunSeen) }
     return effects
+}
+
+private func stage(for access: CameraAccess) -> Stage {
+    guard access.hasDepthCamera else { return .blocked(.unsupported) }
+    return switch access.permission {
+    case .undecided: .askingCamera
+    case .granted: .live(.camera)
+    case .denied: .blocked(.cameraDenied)
+    }
 }
 
 enum Screen: Equatable, Sendable {
     case launching
     case blocked(BlockReason)
     case paused(PauseReason)
+    case firstRun
     /// Seconds until light from the furthest depth has arrived.
     case filling(remaining: Double)
     case running
@@ -92,9 +129,11 @@ func screen(_ state: AppState, _ readout: EngineReadout, _ speed: SpeedOfLight) 
     switch state.stage {
     case .launching, .askingCamera: return .launching
     case .blocked(let reason): return .blocked(reason)
-    case .live:
-        if state.pauses.contains(.interrupted) { return .paused(.interrupted) }
-        if state.pauses.contains(.background) { return .paused(.background) }
+    case .live(let kind):
+        for reason in [PauseReason.thermal, .interrupted, .background] where state.pauses.contains(reason) {
+            return .paused(reason)
+        }
+        if kind == .camera, !state.firstRunSeen { return .firstRun }
         let remaining = speed.fillTime - readout.span
         return remaining > 0.05 ? .filling(remaining: remaining) : .running
     }
