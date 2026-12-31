@@ -1,5 +1,6 @@
 import AVFoundation
 import Metal
+import os
 import UIKit
 
 struct SystemServices: Sendable {
@@ -51,7 +52,7 @@ struct SystemServices: Sendable {
     ///
     ///     -source demo                       -capability lidar|none
     ///     -camera granted|denied|undecided   -cameraFeed drawn
-    ///     -thermal serious|critical          -photos denied
+    ///     -thermal serious|critical          -photos denied|failing (the first time)
     ///     -controls pinned                   -fresh YES (forgets the first run and any waiting clip)
     ///     -pan <degrees a second>            -drift <metres a second> (the drawn room's camera, to and fro)
     ///
@@ -77,8 +78,14 @@ struct SystemServices: Sendable {
         case "critical": services.thermalState = { .critical }
         default: break
         }
-        if defaults.string(forKey: "photos") == "denied" {
-            services.photos = PhotosSaver { _ in throw PhotosSaver.AccessDenied() }
+        switch defaults.string(forKey: "photos") {
+        case "denied": services.photos = PhotosSaver { _ in throw PhotosSaver.AccessDenied() }
+        case "failing":
+            let isFirst = OSAllocatedUnfairLock(initialState: true)
+            services.photos = PhotosSaver { _ in
+                if isFirst.withLock({ value in defer { value = false }; return value }) { throw CocoaError(.fileWriteUnknown) }
+            }
+        default: break
         }
         func number(_ key: String) -> Double? { defaults.object(forKey: key).map { _ in defaults.double(forKey: key) } }
         switch (number("pan"), number("drift")) {

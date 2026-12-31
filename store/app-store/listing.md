@@ -90,7 +90,7 @@ To test the live view: prop up the iPhone, allow camera access, stand about 4 me
 
 A still room looks normal. Tap "Pulse" to see a flash cross the room, or tap "Delay map" to see how old each part of the picture is.
 
-The app has no networking code. The camera picture is processed on the device and is not stored unless you record a clip. Photos access is add-only and is asked for the first time a recorded clip is saved. If it is declined, the clip stays in the app until the user deletes it or allows access, and the app offers it again at each launch. It can be shared from there. Clips have no sound, and the microphone is never used.
+The app has no networking code. The camera picture is processed on the device and is not stored unless you record a clip. Photos access is add-only and is asked for the first time a recorded clip is saved. If it is declined, the clip stays in the app until the user deletes it or allows access, and the app offers it again each time it is opened. It can be shared from there. Clips have no sound, and the microphone is never used.
 ```
 
 ## Release

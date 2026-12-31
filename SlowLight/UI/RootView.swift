@@ -26,7 +26,8 @@ struct RootView: View {
                     if showsPicture { Spacer(minLength: 0) } else { fullMessage }
                     UnsavedClipPanel(
                         clip: clip, reason: reason, othersWaiting: model.waitingClips.count,
-                        keep: { model.send(.keptForLater) }, delete: { model.send(RecordingEvent.dismissed) }
+                        retry: { model.send(.retry) }, keep: { model.send(.keptForLater) },
+                        delete: { model.send(RecordingEvent.dismissed) }
                     )
                     .background { barBackground }
                     // At the largest text there is room for one of the two. The message is back once the clip is dealt with.

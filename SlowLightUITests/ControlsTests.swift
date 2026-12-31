@@ -132,6 +132,28 @@ import XCTest
         keepScreenshot("cut-off-clip-saved")
     }
 
+    func testAKeptClipIsOfferedAgainOnReturn() {
+        let app = launchDemo("-photos", "denied")
+        recordAClip(app)
+        app.buttons["Keep it for later"].tap()
+        XCTAssertTrue(app.buttons["Record"].waitForExistence(timeout: 3))
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Your clip is not in Photos yet"].waitForExistence(timeout: 8))
+        keepScreenshot("offered-again")
+        app.buttons["Delete the clip"].tap()
+        XCTAssertTrue(app.buttons["Record"].waitForExistence(timeout: 3))
+    }
+
+    func testAClipPhotosFailedToSaveCanBeTriedAgain() {
+        let app = launchDemo("-photos", "failing")
+        recordAClip(app)
+        keepScreenshot("photos-failed")
+        app.buttons["Try again"].tap()
+        XCTAssertTrue(app.staticTexts["Saved to Photos"].waitForExistence(timeout: 5))
+    }
+
     private func recordAClip(_ app: XCUIApplication) {
         app.buttons["Record"].tap()
         XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))

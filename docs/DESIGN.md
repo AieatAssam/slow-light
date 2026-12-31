@@ -365,7 +365,8 @@ enum RecordingState: Equatable { case idle, starting, cancelling, recording(sinc
 - The video holds what the screen shows, including delay-map tint and pulse, without controls or legend.
 - Denied Photos access keeps the file and offers Settings, the share sheet, keeping it for later or deleting it. iOS ends an app when its Photos access changes in
   Settings, so finished clips wait in Application Support (`ClipFolder`) and the next launch tries to save them again (`foundClip`),
-  one after another, oldest first. While more wait, the panel says how many, or the next panel would look like a dead button.
+  one after another, oldest first. So does a return from the background, with every clip that is neither in hand nor in the queue. A clip that
+  was refused is tried again on that return, and one that Photos failed to save has a "Try again" button instead. While more wait, the panel says how many, or the next panel would look like a dead button.
 - A recording with no frames is `failed`, not an empty file.
 - **Cut off:** the file is written in fragments of 1 s, so what the end of the app or a full disk leaves can be played up to there. Each
   recording has its own file, "Unfinished" and its start time. The next launch lists those files before a recording can start, keeps the
@@ -388,7 +389,8 @@ enum AppEvent: Equatable { case launched(CameraAccess, firstRunSeen: Bool), came
     interrupted, interruptionEnded, enteredBackground, enteredForeground(CameraPermission), sourceFailed(String) }
 enum AppEffect: Equatable { case askCamera, run(SourceKind), stop, stopRecording, saveFirstRunSeen }
 func reduce(_ s: inout AppState, _ e: AppEvent) -> [AppEffect]
-enum RecordingEvent { case toggle, stop, started(at: Date), finished(URL), foundClip(URL), photosDenied, savedToPhotos, failed(String), keptForLater, dismissed }
+enum RecordingEvent { case toggle, stop, started(at: Date), finished(URL), foundClip(URL), photosDenied, savedToPhotos, failed(String),
+    retry, cameBackToApp, keptForLater, dismissed }
 enum RecordingEffect { case start, finish, save(URL), deleteFile(URL) }
 func reduce(_ s: inout RecordingState, _ e: RecordingEvent) -> [RecordingEffect]
 
@@ -414,7 +416,8 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
   An interruption gives `stopRecording` alone. Changing between camera and demo gives `[stopRecording, run]`.
 - `.critical` inserts `thermal`; it leaves only at `.fair` or cooler. `.serious` is not a state: it sets `colourScale = .half`.
 - Paused thermal says "Paused to let your phone cool down." Display order: thermal, interrupted, background.
-- Demo is a button on both blocked screens, on the first-run card and in the live controls. `choseDemo` never produces `askCamera`.
+- **A failed camera** has a "Try again" button, which sends `choseCamera`, and is tried once by itself at each return from the background.
+- Demo is a button on every blocked screen, on the first-run card and in the live controls. `choseDemo` never produces `askCamera`.
 - First run is a card over the live view, so history fills behind it. Demo does not mark it as seen. The card promises two seconds, so
   the speed goes back to 2 m/s whenever it comes up.
 - **Heat:** `AppModel` reads `thermalState` before it registers for the notification, because NSProcessInfo.h posts none otherwise.

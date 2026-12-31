@@ -43,6 +43,21 @@ import Testing
         #expect(kept.state == .idle && kept.effects == [.start, .finish, .save(clip)])
     }
 
+    @Test func aRefusedClipGoesBackToPhotos() {
+        let recorded: [RecordingEvent] = [.toggle, .started(at: start), .toggle, .finished(clip)]
+        func last(_ more: RecordingEvent...) -> (state: RecordingState, saves: Int) {
+            var state = RecordingState.idle
+            let effects = (recorded + more).flatMap { reduce(&state, $0) }
+            return (state, effects.count { $0 == .save(clip) })
+        }
+        #expect(last(.failed("full"), .retry) == (.saving(clip), 2))
+        #expect(last(.failed("full"), .retry, .savedToPhotos) == (.saved, 2))
+        #expect(last(.photosDenied, .cameBackToApp) == (.saving(clip), 2))
+        // Nothing that the user did elsewhere helps here, so it waits for the button.
+        #expect(last(.failed("full"), .cameBackToApp) == (.unsaved(clip, .photosFailed), 1))
+        #expect(last(.cameBackToApp, .retry) == (.saving(clip), 1))
+    }
+
     @Test func aClipFoundAtLaunchIsSaved() {
         let found = play(.foundClip(clip), .savedToPhotos)
         #expect(found.state == .saved && found.effects == [.save(clip), .deleteFile(clip)])

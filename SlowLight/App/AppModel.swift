@@ -6,7 +6,7 @@ import UIKit
     private(set) var state = AppState()
     private(set) var recording = RecordingState.idle
     private(set) var readout = EngineReadout()
-    /// Clips from earlier recordings that have not been offered yet, oldest first.
+    /// Clips from earlier recordings that have not been offered since the app was opened.
     private(set) var waitingClips: [URL] = []
     var speed = SpeedOfLight.standard { didSet { engine.settings.speed = speed } }
     var delayMap = false { didSet { engine.settings.delayMap = delayMap } }
@@ -65,10 +65,15 @@ import UIKit
         let cutOff = services.clips.unfinished()
         Task {
             for clip in cutOff {
-                if let kept = await recover(clip) { waitingClips.append(kept) }
+                if let kept = await recover(clip), isNew(kept) { waitingClips.append(kept) }
                 offerNextClip()
             }
         }
+    }
+
+    /// By name, because the system spells one folder in two ways.
+    private func isNew(_ clip: URL) -> Bool {
+        !(waitingClips + [recording.clip].compactMap(\.self)).contains { $0.lastPathComponent == clip.lastPathComponent }
     }
 
     /// Keeps what can be played of a recording that was cut off, and deletes it if nothing can.
@@ -86,8 +91,13 @@ import UIKit
     }
 
     func enterForeground() {
+        let wasAway = state.pauses.contains(.background)
         checkThermalState()
         send(.enteredForeground(services.cameraPermission()))
+        // Also called when a system question goes away.
+        guard wasAway else { return }
+        waitingClips += services.clips.waiting().filter(isNew)
+        send(.cameBackToApp)
     }
 
     func chooseCamera() { send(.choseCamera(cameraAccess)) }
