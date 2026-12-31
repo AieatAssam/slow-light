@@ -1,0 +1,68 @@
+# Slow Light
+
+### [Download the latest release](https://github.com/AieatAssam/slow-light/releases/latest)
+
+Slow Light is a camera app for iPhone that shows the room as if light travelled at about 2 metres a second. Each part of the picture shows the past, and things further away appear later. Wave from 4 metres away and you see it two seconds later.
+
+The live camera view needs an iPhone Pro or Pro Max with a LiDAR sensor (iPhone 12 Pro or later) and iOS 17 or later. Every other iPhone gets Demo mode, which shows the same effect in a drawn room.
+
+The app shows a finite light delay and leaves out every other effect that such slow light would have.
+
+## How to use
+
+- **Start:** prop up the iPhone, stand 4 metres away and wave. The picture fills in from near to far as the light arrives.
+- **Speed of light:** drag the slider between 1 and 20 metres a second, or to Real for no delay.
+- **Pulse:** a still room looks normal. This button sends a flash from the phone so that you can watch it cross the room and return.
+- **Delay map:** tints the picture by age, with a legend in seconds.
+- **Record:** saves a clip to Photos, without sound.
+- **Move:** turn the iPhone slowly. Places whose light has not reached the new view stay dark.
+
+Everything stays on the iPhone. The app has no ads, purchases, accounts, analytics or network use.
+
+## Download and install
+
+The [latest release](https://github.com/AieatAssam/slow-light/releases/latest) has an unsigned IPA for sideloading. You need to sign it before installation.
+
+A separate release job builds a signed app for TestFlight when the Apple signing and App Store Connect credentials are configured.
+
+## Run from source
+
+You need a Mac with Xcode 27 and its Metal toolchain. If the toolchain is missing, install it:
+
+```sh
+xcodebuild -downloadComponent MetalToolchain
+```
+
+Open `SlowLight.xcodeproj`, choose an iPhone simulator and press Run. The simulator has no camera, so it runs Demo mode.
+
+### Put it on your iPhone
+
+1. Open `SlowLight.xcodeproj` in Xcode.
+2. Under **Signing & Capabilities**, choose your team. Don't commit that change.
+3. Plug in the iPhone, choose it at the top of the window and press Run.
+
+To build a signed app from the command line instead, run `sh tools/ios_signed.sh`. It finds your team through the Apple Development certificate in your keychain. Add `--refresh` when the provisioning profile is missing or expired.
+
+For an App Store build, run `sh tools/store_build.sh ios PROFILE` with the App Store provisioning profile, and the signing certificate in your keychain. You get `build/store/slowlight.ipa`.
+
+## Releases
+
+Every push to `main` builds and publishes a release. Versions are `vYYYY.M.D.N`, where N restarts each day. The `testflight` job needs these repository secrets: `APPLE_CERTS_P12`, `APPLE_CERTS_PASSWORD`, `APPLE_IOS_PROFILE`, `ASC_KEY_P8`, `ASC_KEY_ID` and `ASC_ISSUER_ID`. [store/README.md](store/README.md) says what goes in each, and holds everything for the App Store page.
+
+`tools/bump_version.sh` writes the version into the Xcode project. The workflow runs it with the release version. Without a version, it uses today's date and the next N.
+
+## Tests
+
+`sh tools/verify.sh` runs the unit and UI tests in an iPhone simulator. It picks an installed one, or you can name one with `SIMULATOR_UDID`. It fails if either test target runs nothing.
+
+`tools/store_shots.sh` takes the App Store pictures in Demo mode, in simulators it creates and deletes.
+
+[docs/DESIGN.md](docs/DESIGN.md) describes how the app works, and [docs/RATIONALE.md](docs/RATIONALE.md) explains why.
+
+## Licence
+
+[Apache License 2.0](LICENSE).
+
+## Credits
+
+Concept by AieatAssam.
