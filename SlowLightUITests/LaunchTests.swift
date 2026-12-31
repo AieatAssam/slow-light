@@ -129,7 +129,12 @@ import XCTest
         let delete = app.buttons["Delete the clip"]
         XCTAssertTrue(delete.waitForExistence(timeout: 8))
         keepScreenshot("largest-text-photos-denied")
-        for _ in 0..<6 where !delete.isHittable { app.staticTexts["Your clip is not in Photos yet"].swipeUp() }
+        XCTAssertTrue(app.staticTexts["Your clip is not in Photos yet"].isHittable)
+        for name in ["Share the clip", "Open Settings", "Keep it for later", "Delete the clip"] {
+            for _ in 0..<6 where !app.buttons[name].isHittable { app.swipeUp() }
+            XCTAssertTrue(app.buttons[name].isHittable, name)
+        }
+        keepScreenshot("largest-text-photos-denied-end")
         delete.tap()
         XCTAssertTrue(app.buttons["Record"].waitForExistence(timeout: 3))
     }

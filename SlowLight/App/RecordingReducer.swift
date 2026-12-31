@@ -26,6 +26,8 @@ enum RecordingEvent: Equatable, Sendable {
     case photosDenied
     case savedToPhotos
     case failed(String)
+    /// The clip stays in the app until the next launch.
+    case keptForLater
     case dismissed
 }
 
@@ -58,6 +60,8 @@ func reduce(_ state: inout RecordingState, _ event: RecordingEvent) -> [Recordin
         state = .unsaved(url, .photosDenied)
     case (.saving(let url), .failed):
         state = .unsaved(url, .photosFailed)
+    case (.unsaved, .keptForLater):
+        state = .idle
     case (.unsaved(let url, _), .dismissed):
         state = .idle
         return [.deleteFile(url)]

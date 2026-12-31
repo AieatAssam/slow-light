@@ -114,4 +114,50 @@ import XCTest
         again.buttons["Delete the clip"].tap()
         XCTAssertTrue(again.buttons["Record"].waitForExistence(timeout: 2))
     }
+
+    private func recordAClip(_ app: XCUIApplication) {
+        app.buttons["Record"].tap()
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1.5)
+        app.buttons["Stop recording"].tap()
+        XCTAssertTrue(app.staticTexts["Your clip is not in Photos yet"].waitForExistence(timeout: 8))
+    }
+
+    func testClipsKeptForLaterAreAllOfferedAtTheNextLaunch() {
+        let app = launchDemo("-photos", "denied")
+        let keep = app.buttons["Keep it for later"], record = app.buttons["Record"]
+        recordAClip(app)
+        app.buttons["Share the clip"].tap()
+        let copy = app.cells["Copy"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 10))
+        copy.tap()
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(keep.waitForExistence(timeout: 3))
+        keep.tap()
+        XCTAssertTrue(record.waitForExistence(timeout: 2))
+        recordAClip(app)
+        keep.tap()
+        XCTAssertTrue(record.waitForExistence(timeout: 2))
+        app.terminate()
+
+        _ = launch("-source", "demo", "-controls", "pinned", "-photos", "denied")
+        let other = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '1 other clip is waiting too.'")).firstMatch
+        XCTAssertTrue(other.waitForExistence(timeout: 5))
+        keepScreenshot("two-clips-waiting")
+        keep.tap()
+        XCTAssertTrue(other.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(keep.waitForExistence(timeout: 3))
+        app.buttons["Delete the clip"].tap()
+        XCTAssertTrue(record.waitForExistence(timeout: 2))
+        app.terminate()
+
+        _ = launch("-source", "demo", "-controls", "pinned", "-photos", "denied")
+        XCTAssertTrue(app.buttons["Delete the clip"].waitForExistence(timeout: 5))
+        app.buttons["Delete the clip"].tap()
+        XCTAssertTrue(record.waitForExistence(timeout: 2))
+        app.terminate()
+        _ = launch("-source", "demo", "-controls", "pinned", "-photos", "denied")
+        XCTAssertTrue(record.waitForExistence(timeout: 5))
+        XCTAssertFalse(keep.exists)
+    }
 }

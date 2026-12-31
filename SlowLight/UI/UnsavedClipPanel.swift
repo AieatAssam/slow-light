@@ -1,30 +1,33 @@
 import SwiftUI
 
-/// Takes the place of the controls until the clip has gone somewhere.
+/// Takes the place of the controls until the user has decided about the clip.
 struct UnsavedClipPanel: View {
     let clip: URL
     let reason: UnsavedReason
+    let othersWaiting: Int
+    let keep: () -> Void
     let delete: () -> Void
-    @State private var wordsHeight = CGFloat.infinity
+    @State private var fullHeight = CGFloat.infinity
 
     var body: some View {
-        VStack(spacing: 16) {
-            ScrollView {
-                words.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { wordsHeight = $0 }
+        ScrollView {
+            VStack(spacing: 16) {
+                words
+                buttons
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: wordsHeight)
-            buttons
+            .multilineTextAlignment(.center)
+            .padding(20)
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
         }
-        .multilineTextAlignment(.center)
-        .padding(20)
-        .frame(maxWidth: .infinity)
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: fullHeight)
     }
 
     private var words: some View {
         VStack(spacing: 8) {
             Text("Your clip is not in Photos yet").font(.headline).accessibilityAddTraits(.isHeader)
-            Text(explanation).font(.subheadline).foregroundStyle(Dimmed())
+            Text(explanation + others).font(.subheadline).foregroundStyle(Dimmed())
         }
         .frame(maxWidth: .infinity)
     }
@@ -34,9 +37,18 @@ struct UnsavedClipPanel: View {
             ShareLink(item: clip) { Text("Share the clip").frame(maxWidth: .infinity) }
                 .buttonStyle(MainButtonStyle())
             if reason == .photosDenied { SettingsButton().buttonStyle(PlainButtonStyle()) }
+            Button("Keep it for later", action: keep).buttonStyle(PlainButtonStyle())
             Button("Delete the clip", role: .destructive, action: delete).buttonStyle(PlainButtonStyle())
         }
-        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Without it, the next clip's panel would look as if the button had done nothing.
+    private var others: String {
+        switch othersWaiting {
+        case 0: ""
+        case 1: " 1 other clip is waiting too."
+        default: " \(othersWaiting) other clips are waiting too."
+        }
     }
 
     private var explanation: String {

@@ -39,6 +39,8 @@ import Testing
         #expect(pressed.state == .unsaved(clip, reason))
         let done = play(.toggle, .started(at: start), .toggle, .finished(clip), event, .dismissed)
         #expect(done.state == .idle && done.effects.last == .deleteFile(clip))
+        let kept = play(.toggle, .started(at: start), .toggle, .finished(clip), event, .keptForLater)
+        #expect(kept.state == .idle && kept.effects == [.start, .finish, .save(clip)])
     }
 
     @Test func aClipFoundAtLaunchIsSaved() {

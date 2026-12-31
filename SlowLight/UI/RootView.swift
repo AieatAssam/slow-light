@@ -24,8 +24,13 @@ struct RootView: View {
                 if case .unsaved(let clip, let reason) = model.recording {
                     // The words over the picture would leave too little room for large text.
                     if showsPicture { Spacer(minLength: 0) } else { fullMessage }
-                    UnsavedClipPanel(clip: clip, reason: reason) { model.send(RecordingEvent.dismissed) }
-                        .background { barBackground }
+                    UnsavedClipPanel(
+                        clip: clip, reason: reason, othersWaiting: model.waitingClips.count,
+                        keep: { model.send(.keptForLater) }, delete: { model.send(RecordingEvent.dismissed) }
+                    )
+                    .background { barBackground }
+                    // At the largest text there is room for one of the two. The message is back once the clip is dealt with.
+                    .layoutPriority(1)
                 } else {
                     fullMessage
                     if showsPicture, controlsShown { controls.transition(.opacity) }
