@@ -100,6 +100,8 @@ import UIKit
 
     func chooseCamera() { send(.choseCamera(cameraAccess)) }
 
+    func announce(_ words: String) { services.announce(words) }
+
     func firePulse() { engine.firePulse() }
 
     func send(_ event: AppEvent) {

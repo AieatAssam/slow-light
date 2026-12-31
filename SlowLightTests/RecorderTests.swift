@@ -165,6 +165,19 @@ extension GPUTests {
             #expect(try await AVURLAsset(url: url).load(.duration).seconds >= 2)
         }
 
+        @Test func aPictureThatComesLateIsLeftOut() async throws {
+            let url = temporaryClip()
+            defer { try? FileManager.default.removeItem(at: url) }
+            let recorder = VideoRecorder(), failures = Counter()
+            let inlet = try await recorder.start(writing: url, size: size) { failures.add() }
+            for time in [0, 0.033, 0.02, 0.033, 0.066, 0.1] {
+                inlet.frames.yield(VideoFrame(pixelBuffer: picture(), timestamp: time))
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            #expect(try await recorder.finish().framesWritten == 4)
+            #expect(failures.count == 0)
+        }
+
         @Test func aRecordingWithoutFramesFailsAndLeavesNoFile() async throws {
             let url = temporaryClip()
             let recorder = VideoRecorder()

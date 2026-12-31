@@ -1,3 +1,4 @@
+import Accessibility
 import AVFoundation
 import Metal
 import os
@@ -12,6 +13,8 @@ struct SystemServices: Sendable {
     var keepScreenOn: @MainActor @Sendable (Bool) -> Void
     var beginBackgroundTask: @MainActor @Sendable (_ onExpiry: @escaping @MainActor @Sendable () -> Void) -> UIBackgroundTaskIdentifier
     var endBackgroundTask: @MainActor @Sendable (UIBackgroundTaskIdentifier) -> Void
+    /// To people who use VoiceOver.
+    var announce: @MainActor @Sendable (String) -> Void
     var firstRunSeen: @Sendable () -> Bool
     var saveFirstRunSeen: @Sendable () -> Void
     var photos: PhotosSaver
@@ -42,6 +45,7 @@ struct SystemServices: Sendable {
             UIApplication.shared.beginBackgroundTask { MainActor.assumeIsolated { onExpiry() } }
         },
         endBackgroundTask: { UIApplication.shared.endBackgroundTask($0) },
+        announce: { AccessibilityNotification.Announcement($0).post() },
         firstRunSeen: { UserDefaults.standard.bool(forKey: firstRunKey) },
         saveFirstRunSeen: { UserDefaults.standard.set(true, forKey: firstRunKey) },
         photos: .photos,

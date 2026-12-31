@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import MetalKit
+import SwiftUI
 import Testing
 import UIKit
 @testable import SlowLight
@@ -19,6 +20,9 @@ import UIKit
     private(set) var cameraStarts = 0
     /// What the clips given to Photos held, in order.
     private(set) var saved: [Data] = []
+    private(set) var keepsScreenOn = false
+    private(set) var backgroundTasks: [UIBackgroundTaskIdentifier] = []
+    private(set) var announced: [String] = []
 
     init() throws { camera = try ScriptedCamera() }
 
@@ -36,9 +40,13 @@ import UIKit
             whenThermalStateIsRead?()
             return thermalState
         }
-        services.keepScreenOn = { _ in }
-        services.beginBackgroundTask = { _ in UIBackgroundTaskIdentifier(rawValue: 1) }
-        services.endBackgroundTask = { _ in }
+        services.keepScreenOn = { [self] in keepsScreenOn = $0 }
+        services.beginBackgroundTask = { [self] _ in
+            backgroundTasks.append(UIBackgroundTaskIdentifier(rawValue: 7))
+            return backgroundTasks[0]
+        }
+        services.endBackgroundTask = { [self] task in backgroundTasks.removeAll { $0 == task } }
+        services.announce = { [self] in announced.append($0) }
         services.firstRunSeen = { true }
         services.saveFirstRunSeen = {}
         services.photos = PhotosSaver { [self] clip in try await save(clip) }
@@ -115,6 +123,24 @@ import UIKit
     return true
 }
 
+/// The app's own view in a window, as the system shows it.
+@MainActor struct HostedScreen {
+    private let window: UIWindow
+
+    init(_ model: AppModel, reduceMotion: Bool = false) throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first)
+        window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: RootView(model: model).environment(\._accessibilityReduceMotion, reduceMotion))
+        window.makeKeyAndVisible()
+    }
+
+    func close() {
+        window.isHidden = true
+        window.rootViewController = nil
+    }
+}
+
 extension AppModel {
     var unsavedClip: URL? { if case .unsaved(let clip, _) = recording { clip } else { nil } }
     var isRecording: Bool { if case .recording = recording { true } else { false } }
@@ -124,6 +150,8 @@ extension AppModel {
         enterForeground()
     }
 }
+
+enum Cause: CaseIterable { case background, interruption, heat }
 
 extension GPUTests {
     @Suite(.serialized) @MainActor struct AppModelTests {
@@ -234,6 +262,84 @@ extension GPUTests {
             #expect(try await eventually { model.unsavedClip != nil })
             let track = try await AVURLAsset(url: #require(model.unsavedClip)).loadTracks(withMediaType: .video).first
             #expect(try await track?.load(.naturalSize) == CGSize(width: 884, height: 1920))
+        }
+
+        @Test(arguments: Cause.allCases) func whatEndsTheCameraEndsTheRecordingToo(_ cause: Cause) async throws {
+            let phone = try FakePhone()
+            defer { phone.cleanUp() }
+            let model = try phone.makeModel()
+            model.launch()
+            #expect(phone.keepsScreenOn && phone.backgroundTasks.isEmpty)
+            model.send(.toggle)
+            #expect(try await eventually { model.isRecording })
+            try await phone.camera.play(frames(0...0.5))
+            switch cause {
+            case .background:
+                model.send(.enteredBackground)
+                #expect(!phone.keepsScreenOn)
+            case .interruption:
+                phone.camera.send(.interrupted)
+                #expect(model.screen == .paused(.interrupted))
+            case .heat:
+                phone.thermalState = .critical
+                FakePhone.postThermalChange()
+                #expect(model.screen == .paused(.thermal))
+            }
+            #expect(model.recording == .finishing && phone.backgroundTasks.count == 1)
+            #expect(try await eventually { model.recording == .saved })
+            #expect(phone.saved.count == 1 && phone.backgroundTasks.isEmpty)
+            if cause == .interruption {
+                phone.camera.send(.interruptionEnded)
+                #expect(model.state.pauses.isEmpty)
+            }
+        }
+
+        @Test(arguments: [ProcessInfo.ThermalState.fair, .serious]) func aHotPhoneStoresHalfTheColour(
+            _ heat: ProcessInfo.ThermalState
+        ) async throws {
+            let phone = try FakePhone()
+            let model = try phone.makeModel()
+            model.launch()
+            phone.thermalState = heat
+            FakePhone.postThermalChange()
+            try await phone.camera.play([0])
+            #expect(model.stats.ingested == 1)
+            #expect(model.stats.colourScale == (heat == .serious ? .half : .full))
+        }
+
+        /// The gentler flash is wider, so its light is gone later: after 0.95 s at 20 m/s, not 0.68 s.
+        @Test(arguments: [false, true]) func theFlashIsGentleWithReduceMotion(_ reduceMotion: Bool) async throws {
+            let phone = try FakePhone()
+            let model = try phone.makeModel()
+            let screen = try HostedScreen(model, reduceMotion: reduceMotion)
+            defer { screen.close() }
+            #expect(try await eventually { phone.cameraStarts == 1 })
+            model.speed = .finite(20)
+            try await phone.camera.play(frames(0...0.3))
+            model.firePulse()
+            try await phone.camera.play(frames(0.334...1.1))
+            #expect((model.readout.pulseReach != nil) == reduceMotion)
+        }
+
+        @Test func voiceOverHearsWhatTheScreenShows() async throws {
+            let phone = try FakePhone()
+            defer { phone.cleanUp() }
+            let model = try phone.makeModel()
+            let screen = try HostedScreen(model)
+            defer { screen.close() }
+            #expect(try await eventually { phone.announced == ["Waiting for light from 5 metres"] })
+            try await phone.camera.play(frames(0...2.7))
+            #expect(try await eventually { phone.announced.last == "Light from 5 metres has arrived" })
+            phone.photosAnswer = PhotosSaver.AccessDenied()
+            model.send(.toggle)
+            #expect(try await eventually { model.isRecording })
+            try await phone.camera.play(frames(2.734...3.2))
+            model.send(.toggle)
+            #expect(try await eventually { phone.announced.last == "Your clip is not in Photos yet" })
+            phone.photosAnswer = nil
+            model.send(.retry)
+            #expect(try await eventually { phone.announced.last == "Saved to Photos" })
+            #expect(phone.announced.count == 4)
         }
 
         @Test func aWriterThatFailsEndsTheRecordingAndItsClipIsSaved() async throws {

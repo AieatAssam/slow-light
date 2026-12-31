@@ -25,6 +25,8 @@ struct EngineStats: Equatable, Sendable {
     /// False also while the phone lies still in a place ARKit does not know.
     var trackingNormal = false
     var exposureLocked = false
+    /// Of the newest slice.
+    var colourScale = ColourScale.full
 }
 
 @MainActor final class Engine {
@@ -175,6 +177,7 @@ struct EngineStats: Equatable, Sendable {
         now = frame.timestamp
         stats.trackingNormal = frame.pose != nil
         stats.ingested += 1
+        stats.colourScale = settings.colourScale
         let previous = ring.newestFirst.first?.pose
         if gate.check(frame.pose.map(Tracking.tracked) ?? .held, previous: previous, at: now) == .restart { forget() }
         let pose = frame.pose ?? previous ?? matrix_identity_double4x4

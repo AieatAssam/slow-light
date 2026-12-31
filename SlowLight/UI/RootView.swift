@@ -60,10 +60,10 @@ struct RootView: View {
         }
         .task(id: model.recording) {
             switch model.recording {
-            case .saved: announce("Saved to Photos")
-            case .failed(let reason): announce(reason)
+            case .saved: model.announce("Saved to Photos")
+            case .failed(let reason): model.announce(reason)
             case .unsaved:
-                announce("Your clip is not in Photos yet")
+                model.announce("Your clip is not in Photos yet")
                 return
             default: return
             }
@@ -71,9 +71,9 @@ struct RootView: View {
         }
         .onChange(of: isFilling) { _, filling in
             if filling {
-                announce("Waiting for light from 5 metres")
+                model.announce("Waiting for light from 5 metres")
             } else if model.screen == .running {
-                announce("Light from 5 metres has arrived")
+                model.announce("Light from 5 metres has arrived")
             }
         }
     }
@@ -169,6 +169,4 @@ struct RootView: View {
     private var barBackground: some View {
         Rectangle().fill(Shade(opacity: 0.6)).background(.ultraThinMaterial).ignoresSafeArea()
     }
-
-    private func announce(_ words: String) { AccessibilityNotification.Announcement(words).post() }
 }

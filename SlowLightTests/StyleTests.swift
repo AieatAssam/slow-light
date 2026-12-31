@@ -1,3 +1,4 @@
+import CoreVideo
 import Foundation
 import Metal
 import simd
@@ -21,6 +22,14 @@ extension OffscreenView {
         return SceneCaster(primitives: scene.primitives(0))
             .nearest(pose.translation, pose.rotate(SyntheticSource.intrinsics.ray(transform.sensorUV(fromView: view))))?.distance
     }
+}
+
+private func middle(of picture: CVPixelBuffer) -> SIMD3<Double> {
+    CVPixelBufferLockBaseAddress(picture, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(picture, .readOnly) }
+    let offset = CVPixelBufferGetHeight(picture) / 2 * CVPixelBufferGetBytesPerRow(picture) + CVPixelBufferGetWidth(picture) / 2 * 4
+    let p = CVPixelBufferGetBaseAddress(picture)!.assumingMemoryBound(to: UInt8.self) + offset
+    return SIMD3(Double(p[2]), Double(p[1]), Double(p[0])) / 255
 }
 
 extension GPUTests {
@@ -94,6 +103,39 @@ extension GPUTests {
             #expect(worst < 0.02)
         }
 
+        /// The colour in the middle of each video frame of a grey wall 2 m away.
+        private func filmed(_ engine: Engine, whilePlaying play: () async throws -> Void) async throws -> [SIMD3<Double>] {
+            let (stream, inlet) = AsyncStream.makeStream(of: VideoFrame.self, bufferingPolicy: .bufferingOldest(4))
+            let film = Task {
+                var colours: [SIMD3<Double>] = []
+                for await frame in stream { colours.append(middle(of: frame.pixelBuffer)) }
+                return colours
+            }
+            try engine.beginRecording(into: RecordingInlet(frames: inlet), size: CGSize(width: 1080, height: 1920))
+            try await play()
+            await engine.endRecording()
+            inlet.finish()
+            return await film.value
+        }
+
+        @Test func theVideoShowsTheDelayMap() async throws {
+            let run = try EngineRun(scene: plainScene { _ in [backdrop(2, grey)] })
+            try await run.play(frames(0...1.2))
+            run.engine.settings.delayMap = true
+            let film = try await filmed(run.engine) { try await run.play(frames(1.234...1.5)) }
+            let expected = 0.3 * grey + 0.7 * SIMD3<Double>(delayColour(2.0 / 5))
+            #expect(simd_reduce_max(simd_abs(try #require(film.last) - expected)) < 0.03)
+        }
+
+        @Test func theVideoShowsThePulse() async throws {
+            let run = try EngineRun(scene: plainScene { _ in [backdrop(2, grey)] })
+            try await run.play(frames(0...1.2))
+            run.engine.firePulse()
+            let film = try await filmed(run.engine) { try await run.play(frames(1.234...3.8)) }
+            #expect(abs(try #require(film.first).y - 0.25) < 0.02)
+            #expect(try #require(film.map(\.y).max()) > 0.6)
+        }
+
         @Test func theEngineEndsAPulseWhenItsLightIsBack() async throws {
             let run = try EngineRun(scene: slant)
             run.engine.settings.speed = .finite(10)
@@ -104,7 +146,9 @@ extension GPUTests {
             try await run.play(frames(0...1))
             run.engine.firePulse()
             #expect(active.last == true)
-            try await run.play(frames(1.034...2))
+            try await run.play(frames(1.034...1.5))
+            #expect(abs(reach - 2.5) < 0.4, "half a second at 10 m/s is 2.5 m out and back")
+            try await run.play(frames(1.534...2))
             #expect(active.last == true, "out and back over 5 m takes a second")
             #expect(reach > 4.5)
             try await run.play(frames(2.034...2.4))

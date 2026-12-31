@@ -170,6 +170,18 @@ extension GPUTests {
             #expect(try #require(readouts.last).pulseReach != nil)
         }
 
+        /// Slices from before were brighter or darker, and would show as a step in the picture.
+        @Test func theHistoryStartsAgainWhenTheExposureLocks() async throws {
+            let run = try EngineRun(scene: plainScene { _ in [backdrop(2, blue)] }) {
+                (0.49...0.51).contains($0.timestamp) ? .exposureLocked : .frame($0)
+            }
+            var spans: [Double] = []
+            run.engine.onReadout = { spans.append($0.span) }
+            try await run.play(frames(0...1))
+            #expect(run.engine.stats.exposureLocked)
+            #expect(spans.contains(0) && spans.max()! < 0.6)
+        }
+
         private static func held(_ frame: CapturedFrame) -> CapturedFrame { placed(frame, nil) }
 
         private static func placed(_ frame: CapturedFrame, _ pose: simd_double4x4?) -> CapturedFrame {

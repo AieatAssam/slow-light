@@ -221,6 +221,32 @@ extension GPUTests {
             #expect(picture.pixels.indices.allSatisfy { picture.rgb($0).y > 0.98 && picture.rgb($0).x < 0.02 })
         }
 
+        @Test func halfScaleSlicesShowTheSamePicture() throws {
+            func picture(_ scale: ColourScale) throws -> Picture {
+                let view = try OffscreenView()
+                try view.play(.room, frames(0...2.6), colourScale: scale)
+                return try view.picture()
+            }
+            let full = try picture(.full), half = try picture(.half)
+            let different = full.pixels.indices.count { simd_reduce_max(simd_abs(full.rgb($0) - half.rgb($0))) > 0.15 }
+            print("HALF \(different) of \(full.pixels.count) pixels differ")
+            #expect(Double(different) < 0.03 * Double(full.pixels.count))
+        }
+
+        /// The depth picture is coarse, so without the fade the dark would begin in steps as wide as its texels.
+        @Test func theDarkBeginsSoftly() throws {
+            let scene = plainScene { _ in
+                [backdrop(4, green), .box(SIMD3(-0.5, 1.35, -1.05), SIMD3(1, 4, 0.1), green, SurfaceUnlit)]
+            }
+            let view = try OffscreenView(width: 720, height: 960)
+            try view.play(scene, frames(0...1))
+            let picture = try view.picture()
+            let levels = (0..<720).map { picture.rgb(480 * 720 + $0).y }
+            #expect(levels.max()! > 0.9 && levels.min()! == 0)
+            print("FADE \(levels.filter { (0.1...0.9).contains($0) })")
+            #expect(levels.contains { (0.1...0.9).contains($0) })
+        }
+
         @Test func lightThatHasNotArrivedIsDark() throws {
             let scene = plainScene { _ in
                 [backdrop(4, green), .box(SIMD3(-0.5, 1.35, -1.05), SIMD3(1, 4, 0.1), red, SurfaceUnlit)]

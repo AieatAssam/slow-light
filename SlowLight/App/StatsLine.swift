@@ -40,7 +40,8 @@ struct StatsLine: View {
         return """
             \(fps.formatted(.number.precision(.fractionLength(1)))) fps, \(stats.dropped) dropped, \(memory)
             heat \(heat), tracking \(stats.trackingNormal ? "normal" : "limited"), \
-            exposure \(stats.exposureLocked ? "locked" : "free")
+            exposure \(stats.exposureLocked ? "locked" : "free"), \
+            colour \(stats.colourScale == .full ? "full" : "half")
             """
     }
 
