@@ -40,6 +40,7 @@ Prop the phone up, upright. Use `-stats YES`.
 6. **Exposure lock.** With `-stats YES`, start the app and hold still. "exposure free" becomes "exposure locked" within a few seconds, and the picture fills again once.
    Start the app again over a dark desk, wait for "exposure locked", and prop the phone up facing a bright room. Within about 3 s it measures again,
    and the picture fills once more. Pan slowly for a minute. It must not measure again.
+   While recording, turn to another part of the room and rest there. It measures again only after you stop.
    Then switch a lamp on. The picture gets brighter and stays so. Check again after 10 minutes. The brightness must not step or drift.
    `configurableCaptureDeviceForPrimaryCamera` is nil without an ultra-wide camera, so exposure is never locked there (some iPads).
 7. **Interruption.** Let someone call you, or open Control Center, then go to the Home Screen and come back. The picture returns, fills from near to far, and exposure locks again.
@@ -71,6 +72,7 @@ Prop the phone up, upright. Use `-stats YES`.
 19. **A plain wall.** With `-stats YES`, prop the phone up before a blank wall so that the line says "tracking limited". The picture still fills, at about 30 fps,
     without the message, exposure locks, and a clip can be recorded. Wave in front of the wall. Now pick the phone up. The message appears until ARKit finds its place.
     If the picture stops while the phone stands still, for example when somebody walks past, raise `mostTurning` or `mostAcceleration` in `Stillness.swift`.
+    Tap Record. The picture must not go dark. If it does, raise `mostAcceleration`.
     If it smears while you turn the phone very slowly at the wall, lower `mostTurning`.
 
 ## Phase 4: release

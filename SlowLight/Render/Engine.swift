@@ -82,6 +82,7 @@ struct EngineStats: Equatable, Sendable {
     func run(_ source: any FrameSource) throws {
         stop()
         self.source = source
+        source.keepExposure(video != nil)
         try source.start { [weak self] event in self?.receive(event) }
     }
 
@@ -105,11 +106,14 @@ struct EngineStats: Equatable, Sendable {
     func beginRecording(into inlet: RecordingInlet, size: CGSize) throws {
         droppedVideoFrames = 0
         video = try VideoOutput(device: queue.device, inlet: inlet, size: size)
+        // A new measurement clears the history, and the clip would show it fill again.
+        source?.keepExposure(true)
     }
 
     /// Returns once the frames already on the GPU have reached the inlet.
     func endRecording() async {
         video = nil
+        source?.keepExposure(false)
         guard hasVideoInFlight else { return }
         await withCheckedContinuation { waitingForVideo.append($0) }
     }

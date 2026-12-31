@@ -76,6 +76,18 @@ import Testing
         #expect(play(seconds: 60) { $0 > 9 && $0 < 9.2 ? .lost : .tracked(here) } == ([0.5], []))
     }
 
+    @Test func aBumpBeforeAPlainWallChangesNothing() {
+        #expect(play(seconds: 60) { $0 > 10 && $0 < 10.6 ? .lost : .held } == ([0.5], []))
+    }
+
+    @Test func itWaitsForTheEndOfARecording() {
+        var lock = ExposureLock()
+        let measured = (0...600).map { Double($0) / 30 }.filter { time in
+            lock.next(at: time, .tracked(time < 2 ? here : here * yaw(1)), isAdjusting: false, mayMeasureAgain: time >= 10) == .measureAgain
+        }
+        #expect(measured == [10])
+    }
+
     @Test func aShakingHandMeasuresAgainToo() {
         let result = play(seconds: 10) {
             .tracked(here * translation($0 < 2 ? 0 : 1, 0.01 * sin($0 * 40), 0) * yaw(0.01 * sin($0 * 31)))

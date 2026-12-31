@@ -27,6 +27,7 @@ import Metal
     private let device = ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera
     private var decimator = FrameDecimator()
     private var exposure = ExposureLock()
+    private var exposureIsKept = false
     private let motion = CMMotionManager()
     private var stillness = Stillness()
     private var sink: (@MainActor (SourceEvent) -> Void)?
@@ -66,6 +67,8 @@ import Metal
         CVMetalTextureCacheFlush(cache, 0)
     }
 
+    func keepExposure(_ isKept: Bool) { exposureIsKept = isKept }
+
     /// False when the phone refuses.
     private func setAdjusting(_ adjusting: Bool) -> Bool {
         guard let device, (try? device.lockForConfiguration()) != nil else { return false }
@@ -85,7 +88,7 @@ import Metal
     private func holdExposure(at time: Double, _ tracking: Tracking) {
         guard let device else { return }
         let isAdjusting = device.isAdjustingExposure || device.isAdjustingWhiteBalance
-        switch exposure.next(at: time, tracking, isAdjusting: isAdjusting) {
+        switch exposure.next(at: time, tracking, isAdjusting: isAdjusting, mayMeasureAgain: !exposureIsKept) {
         case .none: break
         case .lock where setAdjusting(false): sink?(.exposureLocked)
         case .lock: exposure = ExposureLock()

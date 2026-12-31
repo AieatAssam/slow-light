@@ -28,4 +28,10 @@ enum SourceEvent {
 @MainActor protocol FrameSource: AnyObject {
     func start(_ sink: @escaping @MainActor (SourceEvent) -> Void) throws
     func stop()
+    /// While true, a camera whose exposure is locked must not measure the light again.
+    func keepExposure(_ isKept: Bool)
+}
+
+extension FrameSource {
+    func keepExposure(_ isKept: Bool) {}
 }

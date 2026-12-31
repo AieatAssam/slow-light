@@ -15,10 +15,14 @@ struct Stillness {
     static let mostTurning = 0.02
     static let mostAcceleration = 0.02
     static let settleTime = 0.5
+    /// After a bump, such as a tap on the screen. Shorter than the history's patience, so that the picture stays.
+    static let settleTimeAfterBump = 0.1
+    /// A disturbance that lasts longer is a movement.
+    static let longestBump = 0.5
     /// Sensors that have stopped reporting prove nothing.
     static let staleAfter = 0.2
 
-    private var since: Double?
+    private var since, lastStill: Double?
 
     mutating func isStill(at time: Double, _ sample: MotionSample?) -> Bool {
         guard let sample, time - sample.time <= Self.staleAfter,
@@ -29,7 +33,10 @@ struct Stillness {
         }
         let start = since ?? sample.time
         since = start
-        return sample.time - start >= Self.settleTime
+        let isBump = lastStill.map { start - $0 <= Self.longestBump } ?? false
+        guard sample.time - start >= (isBump ? Self.settleTimeAfterBump : Self.settleTime) else { return false }
+        lastStill = sample.time
+        return true
     }
 }
 

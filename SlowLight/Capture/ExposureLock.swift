@@ -9,6 +9,8 @@ struct ExposureLock {
     /// At rest, the phone stays this close to one place for `restTime`. A pan of more than 1.5 degrees a second does not.
     static let rest = (metres: 0.05, degrees: 3.0)
     static let restTime = 2.0
+    /// A phone that is lost for less was only bumped.
+    static let shortestMove = 1.0
     /// From where it was locked.
     static let elsewhere = (metres: 0.5, degrees: 30.0)
 
@@ -18,13 +20,13 @@ struct ExposureLock {
     private var movedUnseen = false
     /// Nil while ARKit has not known it.
     private var lockedAt, lastSeenAt: simd_double4x4?
-    private var restingSince: Double?
+    private var lostSince, restingSince: Double?
     private var restingAt: simd_double4x4?
 
-    mutating func next(at time: Double, _ tracking: Tracking, isAdjusting: Bool) -> Step {
+    mutating func next(at time: Double, _ tracking: Tracking, isAdjusting: Bool, mayMeasureAgain: Bool = true) -> Step {
         follow(tracking, at: time)
         if isLocked {
-            guard let restingSince, time - restingSince >= Self.restTime, isElsewhere else { return .none }
+            guard mayMeasureAgain, let restingSince, time - restingSince >= Self.restTime, isElsewhere else { return .none }
             self = ExposureLock()
             return .measureAgain
         }
@@ -49,9 +51,11 @@ struct ExposureLock {
     }
 
     private mutating func follow(_ tracking: Tracking, at time: Double) {
+        let lostSince = lostSince ?? time
+        self.lostSince = if case .lost = tracking { lostSince } else { nil }
         switch tracking {
         case .lost:
-            movedUnseen = true
+            if time - lostSince >= Self.shortestMove { movedUnseen = true }
             restingSince = nil
             restingAt = nil
         case .held:
