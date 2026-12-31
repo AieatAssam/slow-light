@@ -6,10 +6,10 @@ Slow Light does not collect, share or sell any personal data.
 
 - **No network use.** The app does not connect to the internet. It has no accounts, ads, analytics or trackers.
 - **Camera.** The app uses the camera, the LiDAR depth sensor and the motion sensors to draw the delayed view live on your iPhone. It holds the last few seconds in memory so that it can show them late, and newer pictures replace them. Nothing is kept unless you record.
-- **Photos.** When you record a clip, the app asks for permission to add it to your photo library. That permission lets the app add clips. It does not let the app see your photos or videos. If you refuse, the app keeps the clip so that you can share it or change the permission.
+- **Photos.** When you record a clip, the app asks for permission to add it to your photo library. That permission lets the app add clips. It does not let the app see your photos or videos. If you refuse, or if Photos cannot save the clip, the app keeps the clip in its own folder so that you can share it, change the permission or delete it.
 - **Microphone and location.** The app does not use them. Clips have no sound.
-- **What stays on your device.** The app remembers that you have seen the first instructions. Clips you save are in your photo library. If you back up your device or use iCloud Photos, Apple may store them under your own settings, and we cannot see them.
-- **Deleting your data.** Deleting the app removes everything it stored. Clips in your photo library stay until you delete them there.
+- **What stays on your device.** The app remembers that you have seen the first instructions. It also keeps any clip that has not reached your photo library. It deletes its own copy once the clip is in Photos, or when you tap **Delete the clip**. Everything else you record is in your photo library. A backup of your device may include what the app keeps, and iCloud Photos may include your saved clips. Apple stores those under your own settings, and we cannot see them.
+- **Deleting your data.** Deleting the app removes everything it stored on the device, including clips that have not reached your photo library. Clips in your photo library stay until you delete them there.
 
 Demo mode shows a drawn room and does not use the camera.
 

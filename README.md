@@ -8,13 +8,20 @@ The live camera view needs an iPhone Pro or Pro Max with a LiDAR sensor (iPhone 
 
 The app shows a finite light delay and leaves out every other effect that such slow light would have.
 
+| Demo mode, 2 metres a second | Demo mode, a pulse crossing the room |
+|---|---|
+| ![The drawn room in Demo mode. The clock on the far wall shows an earlier time than the clock on the desk.](store/app-store/screenshots/iphone-6.3/01-room.jpg) | ![The drawn room in Demo mode. A flash lights the sofa and a waving figure, but not the wall behind them.](store/app-store/screenshots/iphone-6.3/02-pulse.jpg) |
+
+Both pictures show Demo mode. The two clocks run in step, so the difference between them is the light delay.
+
 ## How to use
 
 - **Start:** prop up the iPhone, stand 4 metres away and wave. The picture fills in from near to far as the light arrives.
 - **Speed of light:** drag the slider between 1 and 20 metres a second, or to Real for no delay.
 - **Pulse:** a still room looks normal. This button sends a flash from the phone so that you can watch it cross the room and return.
 - **Delay map:** tints the picture by age, with a legend in seconds.
-- **Record:** saves a clip to Photos, without sound.
+- **Record:** saves a clip to Photos, without sound. If you refuse access to Photos, the app keeps the clip so that you can share it.
+- **Demo:** switches to the drawn room. **Camera** switches back.
 - **Move:** turn the iPhone slowly. Places whose light has not reached the new view stay dark.
 
 Everything stays on the iPhone. The app has no ads, purchases, accounts, analytics or network use.
@@ -33,7 +40,7 @@ You need a Mac with Xcode 27 and its Metal toolchain. If the toolchain is missin
 xcodebuild -downloadComponent MetalToolchain
 ```
 
-Open `SlowLight.xcodeproj`, choose an iPhone simulator and press Run. The simulator has no LiDAR sensor, so the app opens on a screen that says the live view is not available. Tap the Demo button there.
+Open `SlowLight.xcodeproj`, choose an iPhone simulator and press Run. The simulator has no LiDAR sensor, so the app opens on a screen that says **This iPhone has no depth camera**. Tap **Try the demo** there.
 
 ### Put it on your iPhone
 
@@ -53,7 +60,7 @@ Every push to `main` builds and publishes a release. Versions are `vYYYY.M.D.N`,
 
 ## Tests
 
-`sh tools/verify.sh` runs the unit and UI tests in an iPhone simulator. It picks an installed one, or you can name one with `SIMULATOR_UDID`. It fails if either test target runs nothing.
+`sh tools/verify.sh` runs the unit and UI tests in an iPhone simulator. It picks an installed one, or you can name one with `SIMULATOR_UDID`. It fails if either test target runs nothing. The UI tests include Apple's accessibility audit of each screen.
 
 `tools/store_shots.sh` takes the App Store pictures in Demo mode, in simulators it creates and deletes.
 
