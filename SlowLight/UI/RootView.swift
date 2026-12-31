@@ -58,17 +58,6 @@ struct RootView: View {
             guard !controlsHeld, (try? await Task.sleep(for: .seconds(3))) != nil else { return }
             withAnimation(.easeIn(duration: 0.4)) { controlsShown = false }
         }
-        .task(id: model.recording) {
-            switch model.recording {
-            case .saved: model.announce("Saved to Photos")
-            case .failed(let reason): model.announce(reason)
-            case .unsaved:
-                model.announce("Your clip is not in Photos yet")
-                return
-            default: return
-            }
-            if (try? await Task.sleep(for: .seconds(3))) != nil { model.send(RecordingEvent.dismissed) }
-        }
         .onChange(of: isFilling) { _, filling in
             if filling {
                 model.announce("Waiting for light from 5 metres")

@@ -49,7 +49,7 @@ import UIKit
         services.announce = { [self] in announced.append($0) }
         services.firstRunSeen = { true }
         services.saveFirstRunSeen = {}
-        services.photos = PhotosSaver { [self] clip in try await save(clip) }
+        services.photos = PhotosSaver { [self] clip in try await save(clip) } isAllowed: { [self] in MainActor.assumeIsolated { photosAnswer == nil } }
         services.clips = clips
         return try AppModel(services: services, recorder: recorder)
     }
@@ -88,6 +88,9 @@ import UIKit
     private let clock = ScriptedClock()
     private let source: SyntheticSource
     private var sink: (@MainActor (SourceEvent) -> Void)?
+    private(set) var keepsExposure = false
+
+    func keepExposure(_ isKept: Bool) { keepsExposure = isKept }
 
     init() throws {
         source = try SyntheticSource(
@@ -219,25 +222,66 @@ extension GPUTests {
             let model = try phone.makeModel()
             model.launch()
             #expect(try await eventually { model.unsavedClip != nil })
-            // Still in hand, so it is tried again and not queued a second time.
+            // Still in hand, so it is not queued a second time, and without access it is not tried in vain.
             model.leaveAndReturn()
-            #expect(try await eventually { model.unsavedClip != nil })
-            #expect(phone.saved == [Data([1]), Data([1])] && model.waitingClips.count == 1)
+            #expect(model.unsavedClip != nil && phone.saved.count == 1 && model.waitingClips.count == 1)
             for _ in 0..<2 {
                 model.send(.keptForLater)
                 _ = try await eventually { model.unsavedClip != nil || model.recording == .idle }
             }
             // Only a system question went away.
             model.enterForeground()
-            #expect(model.recording == .idle && phone.saved.count == 3)
+            #expect(model.recording == .idle && phone.saved.count == 2)
 
             phone.photosAnswer = nil
             model.leaveAndReturn()
             #expect(try await eventually { model.recording == .saved })
             model.send(RecordingEvent.dismissed)
-            #expect(try await eventually { phone.saved.count == 5 && model.recording == .saved })
-            #expect(phone.saved == [1, 1, 2, 1, 2].map { Data([$0]) })
+            #expect(try await eventually { phone.saved.count == 4 && model.recording == .saved })
+            #expect(phone.saved == [1, 2, 1, 2].map { Data([$0]) })
             #expect(phone.clips.waiting().isEmpty && model.waitingClips.isEmpty)
+        }
+
+        @Test func aRefusedClipIsTriedAgainOnReturnOnceAllowed() async throws {
+            let phone = try FakePhone()
+            defer { phone.cleanUp() }
+            phone.photosAnswer = PhotosSaver.AccessDenied()
+            let clip = try phone.clips.startClip()
+            try Data([1]).write(to: clip)
+            _ = try phone.clips.keep(clip)
+            let model = try phone.makeModel()
+            model.launch()
+            #expect(try await eventually { model.unsavedClip != nil })
+            phone.photosAnswer = nil
+            model.leaveAndReturn()
+            #expect(try await eventually { model.recording == .saved && phone.clips.waiting().isEmpty })
+            #expect(phone.saved.count == 2)
+        }
+
+        /// Record and stop at once, so that the states follow each other within one frame.
+        @Test func theWordsAboutAShortRecordingGoAway() async throws {
+            let phone = try FakePhone()
+            defer { phone.cleanUp() }
+            let model = try phone.makeModel()
+            model.launch()
+            model.send(.toggle)
+            model.send(.toggle)
+            #expect(try await eventually { phone.announced == ["The recording was too short to keep."] })
+            #expect(try await eventually { model.recording == .idle })
+        }
+
+        /// A camera that measures again clears the history, and the clip would show it.
+        @Test func theCameraKeepsItsExposureWhileRecording() async throws {
+            let phone = try FakePhone()
+            defer { phone.cleanUp() }
+            let model = try phone.makeModel()
+            model.launch()
+            #expect(!phone.camera.keepsExposure)
+            model.send(.toggle)
+            #expect(try await eventually { model.isRecording })
+            #expect(phone.camera.keepsExposure)
+            model.send(.toggle)
+            #expect(try await eventually { !phone.camera.keepsExposure })
         }
 
         @Test func aFailedCameraComesBackByTheButtonOrOnReturn() throws {

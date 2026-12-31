@@ -26,7 +26,7 @@ enum RecordingEvent: Equatable, Sendable {
     case savedToPhotos
     case failed(String)
     case retry
-    /// The user may have allowed Photos in Settings meanwhile.
+    /// With access to Photos, which the user may have allowed in Settings meanwhile.
     case cameBackToApp
     /// The clip stays in the app, which offers it again when the user comes back to it.
     case keptForLater

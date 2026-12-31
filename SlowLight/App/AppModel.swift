@@ -18,6 +18,7 @@ import UIKit
     @ObservationIgnored private let recorder: VideoRecorder
     /// The file of the latest recording.
     @ObservationIgnored private var unfinishedClip: URL?
+    @ObservationIgnored private var resultTimer: Task<Void, Never>?
     @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
 
     var screen: Screen { SlowLight.screen(state, readout, speed) }
@@ -97,7 +98,8 @@ import UIKit
         // Also called when a system question goes away.
         guard wasAway else { return }
         waitingClips += services.clips.waiting().filter(isNew)
-        send(.cameBackToApp)
+        // Trying again in vain would close a share sheet that is still open.
+        if services.photos.isAllowed() { send(.cameBackToApp) } else { offerNextClip() }
     }
 
     func chooseCamera() { send(.choseCamera(cameraAccess)) }
@@ -115,10 +117,28 @@ import UIKit
     }
 
     func send(_ event: RecordingEvent) {
+        let before = recording
         let effects = reduce(&recording, event)
+        if recording != before { sayResult() }
         keepRunningInBackground(recording.isWorking)
         for effect in effects { perform(effect) }
         offerNextClip()
+    }
+
+    /// Here and not in the view, because SwiftUI drops a change that follows another within one frame.
+    private func sayResult() {
+        resultTimer?.cancel()
+        switch recording {
+        case .saved: announce("Saved to Photos")
+        case .failed(let reason): announce(reason)
+        case .unsaved:
+            announce("Your clip is not in Photos yet")
+            return
+        default: return
+        }
+        resultTimer = Task { [weak self] in
+            if (try? await Task.sleep(for: .seconds(3))) != nil { self?.send(RecordingEvent.dismissed) }
+        }
     }
 
     private var cameraAccess: CameraAccess {

@@ -87,7 +87,7 @@ struct SystemServices: Sendable {
         default: break
         }
         switch defaults.string(forKey: "photos") {
-        case "denied": services.photos = PhotosSaver { _ in throw PhotosSaver.AccessDenied() }
+        case "denied": services.photos = PhotosSaver { _ in throw PhotosSaver.AccessDenied() } isAllowed: { false }
         case "failing":
             let isFirst = OSAllocatedUnfairLock(initialState: true)
             services.photos = PhotosSaver { _ in

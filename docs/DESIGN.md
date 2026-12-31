@@ -174,14 +174,15 @@ indirect enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double, f
 - **Still but lost:** a phone propped up before a plain wall is the main use, and ARKit then reports limited tracking for as long as it stands
   there. So `ARKitSource` also asks CoreMotion, which needs no permission. `Stillness`: rotation under 0.02 rad/s and acceleration under 0.02 g for
   0.5 s. It is fed all the time, or its half second would outlast the gate's patience at every short loss. Limited and still gives a frame
-  with `pose == nil`. Limited and moving gives `.trackingLimited`. The sensors cannot see a slow slide at constant speed.
+  with `pose == nil`. After a bump, such as a tap on Record, 0.1 s is enough, or the bump would outlast that patience too. Limited and moving gives `.trackingLimited`. The sensors cannot see a slow slide at constant speed.
 - **Relocalisation:** refused. History is cleared at an interruption, so the old coordinates are worth nothing, and ARKit would report limited
   tracking while it looks for them.
 - **ExposureLock:** when the phone is tracked or still, and the device has not been adjusting exposure or white balance for 0.5 s, lock both and
   emit `.exposureLocked`; the engine clears history once so no slice predates the lock. Repeated after each interruption, and when the phone
   has been put down elsewhere: at rest (within 5 cm and 3 degrees of one pose for 2 s) over 0.5 m or 30 degrees from where it locked. An app
   opened over a dark desk and then propped up would otherwise stay wrongly exposed. A pan never rests, unless it is slower than 1.5 degrees/s.
-  Where the place is unknown, any movement that ARKit did not see counts as elsewhere.
+  Where the place is unknown, any movement of 1 s or more that ARKit did not see counts as elsewhere. While a clip is recorded nothing is measured
+  again (`keepExposure`), because the clip would show the history clear and fill.
 - **Synthetic:** primitives (boxes, capsules) come in groups with a bounding sphere, so most rays skip most of the room. Without that the
   room took longer than a frame on a busy Mac and the engine dropped frames. They are ray traced by a kernel into planar depth, confidence, Y and CbCr, on the
   engine's queue, from a pool of 3 texture sets. Its camera is rolled as a portrait phone's sensor is: camera x = world down,
@@ -368,7 +369,7 @@ enum RecordingState: Equatable { case idle, starting, cancelling, recording(sinc
 - Denied Photos access keeps the file and offers Settings, the share sheet, keeping it for later or deleting it. iOS ends an app when its Photos access changes in
   Settings, so finished clips wait in Application Support (`ClipFolder`) and the next launch tries to save them again (`foundClip`),
   one after another, oldest first. So does a return from the background, with every clip that is neither in hand nor in the queue. A clip that
-  was refused is tried again on that return, and one that Photos failed to save has a "Try again" button instead.
+  was refused is tried again on that return if Photos is allowed by then (in vain, it would only close an open share sheet), and one that Photos failed to save has a "Try again" button instead.
   While more wait, the panel says how many, or the next panel would look like a dead button.
 - A recording with no frames is `failed`, not an empty file.
 - **Cut off:** the file is written in fragments of 1 s, so what the end of the app or a full disk leaves can be played up to there. Each
@@ -444,6 +445,7 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
 - **Controls:** fade after 3 s and return on tap; they never fade while VoiceOver or Switch Control is on, while a recording runs or is saved, or during a drag.
   The slider maps x in 0...0.9 to `20^(x/0.9)` m/s, stays at 20 until 0.97, and is `Real` from there; VoiceOver steps through 1, 2, 3, 5, 10, 20, Real with spoken values. The canvas label is "Live view. Things 5 metres away
   appear 2.5 seconds late". The countdown is announced once at the start and once at the end.
+  `AppModel` announces what became of a clip and takes the words away after 3 s. The view cannot: SwiftUI drops the second of two changes in one frame.
 
 ## 13. Q6: motion rule
 
@@ -540,7 +542,8 @@ Only finer depth would cure it.
 
 **How fast a drift may be.** The same measure at c = 2 for a drift alone, worst of four moments. The gates hold up to 0.104 m/s, which is 0.26 m
 over the history. No notice limit from 0.27 m up keeps every drift below it inside the gates, so the limit is 0.27 m, the lowest that leaves
-0.1 m/s alone, and there is no test of a drift just under it. Near edges miss there by 0.3 points.
+0.1 m/s alone. At 0.26 m the notice came at 0.1 m/s in the running app, because a dropped frame makes the oldest slice older. There is no test
+of a drift just under the limit: near edges miss the gate there by 0.3 points.
 
 | Drift | Over the history | Away (0.5%) | Near (7%) | Near, within a texel (3%) |
 |---|---|---|---|---|
