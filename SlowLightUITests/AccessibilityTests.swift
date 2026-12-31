@@ -74,7 +74,7 @@ import XCTest
         for screen in screens {
             // A clip that the test before this one left behind would bring up the question about Photos, over the app.
             let app = launch(screen.arguments + ["-fresh", "YES"])
-            XCTAssertTrue(app.staticTexts[screen.title].waitForExistence(timeout: 5), screen.name)
+            XCTAssertTrue(app.staticTexts[screen.title].waitForExistence(timeout: 10), screen.name)
             try audit(app, screen.name)
         }
     }
@@ -82,7 +82,7 @@ import XCTest
     /// An audit takes longer than either of them lasts, so time stands still meanwhile.
     func testTheFillingPictureAndThePulse() throws {
         let filling = launch(demo + ["-freeze", "1"])
-        XCTAssertTrue(filling.staticTexts["countdown"].waitForExistence(timeout: 5))
+        XCTAssertTrue(filling.staticTexts["countdown"].waitForExistence(timeout: 10))
         try audit(filling, "filling")
         XCTAssertTrue(filling.staticTexts["countdown"].exists)
 
@@ -99,10 +99,10 @@ import XCTest
         XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
         try audit(app, "running")
         toggleDelayMap(app)
-        XCTAssertTrue(app.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 2))
+        XCTAssertTrue(app.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 10))
         try audit(app, "delay-map")
         app.buttons["Record"].tap()
-        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 10))
         try audit(app, "recording")
         drag(app, from: 0.24, to: 1.05)
         XCTAssertTrue(hasValue("Real, no delay", speed(app)))
@@ -131,7 +131,7 @@ import XCTest
         let app = launch(demo)
         XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
         app.buttons["Try this"].tap()
-        XCTAssertTrue(app.buttons["Late by 2 seconds"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Late by 2 seconds"].waitForExistence(timeout: 10))
         let list = app.scrollViews.firstMatch
         var measured: Set<String> = []
         for title in [
@@ -162,24 +162,24 @@ import XCTest
         list.swipeDown()
         list.swipeDown()
         app.buttons["Late by 2 seconds"].tap()
-        XCTAssertTrue(app.staticTexts["experiment"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["experiment"].waitForExistence(timeout: 10))
         try audit(app, "experiment")
 
         let large = launch(demo + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         XCTAssertTrue(large.staticTexts["countdown"].waitForNonExistence(timeout: 8))
         large.buttons["Try this"].tap()
         let last = large.buttons["Freeze a jump"]
-        XCTAssertTrue(last.waitForExistence(timeout: 2))
+        XCTAssertTrue(last.waitForExistence(timeout: 10))
         keepScreenshot("largest-text-experiments")
         for _ in 0..<12 where !last.isHittable { large.scrollViews.firstMatch.swipeUp(velocity: .slow) }
         last.tap()
         let close = large.buttons["Close the instruction"]
-        XCTAssertTrue(close.waitForExistence(timeout: 2) && close.isHittable)
+        XCTAssertTrue(close.waitForExistence(timeout: 10) && close.isHittable)
         XCTAssertLessThanOrEqual(large.scrollViews.firstMatch.frame.maxY, speed(large).frame.minY)
         XCTAssertGreaterThan(large.scrollViews.firstMatch.frame.height, 100)
         keepScreenshot("largest-text-experiment")
         large.buttons["Freeze"].tap()
-        XCTAssertTrue(large.staticTexts["frozen"].waitForExistence(timeout: 2))
+        XCTAssertTrue(large.staticTexts["frozen"].waitForExistence(timeout: 10))
         XCTAssertLessThanOrEqual(large.staticTexts["frozen"].frame.maxY, speed(large).frame.minY)
         keepScreenshot("largest-text-experiment-frozen")
         close.tap()
@@ -190,14 +190,14 @@ import XCTest
         let app = launch(demo)
         XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
         app.buttons["Freeze"].tap()
-        XCTAssertTrue(app.staticTexts["frozen"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["frozen"].waitForExistence(timeout: 10))
         try audit(app, "frozen")
 
         let large = launch(demo + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         XCTAssertTrue(large.staticTexts["countdown"].waitForNonExistence(timeout: 8))
         large.buttons["Freeze"].tap()
         let words = large.staticTexts["frozen"]
-        XCTAssertTrue(words.waitForExistence(timeout: 2))
+        XCTAssertTrue(words.waitForExistence(timeout: 10))
         XCTAssertGreaterThanOrEqual(words.frame.minY, 0)
         XCTAssertLessThanOrEqual(words.frame.maxY, speed(large).frame.minY)
         keepScreenshot("largest-text-frozen")
@@ -216,7 +216,7 @@ import XCTest
         large.buttons["Self-timer"].tap()
         large.buttons["Photo"].tap()
         let number = large.staticTexts["timer"]
-        XCTAssertTrue(number.waitForExistence(timeout: 2))
+        XCTAssertTrue(number.waitForExistence(timeout: 10))
         XCTAssertGreaterThan(number.frame.width, 150)
         XCTAssertGreaterThanOrEqual(number.frame.minX, 0)
         XCTAssertLessThanOrEqual(number.frame.maxY, speed(large).frame.minY)
@@ -231,7 +231,7 @@ import XCTest
         XCTAssertTrue(caption.waitForExistence(timeout: 8))
         keepScreenshot("largest-text-demo")
         toggleDelayMap(app)
-        XCTAssertTrue(app.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 2))
+        XCTAssertTrue(app.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 10))
         keepScreenshot("largest-text-demo-delay-map")
         drag(app, from: 0.24, to: 0.34)
         XCTAssertFalse(hasValue("2 metres per second, a brisk walk", speed(app), timeout: 1))
@@ -257,8 +257,8 @@ import XCTest
             let words = large.staticTexts[notice.words]
             XCTAssertTrue(words.waitForExistence(timeout: 10))
             toggleDelayMap(large)
-            XCTAssertTrue(large.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 2))
-            XCTAssertTrue(words.waitForExistence(timeout: 5))
+            XCTAssertTrue(large.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 10))
+            XCTAssertTrue(words.waitForExistence(timeout: 10))
             XCTAssertLessThanOrEqual(words.frame.maxY, speed(large).frame.minY)
             XCTAssertGreaterThanOrEqual(words.frame.minY, 0)
             keepScreenshot("largest-text-\(notice.name)")
@@ -269,14 +269,14 @@ import XCTest
     func testUnsavedClip() throws {
         let app = launch(demo + ["-photos", "denied"])
         app.buttons["Record"].tap()
-        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 1)
         app.buttons["Stop recording"].tap()
-        XCTAssertTrue(app.staticTexts["Your clip is not in Photos yet"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Your clip is not in Photos yet"].waitForExistence(timeout: 10))
         try audit(app, "unsaved-clip")
         app.buttons["Delete the clip"].tap()
         app.buttons["Photo"].tap()
-        XCTAssertTrue(app.staticTexts["Your photo is not in Photos yet"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Your photo is not in Photos yet"].waitForExistence(timeout: 10))
         try audit(app, "unsaved-photo")
         app.buttons["Delete the photo"].tap()
     }

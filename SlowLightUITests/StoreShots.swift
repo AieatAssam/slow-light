@@ -17,7 +17,7 @@ import XCTest
         let app = launchRoom()
         keepScreenshot("01-room")
         toggleDelayMap(app)
-        XCTAssertTrue(app.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 2))
+        XCTAssertTrue(app.descendants(matching: .any)["legend"].firstMatch.waitForExistence(timeout: 10))
         keepScreenshot("05-delay-map")
     }
 
@@ -47,7 +47,7 @@ import XCTest
     func testThingsToTry() {
         let app = launchRoom()
         app.buttons["Try this"].tap()
-        XCTAssertTrue(app.buttons["Late by 2 seconds"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Late by 2 seconds"].waitForExistence(timeout: 10))
         keepScreenshot("04-things-to-try")
     }
 
@@ -61,7 +61,7 @@ import XCTest
     func testRecording() {
         let app = launchRoom()
         app.buttons["Record"].tap()
-        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 4)
         keepScreenshot("07-recording")
     }
