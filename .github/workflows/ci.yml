@@ -9,18 +9,42 @@ jobs:
   verify:
     runs-on: xcode-27 # same Xcode as the release jobs; macos-latest still has Xcode 26
     timeout-minutes: 45
+    # Temporary comparison to find the cause of the timeout.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: before, xcode: "/Applications/Xcode.app", runtime: "" }
+          - { name: ios-27-2, xcode: "/Applications/Xcode_27.2.app", runtime: "iOS-27-2" }
+    env:
+      DEVELOPER_DIR: ${{ matrix.xcode }}/Contents/Developer
     steps:
       - uses: actions/checkout@v7
       - name: Install Metal toolchain
         run: xcrun -sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Run unit and UI tests in the simulator
-        timeout-minutes: 35 # ends before the job does, so that the log below is still uploaded
-        run: sh tools/verify.sh
+        env:
+          RUNTIME: ${{ matrix.runtime }}
+        run: |
+          mkdir -p build
+          (while :; do echo "$(date -u +%T) $(uptime)"; sleep 30; done) > build/load.log 2>&1 &
+          # The runner may ignore a step time limit, so stop the tests from here and keep their log.
+          (sleep 1800; echo "$(date -u +%T) stopped after 30 minutes"; pkill -INT xcodebuild; sleep 90; pkill -KILL xcodebuild) >> build/watchdog.log 2>&1 &
+          if [ -n "${RUNTIME}" ]; then
+            SIMULATOR_UDID=$(xcrun simctl list devices available --json \
+              | jq -r --arg runtime "${RUNTIME}" '[.devices | to_entries[] | select(.key | endswith($runtime)) | .value[] | select(.name | test("iPhone.* Pro$"))][0].udid // empty')
+            test -n "${SIMULATOR_UDID}"
+            export SIMULATOR_UDID
+          fi
+          xcodebuild -version
+          sh tools/verify.sh
       - uses: actions/upload-artifact@v7
-        if: failure() || cancelled()
+        if: always()
         with:
-          name: verify
-          path: build/verify
+          name: verify-${{ matrix.name }}
+          path: |
+            build/verify
+            build/*.log
       - name: README images exist
         run: |
           grep -oE '\]\([^)]+\.(png|jpg)\)' README.md | sed -E 's/^\]\(|\)$//g' | while read -r f; do test -f "$f" || { echo "README references missing image: $f"; exit 1; }; done
