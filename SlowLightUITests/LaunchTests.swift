@@ -45,6 +45,9 @@ import XCTest
         let allowed = answerCameraQuestion("Allow")
         XCTAssertTrue(allowed.staticTexts["The camera stopped"].waitForExistence(timeout: 5))
         XCTAssertTrue(allowed.buttons["Try the demo"].exists)
+        keepScreenshot("camera-failed")
+        allowed.buttons["Try again"].tap()
+        XCTAssertTrue(allowed.staticTexts["The camera stopped"].waitForExistence(timeout: 5))
     }
 
     func testComingBackFromTheBackgroundFillsAgain() {
@@ -59,7 +62,7 @@ import XCTest
     }
 
     func testTheInstructionsAreShownOnce() {
-        let camera = ["-capability", "lidar", "-camera", "granted", "-cameraFeed", "drawn"]
+        let camera = ["-capability", "lidar", "-camera", "granted", "-cameraFeed", "drawn", "-controls", "pinned"]
         let app = launch(camera + ["-fresh", "YES"])
         let card = app.staticTexts["Prop up your phone. Stand 4 metres away. Wave."]
         XCTAssertTrue(card.waitForExistence(timeout: 5))

@@ -1,19 +1,30 @@
+import Accessibility
 import AVFoundation
+import Metal
+import os
+import UIKit
 
 struct SystemServices: Sendable {
     var hasDepthCamera: @MainActor @Sendable () -> Bool
     var cameraPermission: @MainActor @Sendable () -> CameraPermission
     var askCamera: @Sendable () async -> Bool
-    var thermalState: @Sendable () -> ProcessInfo.ThermalState
+    var makeCamera: @MainActor @Sendable (_ queue: any MTLCommandQueue, _ smoothedDepth: Bool) throws -> any FrameSource
+    var thermalState: @MainActor @Sendable () -> ProcessInfo.ThermalState
+    var keepScreenOn: @MainActor @Sendable (Bool) -> Void
+    var beginBackgroundTask: @MainActor @Sendable (_ onExpiry: @escaping @MainActor @Sendable () -> Void) -> UIBackgroundTaskIdentifier
+    var endBackgroundTask: @MainActor @Sendable (UIBackgroundTaskIdentifier) -> Void
+    /// To people who use VoiceOver.
+    var announce: @MainActor @Sendable (String) -> Void
     var firstRunSeen: @Sendable () -> Bool
     var saveFirstRunSeen: @Sendable () -> Void
     var photos: PhotosSaver
     var clips: ClipFolder
     var startsInDemo = false
-    /// The drawn room stands in for the camera's pictures.
-    var cameraIsDrawn = false
-    var controlsPinned = false
+    /// Nil when the controls stay.
+    var controlsFadeAfter: Duration? = .seconds(3)
     var demoCamera = CameraPath.still
+    /// Seconds until time stands still in the drawn room.
+    var demoLastsFor = Double.infinity
     var tolerance = HitTolerance()
     var smoothedDepth = false
     var showsStats = false
@@ -30,7 +41,14 @@ struct SystemServices: Sendable {
             }
         },
         askCamera: { await AVCaptureDevice.requestAccess(for: .video) },
+        makeCamera: { queue, smoothedDepth in try ARKitSource(device: queue.device, smoothedDepth: smoothedDepth) },
         thermalState: { ProcessInfo.processInfo.thermalState },
+        keepScreenOn: { UIApplication.shared.isIdleTimerDisabled = $0 },
+        beginBackgroundTask: { onExpiry in
+            UIApplication.shared.beginBackgroundTask { MainActor.assumeIsolated { onExpiry() } }
+        },
+        endBackgroundTask: { UIApplication.shared.endBackgroundTask($0) },
+        announce: { AccessibilityNotification.Announcement($0).post() },
         firstRunSeen: { UserDefaults.standard.bool(forKey: firstRunKey) },
         saveFirstRunSeen: { UserDefaults.standard.set(true, forKey: firstRunKey) },
         photos: .photos,
@@ -41,9 +59,12 @@ struct SystemServices: Sendable {
     ///
     ///     -source demo                       -capability lidar|none
     ///     -camera granted|denied|undecided   -cameraFeed drawn
-    ///     -thermal serious|critical          -photos denied
-    ///     -controls pinned                   -fresh YES (forgets the first run and any waiting clip)
+    ///     -thermal serious|critical          -photos denied|failing (the first time)
+    ///     -controls pinned|<seconds until they fade>
+    ///     -fresh YES (forgets the first run and any waiting clip)
     ///     -pan <degrees a second>            -drift <metres a second> (the drawn room's camera, to and fro)
+    ///
+    ///     -freeze <seconds> (after which time stands still in the drawn room)
     ///
     /// These are for tuning on a phone, and do change what the app does:
     ///
@@ -52,8 +73,11 @@ struct SystemServices: Sendable {
     static func fromLaunchArguments(_ defaults: UserDefaults = .standard) -> SystemServices {
         var services = phone
         services.startsInDemo = defaults.string(forKey: "source") == "demo"
-        services.cameraIsDrawn = defaults.string(forKey: "cameraFeed") == "drawn"
-        services.controlsPinned = defaults.string(forKey: "controls") == "pinned"
+        switch defaults.string(forKey: "controls") {
+        case "pinned": services.controlsFadeAfter = nil
+        case let seconds?: services.controlsFadeAfter = Double(seconds).map { .seconds($0) } ?? services.controlsFadeAfter
+        case nil: break
+        }
         if let capability = defaults.string(forKey: "capability") {
             services.hasDepthCamera = { capability == "lidar" }
         }
@@ -68,8 +92,14 @@ struct SystemServices: Sendable {
         case "critical": services.thermalState = { .critical }
         default: break
         }
-        if defaults.string(forKey: "photos") == "denied" {
-            services.photos = PhotosSaver { _ in throw PhotosSaver.AccessDenied() }
+        switch defaults.string(forKey: "photos") {
+        case "denied": services.photos = PhotosSaver { _ in throw PhotosSaver.AccessDenied() } isAllowed: { false }
+        case "failing":
+            let isFirst = OSAllocatedUnfairLock(initialState: true)
+            services.photos = PhotosSaver { _ in
+                if isFirst.withLock({ value in defer { value = false }; return value }) { throw CocoaError(.fileWriteUnknown) }
+            }
+        default: break
         }
         func number(_ key: String) -> Double? { defaults.object(forKey: key).map { _ in defaults.double(forKey: key) } }
         switch (number("pan"), number("drift")) {
@@ -79,13 +109,20 @@ struct SystemServices: Sendable {
                 .pan(degreesPerSecond: pan ?? 0, facingForwardAt: 0), .drift(metresPerSecond: drift ?? 0, centredAt: 0)),
                 seconds: 2)
         }
+        services.demoLastsFor = number("freeze") ?? .infinity
+        // The drawn room stands in for the camera's pictures.
+        if defaults.string(forKey: "cameraFeed") == "drawn" {
+            services.makeCamera = { [path = services.demoCamera, lastsFor = services.demoLastsFor] queue, _ in
+                try SyntheticSource(queue: queue, clock: LiveClock(lastsFor: lastsFor), scene: .room, camera: path)
+            }
+        }
         services.tolerance.base = number("epsBase") ?? services.tolerance.base
         services.tolerance.gain = number("epsGain") ?? services.tolerance.gain
         services.smoothedDepth = defaults.bool(forKey: "smoothedDepth")
         services.showsStats = defaults.bool(forKey: "stats")
         if defaults.bool(forKey: "fresh") {
             defaults.removeObject(forKey: firstRunKey)
-            services.clips.waiting().forEach(services.clips.delete)
+            (services.clips.waiting() + services.clips.unfinished()).forEach(services.clips.delete)
         }
         return services
     }

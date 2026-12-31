@@ -66,8 +66,8 @@ extension GPUTests {
                 chroma: try gpu.texture(.rg8Unorm, width: 960, height: 720, chroma),
                 planarDepth: try gpu.texture(.r32Float, width: width, height: height, planar),
                 confidence: try gpu.texture(.r8Uint, width: width, height: height, confidence), keepAlive: [])
-            _ = ring.push(timestamp: 0, pose: frame.pose, intrinsics: intrinsics, colourScale: scale)
-            let slice = ring.push(timestamp: 1, pose: frame.pose, intrinsics: intrinsics, colourScale: scale)
+            _ = ring.push(timestamp: 0, pose: frame.pose!, intrinsics: intrinsics, colourScale: scale)
+            let slice = ring.push(timestamp: 1, pose: frame.pose!, intrinsics: intrinsics, colourScale: scale)
             #expect(slice.layer == 1)
             try gpu.run { try renderer.encodeIngest(frame, into: slice, ring: ring, $0) }
             return (ring, slice)

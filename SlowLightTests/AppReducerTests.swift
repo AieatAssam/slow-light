@@ -66,10 +66,18 @@ import Testing
         #expect(early.state == AppState() && early.effects.isEmpty)
     }
 
-    @Test func aFailureInTheBackgroundDoesNotRestartTheCamera() {
-        let result = play(launched(.granted), .sourceFailed("gone"), .enteredBackground, .enteredForeground(.granted))
-        #expect(result.state.stage == .blocked(.failed("gone")))
-        #expect(result.effects == [.run(.camera), .stopRecording, .stop])
+    @Test func aFailedCameraIsTriedOnceForEachReturn() {
+        let failed: [AppEvent] = [launched(.granted), .sourceFailed("gone")]
+        func effects(_ more: AppEvent...) -> [AppEffect] {
+            var state = AppState()
+            return (failed + more).flatMap { reduce(&state, $0) }
+        }
+        let start: [AppEffect] = [.run(.camera), .stopRecording, .stop]
+        // A system question that goes away also reports the foreground.
+        #expect(effects(.enteredForeground(.granted), .enteredForeground(.granted)) == start)
+        #expect(effects(.enteredBackground, .enteredForeground(.granted), .sourceFailed("gone"), .enteredForeground(.granted))
+            == start + start)
+        #expect(effects(.choseCamera(CameraAccess(hasDepthCamera: true, permission: .granted))) == start + [.run(.camera)])
     }
 
     @Test func anInterruptedCameraStaysAttachedSoItCanComeBack() {

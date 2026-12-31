@@ -11,7 +11,7 @@ Do them in order. Stop at the first of checks 1 to 4 that fails, because the lat
 
 | Switch | What it does |
 |---|---|
-| `-stats YES` | Shows frames a second, dropped frames, memory, heat, tracking and exposure lock, once a second |
+| `-stats YES` | Shows frames a second, dropped frames, memory, heat, tracking, exposure lock and the size of the stored colour, once a second |
 | `-epsBase 0.1` | Metres of slack for depth noise. 0.1 is the normal value |
 | `-epsGain 1.5` | Slack for the time between two frames. 1.5 is the normal value |
 | `-smoothedDepth YES` | Uses ARKit's depth averaged over time |
@@ -38,17 +38,23 @@ Prop the phone up, upright. Use `-stats YES`.
 ## Phase 2: the app
 
 6. **Exposure lock.** With `-stats YES`, start the app and hold still. "exposure free" becomes "exposure locked" within a few seconds, and the picture fills again once.
+   Start the app again over a dark desk, wait for "exposure locked", and prop the phone up facing a bright room. Within about 3 s it measures again,
+   and the picture fills once more. Pan slowly for a minute. It must not measure again.
+   While recording, turn to another part of the room and rest there. It measures again only after you stop.
    Then switch a lamp on. The picture gets brighter and stays so. Check again after 10 minutes. The brightness must not step or drift.
+   `configurableCaptureDeviceForPrimaryCamera` is nil without an ultra-wide camera, so exposure is never locked there (some iPads).
 7. **Interruption.** Let someone call you, or open Control Center, then go to the Home Screen and come back. The picture returns, fills from near to far, and exposure locks again.
    Then hold the speed slider halfway, and leave the app with another finger. When you come back the speed is where you held it, and the controls still fade.
 8. **Pulse.** Tap Pulse in a dim room. A bright shell runs from near to far. At 2.0 m/s it reaches a wall 4 m away after 4 s.
-9. **Recording.** Record 10 s and open Photos. The clip is upright, silent, smooth and 10 s long.
+9. **Recording.** Record 10 s and open Photos. The clip is upright, silent, smooth and 10 s long, and its edges are the edges of the screen.
 10. **Recording while leaving.** Start recording, and after 5 s go to the Home Screen. Come back. The clip is in Photos, or the app offers to save it.
+    Then record 10 s, press Stop in Xcode in the middle, and open the app from the Home Screen. All but the last second or so of the clip is saved or offered.
 11. **Photos refused, then allowed.** Delete the app, install it again, record, and refuse Photos. The clip is kept, with Share, Open Settings, Keep it for later and Delete offered.
-    Allow Photos in Settings. iOS may end the app. Open it, and the waiting clip can be saved.
+    Allow Photos in Settings. iOS may end the app. Open it, and the waiting clip is saved.
+    If iOS does not end the app, the clip is saved when you come back to it.
 12. **Camera refused, then allowed.** Delete and install again, and refuse the camera. The app offers the demo and Settings. Allow it, and the live view starts.
 13. **Ten minutes.** With `-stats YES` and the phone unplugged, run at 1.0 m/s for 10 minutes, 2 of them recording. It stays near 30 fps, and memory stays under 400 MB.
-14. **Heat.** Note what the stats line says about heat during check 13. Colour may get softer when it says "serious". At "critical" the app pauses, says so, and comes back
+14. **Heat.** Note what the stats line says about heat during check 13. When it says "serious", the line also says "colour half", and the picture gets softer. At "critical" the app pauses, says so, and comes back
     when the phone has cooled. `-thermal critical` shows that screen without the heat.
 
 ## Phase 3: in the hand
@@ -59,15 +65,20 @@ Prop the phone up, upright. Use `-stats YES`.
     An outline a few pixels off, or a hair-thin line of the wrong background, is a known limit of the depth picture. A second chair edge is not.
     If edges are doubled in check 16 but not in 15, note the distance of the chair. If both are doubled, compare `-smoothedDepth YES`.
 17. **Too fast.** Turn quickly. "Move more slowly for a fuller picture" appears, and goes away 1.5 s after you slow down.
-    If it comes up in check 15, the limit in `TrackingGate.swift` is too low.
-18. **Lost tracking.** Cover the camera with a hand for 2 s, or point it at a blank wall. "Hold steady while your iPhone finds its place" appears and the
+    Then step sideways at about 0.2 m a second. It appears again.
+    If it comes up in check 15 or 16, the limit in `TrackingGate.swift` is too low.
+18. **Lost tracking.** Hold the phone in your hand and cover the camera for 2 s. "Hold steady while your iPhone finds its place" appears and the
     picture stands still. Uncover it. The picture fills again. Do it once with a pulse running, which ends, and once while recording, which goes on.
-    Note whether a blank wall keeps the message up for more than a few seconds.
+19. **A plain wall.** With `-stats YES`, prop the phone up before a blank wall so that the line says "tracking limited". The picture still fills, at about 30 fps,
+    without the message, exposure locks, and a clip can be recorded. Wave in front of the wall. Now pick the phone up. The message appears until ARKit finds its place.
+    If the picture stops while the phone stands still, for example when somebody walks past, raise `mostTurning` or `mostAcceleration` in `Stillness.swift`.
+    Tap Record. The picture must not go dark. If it does, raise `mostAcceleration`.
+    If it smears while you turn the phone very slowly at the wall, lower `mostTurning`.
 
 ## Phase 4: release
 
-19. **VoiceOver.** Turn it on and swipe through every screen, the first run too. Each control says its name and value, swiping up and down on the
+20. **VoiceOver.** Turn it on and swipe through every screen, the first run too. Each control says its name and value, swiping up and down on the
     speed changes it, and messages such as "Saved to Photos" are read out.
-20. **Reduce Motion and larger text.** Turn on each in Settings. The pulse becomes a wide soft band. No text is cut off.
-21. **Icon.** On the Home Screen, touch and hold, choose Edit > Customise, and look at Dark, Clear and Tinted. The icon stays readable.
-22. **Name.** In App Store Connect, check that "Slow Light" is free.
+21. **Reduce Motion and larger text.** Turn on each in Settings. The pulse becomes a wide soft band. No text is cut off.
+22. **Icon.** On the Home Screen, touch and hold, choose Edit > Customise, and look at Dark, Clear and Tinted. The icon stays readable.
+23. **Name.** In App Store Connect, check that "Slow Light" is free.

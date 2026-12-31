@@ -1,12 +1,26 @@
 import AVFoundation
 import CoreVideo
 import Metal
+import os
 import Testing
 @testable import SlowLight
 
 /// A blue wall with a red square in the upper left of the upright picture.
 private let marked = plainScene { _ in
     [backdrop(2, blue), .box(SIMD3(-0.18, 1.62, -1.05), SIMD3(0.16, 0.16, 0.05), red, SurfaceUnlit)]
+}
+
+final class Counter: Sendable {
+    private let calls = OSAllocatedUnfairLock(initialState: 0)
+    var count: Int { calls.withLock { $0 } }
+    func add() { calls.withLock { $0 += 1 } }
+}
+
+func picture(_ format: OSType = kCVPixelFormatType_32BGRA) -> CVPixelBuffer {
+    var buffer: CVPixelBuffer?
+    CVPixelBufferCreate(
+        nil, 1080, 1920, format, [kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any]] as CFDictionary, &buffer)
+    return buffer!
 }
 
 private func temporaryClip() -> URL {
@@ -114,15 +128,54 @@ extension GPUTests {
             defer { try? FileManager.default.removeItem(at: folder.directory) }
             let run = try EngineRun(scene: marked)
             let recorder = VideoRecorder()
-            _ = try await recorder.start(writing: folder.startClip(), size: size)
+            let neverFed = try folder.startClip()
+            _ = try await recorder.start(writing: neverFed, size: size)
             try run.engine.beginRecording(into: await recorder.start(writing: folder.startClip(), size: size), size: size)
             try await run.play(frames(0...1))
             await run.engine.endRecording()
             let result = try await recorder.finish()
-            #expect(result.framesWritten >= 25)
+            #expect(result.framesWritten >= 25 && result.url != neverFed)
             let asset = AVURLAsset(url: result.url)
             #expect(try await asset.load(.isPlayable))
             #expect(abs(try await asset.load(.duration).seconds - result.duration) < 0.05)
+        }
+
+        /// `append` accepts a picture the encoder cannot use, and the writer fails some frames later, as on a full disk.
+        @Test func aWriterThatFailsSaysSoOnceAndLeavesWhatItHas() async throws {
+            let url = temporaryClip()
+            defer { try? FileManager.default.removeItem(at: url) }
+            let failures = Counter()
+            let recorder = VideoRecorder()
+            let inlet = try await recorder.start(writing: url, size: size) { failures.add() }
+            for frame in 0..<90 {
+                inlet.frames.yield(VideoFrame(pixelBuffer: picture(), timestamp: Double(frame) / 30))
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(failures.count == 0)
+            inlet.frames.yield(VideoFrame(pixelBuffer: picture(kCVPixelFormatType_16Gray), timestamp: 3))
+            try await Task.sleep(for: .milliseconds(500))
+            for frame in 100..<120 {
+                inlet.frames.yield(VideoFrame(pixelBuffer: picture(), timestamp: Double(frame) / 30))
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(failures.count == 1)
+            await #expect(throws: VideoRecorder.Failure.self) { try await recorder.finish() }
+            let folder = ClipFolder(directory: url.deletingLastPathComponent())
+            #expect(try await folder.isPlayable(url))
+            #expect(try await AVURLAsset(url: url).load(.duration).seconds >= 2)
+        }
+
+        @Test func aPictureThatComesLateIsLeftOut() async throws {
+            let url = temporaryClip()
+            defer { try? FileManager.default.removeItem(at: url) }
+            let recorder = VideoRecorder(), failures = Counter()
+            let inlet = try await recorder.start(writing: url, size: size) { failures.add() }
+            for time in [0, 0.033, 0.02, 0.033, 0.066, 0.1] {
+                inlet.frames.yield(VideoFrame(pixelBuffer: picture(), timestamp: time))
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            #expect(try await recorder.finish().framesWritten == 4)
+            #expect(failures.count == 0)
         }
 
         @Test func aRecordingWithoutFramesFailsAndLeavesNoFile() async throws {
@@ -137,19 +190,34 @@ extension GPUTests {
 }
 
 @Suite struct ClipFolderTests {
-    @Test func onlyCompleteClipsWaitForTheNextLaunch() throws {
-        let folder = ClipFolder(directory: .temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory))
+    private let folder = ClipFolder(
+        directory: .temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory))
+
+    @Test func aClipWaitsOnceItIsKept() throws {
         defer { try? FileManager.default.removeItem(at: folder.directory) }
+        #expect(folder.waiting().isEmpty && folder.unfinished().isEmpty)
+        let clip = try folder.startClip()
+        try Data([1]).write(to: clip)
         #expect(folder.waiting().isEmpty)
-        try Data([1]).write(to: folder.startClip())
-        #expect(folder.waiting().isEmpty)
-        let kept = try folder.keep(folder.directory.appending(path: "unfinished.mov"), now: Date(timeIntervalSince1970: 0))
+        #expect(folder.unfinished().map(\.lastPathComponent) == [clip.lastPathComponent])
+        let kept = try folder.keep(clip)
+        #expect(folder.unfinished().isEmpty)
         #expect(folder.waiting().map(\.lastPathComponent) == [kept.lastPathComponent])
-        try Data([2]).write(to: folder.startClip())
-        folder.discardUnfinished()
-        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.directory.path) == [kept.lastPathComponent])
-        #expect(try Data(contentsOf: kept) == Data([1]))
         folder.delete(kept)
         #expect(folder.waiting().isEmpty)
+    }
+
+    /// The hour that comes twice when summer time ends gives two clips one name.
+    @Test func noClipTakesThePlaceOfAnother() throws {
+        defer { try? FileManager.default.removeItem(at: folder.directory) }
+        let now = Date(timeIntervalSince1970: 0)
+        for byte in 1...11 {
+            let clip = try folder.startClip(now: now)
+            try Data([UInt8(byte)]).write(to: clip)
+            if byte > 9 { try Data([UInt8(byte + 100)]).write(to: folder.startClip(now: now)) }
+            _ = try folder.keep(clip)
+        }
+        #expect(try folder.waiting().map { try Data(contentsOf: $0)[0] } == Array(1...11), "oldest first")
+        #expect(try folder.unfinished().map { try Data(contentsOf: $0)[0] } == [110, 111])
     }
 }

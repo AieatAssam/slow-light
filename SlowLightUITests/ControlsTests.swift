@@ -85,12 +85,13 @@ import XCTest
 
     func testAClipIsRecordedAndSavedToPhotos() {
         XCUIApplication().resetAuthorizationStatus(for: .photos)
-        let app = launch("-source", "demo", "-fresh", "YES")
+        // Pinned controls would hide a fade during the recording. Three seconds are too few for a slow machine to reach Record.
+        let app = launch("-source", "demo", "-controls", "10", "-fresh", "YES")
         app.buttons["Record"].tap()
         let stop = app.buttons["Stop recording"]
         XCTAssertTrue(stop.waitForExistence(timeout: 5))
         // Longer than the controls stay up otherwise.
-        Thread.sleep(forTimeInterval: 5)
+        Thread.sleep(forTimeInterval: 12)
         XCTAssertTrue(stop.isHittable)
         keepScreenshot("recording")
         stop.tap()
@@ -117,6 +118,41 @@ import XCTest
         XCTAssertTrue(notSaved.waitForExistence(timeout: 5))
         again.buttons["Delete the clip"].tap()
         XCTAssertTrue(again.buttons["Record"].waitForExistence(timeout: 2))
+    }
+
+    func testAClipCutOffByTheEndOfTheAppReachesPhotos() {
+        XCUIApplication().resetAuthorizationStatus(for: .photos)
+        let app = launchDemo()
+        app.buttons["Record"].tap()
+        XCTAssertTrue(app.buttons["Stop recording"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 4)
+        app.terminate()
+        _ = launch("-source", "demo", "-controls", "pinned")
+        answerSystemQuestion("Allow")
+        XCTAssertTrue(app.staticTexts["Saved to Photos"].waitForExistence(timeout: 10))
+        keepScreenshot("cut-off-clip-saved")
+    }
+
+    func testAKeptClipIsOfferedAgainOnReturn() {
+        let app = launchDemo("-photos", "denied")
+        recordAClip(app)
+        app.buttons["Keep it for later"].tap()
+        XCTAssertTrue(app.buttons["Record"].waitForExistence(timeout: 3))
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Your clip is not in Photos yet"].waitForExistence(timeout: 8))
+        keepScreenshot("offered-again")
+        app.buttons["Delete the clip"].tap()
+        XCTAssertTrue(app.buttons["Record"].waitForExistence(timeout: 3))
+    }
+
+    func testAClipPhotosFailedToSaveCanBeTriedAgain() {
+        let app = launchDemo("-photos", "failing")
+        recordAClip(app)
+        keepScreenshot("photos-failed")
+        app.buttons["Try again"].tap()
+        XCTAssertTrue(app.staticTexts["Saved to Photos"].waitForExistence(timeout: 5))
     }
 
     private func recordAClip(_ app: XCUIApplication) {

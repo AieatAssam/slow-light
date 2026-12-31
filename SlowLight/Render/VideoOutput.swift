@@ -11,6 +11,13 @@ import Metal
 
     private static let mostBuffers = 6
 
+    /// The part of the room that the screen shows. The encoder needs even sizes.
+    static func size(showing view: CGSize?) -> CGSize {
+        let height = 1920.0
+        guard let view, view.width > 0, view.height > 0 else { return CGSize(width: 1080, height: height) }
+        return CGSize(width: (height * view.width / view.height / 2).rounded() * 2, height: height)
+    }
+
     let inlet: RecordingInlet
     private let pool: CVPixelBufferPool
     private let cache: CVMetalTextureCache

@@ -4,6 +4,7 @@ struct UnsavedClipPanel: View {
     let clip: URL
     let reason: UnsavedReason
     let othersWaiting: Int
+    let retry: () -> Void
     let keep: () -> Void
     let delete: () -> Void
     @State private var fullHeight = CGFloat.infinity
@@ -33,13 +34,20 @@ struct UnsavedClipPanel: View {
 
     private var buttons: some View {
         VStack(spacing: 8) {
-            ShareLink(item: clip) { Text("Share the clip").frame(maxWidth: .infinity) }
-                .buttonStyle(MainButtonStyle())
-            if reason == .photosDenied { SettingsButton().buttonStyle(PlainButtonStyle()) }
+            switch reason {
+            case .photosDenied:
+                share.buttonStyle(MainButtonStyle())
+                SettingsButton().buttonStyle(PlainButtonStyle())
+            case .photosFailed:
+                Button(action: retry) { Text("Try again").frame(maxWidth: .infinity) }.buttonStyle(MainButtonStyle())
+                share.buttonStyle(PlainButtonStyle())
+            }
             Button("Keep it for later", action: keep).buttonStyle(PlainButtonStyle())
             Button("Delete the clip", role: .destructive, action: delete).buttonStyle(PlainButtonStyle())
         }
     }
+
+    private var share: some View { ShareLink(item: clip) { Text("Share the clip").frame(maxWidth: .infinity) } }
 
     /// Without it, the next clip's panel would look as if the button had done nothing.
     private var others: String {
@@ -53,7 +61,7 @@ struct UnsavedClipPanel: View {
     private var explanation: String {
         switch reason {
         case .photosDenied: "Allow Slow Light to add to Photos in Settings, or share the clip somewhere else."
-        case .photosFailed: "Photos could not save it. Share it somewhere else."
+        case .photosFailed: "Photos could not save it. Try again, or share it somewhere else."
         }
     }
 }

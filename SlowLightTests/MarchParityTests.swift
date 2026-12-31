@@ -130,7 +130,7 @@ extension GPUTests {
                     return
                 }
                 let slice = ring.push(
-                    timestamp: frame.timestamp, pose: frame.pose, intrinsics: frame.intrinsics, colourScale: .full)
+                    timestamp: frame.timestamp, pose: frame.pose!, intrinsics: frame.intrinsics, colourScale: .full)
                 do {
                     try gpu.run { try renderer.encodeIngest(frame, into: slice, ring: ring, $0) }
                 } catch { Issue.record(error) }
@@ -185,6 +185,32 @@ extension GPUTests {
             if Self.casesRun == HistoryCase.all.count {
                 for speed in Self.speeds { #expect(Self.sweptPixels[speed, default: 0] >= 200, "c \(speed)") }
             }
+        }
+
+        /// The comparison above allows one slice of difference, for depths that lie on a limit. Here none does.
+        @Test func whereSomethingWentAwayTheSliceJustAfterIsShown() throws {
+            let (gpu, ring, renderer) = try fixture()
+            ring.clear()
+            let clock = ScriptedClock(), halfAFrame = 0.5 / 30, left = 52.0 / 30 + halfAFrame
+            let source = try SyntheticSource(queue: gpu.queue, clock: clock, scene: plainScene { time in
+                [backdrop(4, blue)] + (time < left ? [backdrop(1, red)] : [])
+            }, camera: .still)
+            source.start { event in
+                guard case .frame(let frame) = event else { return }
+                let slice = ring.push(
+                    timestamp: frame.timestamp, pose: frame.pose!, intrinsics: frame.intrinsics, colourScale: .full)
+                do {
+                    try gpu.run { try renderer.encodeIngest(frame, into: slice, ring: ring, $0) }
+                } catch { Issue.record(error) }
+            }
+            clock.play(frames(0...3))
+            let plan = try #require(MarchPlan(newestFirst: ring.newestFirst, speed: .finite(2)))
+            let after = try #require(plan.rows.lastIndex { $0.slice.timestamp > left })
+            var output: (any MTLBuffer)?
+            try gpu.run { output = try renderer.encodeMarch(plan, ring: ring, slot: 0, $0) }
+            let texels = UnsafeRawBufferPointer(start: try #require(output).contents(), count: DepthGrid.count * 8)
+                .bindMemory(to: MarchTexel.self)
+            #expect(texels.allSatisfy { MarchOutcome($0) == .swept(after) && $0.distance > 3.5 })
         }
 
         private func movingTexels(_ slices: [SliceRecord]) -> [[Bool]] {

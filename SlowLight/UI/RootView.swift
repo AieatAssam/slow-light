@@ -26,7 +26,8 @@ struct RootView: View {
                     if showsPicture { Spacer(minLength: 0) } else { fullMessage }
                     UnsavedClipPanel(
                         clip: clip, reason: reason, othersWaiting: model.waitingClips.count,
-                        keep: { model.send(.keptForLater) }, delete: { model.send(RecordingEvent.dismissed) }
+                        retry: { model.send(.retry) }, keep: { model.send(.keptForLater) },
+                        delete: { model.send(RecordingEvent.dismissed) }
                     )
                     .background { barBackground }
                     // At the largest text there is room for one of the two. The message is back once the clip is dealt with.
@@ -54,25 +55,14 @@ struct RootView: View {
         }
         .task(id: Hold(isHeld: controlsHeld, touches: touches)) {
             withAnimation(.easeOut(duration: 0.15)) { controlsShown = true }
-            guard !controlsHeld, (try? await Task.sleep(for: .seconds(3))) != nil else { return }
+            guard !controlsHeld, let wait = model.controlsFadeAfter, (try? await Task.sleep(for: wait)) != nil else { return }
             withAnimation(.easeIn(duration: 0.4)) { controlsShown = false }
-        }
-        .task(id: model.recording) {
-            switch model.recording {
-            case .saved: announce("Saved to Photos")
-            case .failed(let reason): announce(reason)
-            case .unsaved:
-                announce("Your clip is not in Photos yet")
-                return
-            default: return
-            }
-            if (try? await Task.sleep(for: .seconds(3))) != nil { model.send(RecordingEvent.dismissed) }
         }
         .onChange(of: isFilling) { _, filling in
             if filling {
-                announce("Waiting for light from 5 metres")
+                model.announce("Waiting for light from 5 metres")
             } else if model.screen == .running {
-                announce("Light from 5 metres has arrived")
+                model.announce("Light from 5 metres has arrived")
             }
         }
     }
@@ -83,7 +73,7 @@ struct RootView: View {
     }
 
     private var controlsHeld: Bool {
-        model.controlsPinned || voiceOver || switchControl || dragging || model.recording != .idle || !showsPicture
+        voiceOver || switchControl || dragging || model.recording != .idle || !showsPicture
     }
 
     private var showsPicture: Bool {
@@ -109,7 +99,7 @@ struct RootView: View {
     @ViewBuilder private var message: some View {
         switch model.screen {
         case .launching, .paused(.background): Color.black.ignoresSafeArea()
-        case .blocked(let reason): BlockedView(reason: reason) { model.send(.choseDemo) }
+        case .blocked(let reason): BlockedView(reason: reason, retry: model.chooseCamera) { model.send(.choseDemo) }
         case .paused(let reason): PauseView(reason: reason)
         case .firstRun:
             FirstRunCard(start: { model.send(.dismissedFirstRun) }, startDemo: { model.send(.choseDemo) })
@@ -168,6 +158,4 @@ struct RootView: View {
     private var barBackground: some View {
         Rectangle().fill(Shade(opacity: 0.6)).background(.ultraThinMaterial).ignoresSafeArea()
     }
-
-    private func announce(_ words: String) { AccessibilityNotification.Announcement(words).post() }
 }

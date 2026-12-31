@@ -12,7 +12,8 @@ Must match the build you choose, e.g. build 2026.12.31 (26123101) needs:
 The pictures below show Demo mode. After a visual change, run `tools/store_shots.sh` to take them again. Take camera pictures on a LiDAR iPhone as well and put them first, as [../README.md](../README.md#taking-the-pictures) explains. Upload the rest in filename order.
 - **iPhone with Dynamic Island (medium display):** `screenshots/iphone-6.3`, 1206 × 2622. Required.
 - **iPhone with Dynamic Island (large display):** `screenshots/iphone-6.9`, 1320 × 2868. Optional, if you add that size in Media Manager.
-- **iPad, iPhone Duo and Apple Watch:** leave empty. The app is made for iPhone, has no Watch app, and hasn't been tested on the iPhone Duo.
+- **iPad and Apple Watch:** leave empty. The app is made for iPhone and has no Watch app.
+- **iPhone Duo:** leave empty for now, because the app hasn't been tested on it. From April 2027 Apple [requires these screenshots](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/) for any app built with the iOS 27.1 SDK or later. In portrait they are 1398 × 2034 for the outer display and 2007 × 2853 for the inner one.
 
 ## Header and search results images
 Optional. Leave them empty for the first version.
@@ -90,7 +91,7 @@ To test the live view: prop up the iPhone, allow camera access, stand about 4 me
 
 A still room looks normal. Tap "Pulse" to see a flash cross the room, or tap "Delay map" to see how old each part of the picture is.
 
-The app has no networking code. The camera picture is processed on the device and is not stored unless you record a clip. Photos access is add-only and is asked for the first time a recorded clip is saved. If it is declined, the clip stays in the app until the user deletes it or allows access, and the app offers it again at each launch. It can be shared from there. Clips have no sound, and the microphone is never used.
+The app has no networking code. The camera picture is processed on the device and is not stored unless you record a clip. Photos access is add-only and is asked for the first time a recorded clip is saved. If it is declined, the clip stays in the app until the user deletes it or allows access, and the app offers it again each time it is opened. It can be shared from there. Clips have no sound, and the microphone is never used.
 ```
 
 ## Release

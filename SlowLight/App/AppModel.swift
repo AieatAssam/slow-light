@@ -6,7 +6,7 @@ import UIKit
     private(set) var state = AppState()
     private(set) var recording = RecordingState.idle
     private(set) var readout = EngineReadout()
-    /// Clips from earlier launches that have not been offered yet, oldest first.
+    /// Clips from earlier recordings that have not been offered since the app was opened.
     private(set) var waitingClips: [URL] = []
     var speed = SpeedOfLight.standard { didSet { engine.settings.speed = speed } }
     var delayMap = false { didSet { engine.settings.delayMap = delayMap } }
@@ -15,20 +15,22 @@ import UIKit
     @ObservationIgnored private let services: SystemServices
     @ObservationIgnored private let queue: any MTLCommandQueue
     @ObservationIgnored private let engine: Engine
-    @ObservationIgnored private let recorder = VideoRecorder()
+    @ObservationIgnored private let recorder: VideoRecorder
+    /// The file of the latest recording.
+    @ObservationIgnored private var unfinishedClip: URL?
+    @ObservationIgnored private var resultTimer: Task<Void, Never>?
     @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
-
-    private static let videoSize = CGSize(width: 1080, height: 1920)
 
     var screen: Screen { SlowLight.screen(state, readout, speed) }
     var hasDepthCamera: Bool { services.hasDepthCamera() }
-    var controlsPinned: Bool { services.controlsPinned }
+    var controlsFadeAfter: Duration? { services.controlsFadeAfter }
     var stats: EngineStats { engine.stats }
 
-    init(services: SystemServices) throws {
+    init(services: SystemServices, recorder: VideoRecorder = VideoRecorder()) throws {
         guard let queue = MTLCreateSystemDefaultDevice()?.makeCommandQueue() else { throw RenderError.outOfResources }
         self.services = services
         self.queue = queue
+        self.recorder = recorder
         engine = try Engine(queue: queue)
         engine.settings.speed = speed
         engine.settings.tolerance = services.tolerance
@@ -41,6 +43,8 @@ import UIKit
             case .frame, .trackingLimited, .exposureLocked: break
             }
         }
+        // The phone reports changes only to an app that has read the state before it registers.
+        _ = services.thermalState()
         NotificationCenter.default.addObserver(
             forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -54,9 +58,32 @@ import UIKit
         guard state.stage == .launching else { return }
         checkThermalState()
         send(services.startsInDemo ? .choseDemo : .launched(cameraAccess, firstRunSeen: services.firstRunSeen()))
-        services.clips.discardUnfinished()
         waitingClips = services.clips.waiting()
         offerNextClip()
+        // Listed now, before a new recording can add its own.
+        let cutOff = services.clips.unfinished()
+        Task {
+            for clip in cutOff {
+                if let kept = await recover(clip), isNew(kept) { waitingClips.append(kept) }
+                offerNextClip()
+            }
+        }
+    }
+
+    /// By name, because the system spells one folder in two ways.
+    private func isNew(_ clip: URL) -> Bool {
+        !(waitingClips + [recording.clip].compactMap(\.self)).contains { $0.lastPathComponent == clip.lastPathComponent }
+    }
+
+    /// Keeps what can be played of a recording that was cut off, and deletes it if nothing can. A file that cannot be read
+    /// or renamed now stays for the next launch.
+    private func recover(_ clip: URL) async -> URL? {
+        guard let isPlayable = try? await services.clips.isPlayable(clip) else { return nil }
+        guard isPlayable else {
+            services.clips.delete(clip)
+            return nil
+        }
+        return try? services.clips.keep(clip)
     }
 
     private func offerNextClip() {
@@ -65,11 +92,19 @@ import UIKit
     }
 
     func enterForeground() {
+        let wasAway = state.pauses.contains(.background)
         checkThermalState()
         send(.enteredForeground(services.cameraPermission()))
+        // Also called when a system question goes away.
+        guard wasAway else { return }
+        waitingClips += services.clips.waiting().filter(isNew)
+        // Trying again in vain would close a share sheet that is still open.
+        if services.photos.isAllowed() { send(.cameBackToApp) } else { offerNextClip() }
     }
 
     func chooseCamera() { send(.choseCamera(cameraAccess)) }
+
+    func announce(_ words: String) { services.announce(words) }
 
     func firePulse() { engine.firePulse() }
 
@@ -78,14 +113,32 @@ import UIKit
         engine.settings.colourScale = state.colourScale
         if screen == .firstRun { speed = .standard }
         // The phone is propped up and nobody touches it.
-        UIApplication.shared.isIdleTimerDisabled = state.running != nil
+        services.keepScreenOn(state.running != nil)
     }
 
     func send(_ event: RecordingEvent) {
+        let before = recording
         let effects = reduce(&recording, event)
+        if recording != before { sayResult() }
         keepRunningInBackground(recording.isWorking)
         for effect in effects { perform(effect) }
         offerNextClip()
+    }
+
+    /// Here and not in the view, because SwiftUI drops a change that follows another within one frame.
+    private func sayResult() {
+        resultTimer?.cancel()
+        switch recording {
+        case .saved: announce("Saved to Photos")
+        case .failed(let reason): announce(reason)
+        case .unsaved:
+            announce("Your clip is not in Photos yet")
+            return
+        default: return
+        }
+        resultTimer = Task { [weak self] in
+            if (try? await Task.sleep(for: .seconds(3))) != nil { self?.send(RecordingEvent.dismissed) }
+        }
     }
 
     private var cameraAccess: CameraAccess {
@@ -119,13 +172,18 @@ import UIKit
             let stop: @Sendable () -> Void = { [weak self] in
                 Task { @MainActor in self?.send(.stop) }
             }
+            unfinishedClip = nil
             Task {
                 do {
-                    let inlet = try await recorder.start(
-                        writing: services.clips.startClip(), size: Self.videoSize, onFailure: stop)
-                    try engine.beginRecording(into: inlet, size: Self.videoSize)
+                    let size = VideoOutput.size(showing: engine.viewSize)
+                    let clip = try services.clips.startClip()
+                    unfinishedClip = clip
+                    let inlet = try await recorder.start(writing: clip, size: size, onFailure: stop)
+                    try engine.beginRecording(into: inlet, size: size)
                     send(.started(at: .now))
                 } catch {
+                    _ = try? await recorder.finish()
+                    if let unfinishedClip { services.clips.delete(unfinishedClip) }
                     send(.failed(error.localizedDescription))
                 }
             }
@@ -135,7 +193,11 @@ import UIKit
                 do {
                     send(.finished(try services.clips.keep(await recorder.finish().url)))
                 } catch {
-                    send(.failed(error.localizedDescription))
+                    if let unfinishedClip, let kept = await recover(unfinishedClip) {
+                        send(.finished(kept))
+                    } else {
+                        send(.failed(error.localizedDescription))
+                    }
                 }
             }
         case .save(let clip):
@@ -157,19 +219,18 @@ import UIKit
     /// Leaving the app ends a recording, and the clip still has to be written and saved.
     private func keepRunningInBackground(_ needed: Bool) {
         if needed, backgroundTask == .invalid {
-            backgroundTask = UIApplication.shared.beginBackgroundTask { [weak self] in
-                MainActor.assumeIsolated { self?.keepRunningInBackground(false) }
-            }
+            backgroundTask = services.beginBackgroundTask { [weak self] in self?.keepRunningInBackground(false) }
         } else if !needed, backgroundTask != .invalid {
-            UIApplication.shared.endBackgroundTask(backgroundTask)
+            services.endBackgroundTask(backgroundTask)
             backgroundTask = .invalid
         }
     }
 
     private func makeSource(_ kind: SourceKind) throws -> any FrameSource {
         switch kind {
-        case .camera where !services.cameraIsDrawn: try ARKitSource(device: queue.device, smoothedDepth: services.smoothedDepth)
-        default: try SyntheticSource(queue: queue, clock: LiveClock(), scene: .room, camera: services.demoCamera)
+        case .camera: try services.makeCamera(queue, services.smoothedDepth)
+        case .demo: try SyntheticSource(
+            queue: queue, clock: LiveClock(lastsFor: services.demoLastsFor), scene: .room, camera: services.demoCamera)
         }
     }
 }

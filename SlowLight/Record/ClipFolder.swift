@@ -1,4 +1,4 @@
-import Foundation
+import AVFoundation
 
 /// Where clips wait until they are in Photos. iOS ends the app when its Photos access changes in Settings, so a clip that
 /// was refused must be found again at the next launch.
@@ -7,34 +7,59 @@ struct ClipFolder: Sendable {
 
     static let app = ClipFolder(directory: .applicationSupportDirectory.appending(path: "Clips", directoryHint: .isDirectory))
 
-    private var unfinished: URL { directory.appending(path: "unfinished.mov") }
+    private static let unfinished = "Unfinished", finished = "Slow Light"
 
-    func startClip() throws -> URL {
+    /// A new file for each recording, so that a new one never touches what is left of another.
+    func startClip(now: Date = .now) throws -> URL {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        discardUnfinished()
-        return unfinished
-    }
-
-    /// Deletes what is left of a recording that the end of the app cut off. It cannot be played.
-    func discardUnfinished() { delete(unfinished) }
-
-    /// Gives a complete clip its own name, so that `waiting` finds it.
-    func keep(_ clip: URL, now: Date = .now) throws -> URL {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        let kept = directory.appending(path: "Slow Light \(formatter.string(from: now)).mov")
-        delete(kept)
+        return free("\(Self.unfinished) \(formatter.string(from: now))")
+    }
+
+    /// Gives a playable clip its own name, so that `waiting` finds it.
+    func keep(_ clip: URL) throws -> URL {
+        let kept = free(name(clip).replacing(Self.unfinished, with: Self.finished))
         try FileManager.default.moveItem(at: clip, to: kept)
         return kept
     }
 
-    /// Complete clips, oldest first.
-    func waiting() -> [URL] {
-        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        return files.filter { $0.pathExtension == "mov" && $0.lastPathComponent != unfinished.lastPathComponent }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    /// The end of the app, or a full disk, can cut a recording off. The seconds before that can be played.
+    /// Throws when the file cannot be read now, which says nothing about what is in it.
+    func isPlayable(_ clip: URL) async throws -> Bool {
+        do {
+            let (playable, length) = try await AVURLAsset(url: clip).load(.isPlayable, .duration)
+            return playable && length > .zero
+        } catch AVError.fileFailedToParse, AVError.fileFormatNotRecognized {
+            return false
+        }
     }
 
+    /// Clips that are complete, oldest first.
+    func waiting() -> [URL] { clips(areUnfinished: false) }
+
+    /// The clip being recorded, and what is left of recordings that were cut off.
+    func unfinished() -> [URL] { clips(areUnfinished: true) }
+
     func delete(_ clip: URL) { try? FileManager.default.removeItem(at: clip) }
+
+    private func free(_ name: String) -> URL {
+        var clip = file(name), number = 1
+        while FileManager.default.fileExists(atPath: clip.path) {
+            number += 1
+            clip = file("\(name) \(number)")
+        }
+        return clip
+    }
+
+    private func file(_ name: String) -> URL { directory.appending(path: "\(name).mov") }
+
+    private func clips(areUnfinished: Bool) -> [URL] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "mov" && $0.lastPathComponent.hasPrefix(Self.unfinished) == areUnfinished }
+            .sorted { name($0).compare(name($1), options: .numeric) == .orderedAscending }
+    }
+
+    private func name(_ clip: URL) -> String { clip.deletingPathExtension().lastPathComponent }
 }

@@ -30,13 +30,15 @@ Use a simulator that no other agent is using. The app has one bundle ID, so two 
 | Argument | Effect |
 |---|---|
 | `-source demo` | Opens in the demo room |
-| `-controls pinned` | Stops the controls from fading after 3 seconds |
+| `-controls pinned` | Stops the controls from fading after 3 seconds. A number, as in `-controls 10`, makes them wait that many seconds |
 | `-fresh YES` | Forgets the first run and deletes waiting clips |
+| `-freeze 1` | Stops time in the drawn room after so many seconds, for a check that needs it to stand still |
 | `-capability lidar`, `-capability none` | Says whether the phone has a depth camera |
 | `-camera granted`, `denied` or `undecided` | Stands in for the camera permission |
 | `-cameraFeed drawn` | Lets the drawn room stand in for camera pictures |
 | `-thermal serious`, `-thermal critical` | Stands in for a hot phone |
 | `-photos denied` | Refuses access to Photos |
+| `-photos failing` | Lets Photos fail the first time |
 
 `SlowLight/App/SystemServices.swift` holds the full list.
 
@@ -61,7 +63,7 @@ The command launches the app itself, with the arguments in the test. It runs the
 | Control | How a test finds it |
 |---|---|
 | Speed slider | identifier `speed`. Its value reads "2 metres per second" |
-| Buttons | `Pulse`, `Delay map`, `Record`, `Stop recording`, `Demo`, `Camera`, `Start`, `Try the demo`, `Open Settings`, `Share the clip`, `Delete the clip` |
+| Buttons | `Pulse`, `Delay map`, `Record`, `Stop recording`, `Demo`, `Camera`, `Start`, `Try the demo`, `Try again`, `Open Settings`, `Share the clip`, `Keep it for later`, `Delete the clip` |
 | Countdown | static text `countdown`, only while the picture fills |
 | Delay map key | identifier `legend` |
 | Picture | identifier `picture` |

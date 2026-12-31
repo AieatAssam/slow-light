@@ -27,6 +27,22 @@ import Testing
     }
 }
 
+@Suite @MainActor struct VideoSizeTests {
+    /// iPhone 17, iPhone SE, and the inner screen of the iPhone Duo.
+    @Test(arguments: [(1206.0, 2622.0), (750, 1334), (2007, 2853)]) func aClipShowsWhatTheScreenShows(width: Double, height: Double) {
+        let size = VideoOutput.size(showing: CGSize(width: width, height: height))
+        #expect(size.height == 1920 && size.width.truncatingRemainder(dividingBy: 2) == 0)
+        func corner(_ aspect: Double) -> SIMD2<Double> {
+            DisplayTransform(viewAspect: aspect, sensorAspect: 4.0 / 3).sensorUV(fromView: .zero)
+        }
+        #expect(simd_length(corner(width / height) - corner(size.width / size.height)) < 0.001)
+    }
+
+    @Test(arguments: [nil, CGSize.zero]) func withoutAScreenItIsAnOrdinaryUprightVideo(view: CGSize?) {
+        #expect(VideoOutput.size(showing: view) == CGSize(width: 1080, height: 1920))
+    }
+}
+
 struct Picture {
     let width: Int
     let pixels: [SIMD4<UInt8>]
@@ -71,7 +87,7 @@ struct Picture {
             }
             do {
                 let slice = ring.push(
-                    timestamp: frame.timestamp, pose: frame.pose, intrinsics: frame.intrinsics, colourScale: colourScale)
+                    timestamp: frame.timestamp, pose: frame.pose!, intrinsics: frame.intrinsics, colourScale: colourScale)
                 let plan = MarchPlan(newestFirst: ring.newestFirst, speed: speed)
                 style.pulseAge = pulseStart.map { frame.timestamp - $0 }
                 try gpu.run {
@@ -203,6 +219,32 @@ extension GPUTests {
             try view.play(plainScene { _ in [backdrop(1, green)] }, frames(6...7), colourScale: .half)
             let picture = try view.picture()
             #expect(picture.pixels.indices.allSatisfy { picture.rgb($0).y > 0.98 && picture.rgb($0).x < 0.02 })
+        }
+
+        @Test func halfScaleSlicesShowTheSamePicture() throws {
+            func picture(_ scale: ColourScale) throws -> Picture {
+                let view = try OffscreenView()
+                try view.play(.room, frames(0...2.6), colourScale: scale)
+                return try view.picture()
+            }
+            let full = try picture(.full), half = try picture(.half)
+            let different = full.pixels.indices.count { simd_reduce_max(simd_abs(full.rgb($0) - half.rgb($0))) > 0.15 }
+            print("HALF \(different) of \(full.pixels.count) pixels differ")
+            #expect(Double(different) < 0.03 * Double(full.pixels.count))
+        }
+
+        /// The depth picture is coarse, so without the fade the dark would begin in steps as wide as its texels.
+        @Test func theDarkBeginsSoftly() throws {
+            let scene = plainScene { _ in
+                [backdrop(4, green), .box(SIMD3(-0.5, 1.35, -1.05), SIMD3(1, 4, 0.1), green, SurfaceUnlit)]
+            }
+            let view = try OffscreenView(width: 720, height: 960)
+            try view.play(scene, frames(0...1))
+            let picture = try view.picture()
+            let levels = (0..<720).map { picture.rgb(480 * 720 + $0).y }
+            #expect(levels.max()! > 0.9 && levels.min()! == 0)
+            print("FADE \(levels.filter { (0.1...0.9).contains($0) })")
+            #expect(levels.contains { (0.1...0.9).contains($0) })
         }
 
         @Test func lightThatHasNotArrivedIsDark() throws {

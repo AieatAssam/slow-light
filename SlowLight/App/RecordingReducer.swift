@@ -20,12 +20,15 @@ enum RecordingEvent: Equatable, Sendable {
     case stop
     case started(at: Date)
     case finished(URL)
-    /// A clip from an earlier launch that never reached Photos.
+    /// A clip from an earlier recording that never reached Photos.
     case foundClip(URL)
     case photosDenied
     case savedToPhotos
     case failed(String)
-    /// The clip stays in the app, which offers it again at the next launch.
+    case retry
+    /// With access to Photos, which the user may have allowed in Settings meanwhile.
+    case cameBackToApp
+    /// The clip stays in the app, which offers it again when the user comes back to it.
     case keptForLater
     case dismissed
 }
@@ -59,6 +62,9 @@ func reduce(_ state: inout RecordingState, _ event: RecordingEvent) -> [Recordin
         state = .unsaved(url, .photosDenied)
     case (.saving(let url), .failed):
         state = .unsaved(url, .photosFailed)
+    case (.unsaved(let url, _), .retry), (.unsaved(let url, .photosDenied), .cameBackToApp):
+        state = .saving(url)
+        return [.save(url)]
     case (.unsaved, .keptForLater):
         state = .idle
     case (.unsaved(let url, _), .dismissed):
@@ -79,6 +85,14 @@ extension RecordingState {
         switch self {
         case .cancelling, .finishing, .saving: true
         default: false
+        }
+    }
+
+    /// The finished clip in hand.
+    var clip: URL? {
+        switch self {
+        case .saving(let clip), .unsaved(let clip, _): clip
+        default: nil
         }
     }
 }

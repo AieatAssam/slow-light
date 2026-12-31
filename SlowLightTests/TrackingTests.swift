@@ -12,7 +12,7 @@ import Testing
         var gate = TrackingGate()
         var previous: simd_double4x4?
         return frames.map { time, pose in
-            let verdict = gate.check(pose: pose, previous: previous, at: time)
+            let verdict = gate.check(pose.map(Tracking.tracked) ?? .lost, previous: previous, at: time)
             if verdict == .restart { previous = nil }
             if verdict != .skip, let pose { previous = pose }
             return verdict
@@ -43,13 +43,44 @@ import Testing
         #expect(verdicts([(0, here), (0.03, there), (0.06, there)]) == [.accept, expected, .accept])
     }
 
+    private func afterHeld(_ change: simd_double4x4) -> (verdict: TrackingVerdict, notice: EngineNotice?) {
+        var gate = TrackingGate()
+        for time in [0, 0.03, 0.06] { #expect(gate.check(.held, previous: here, at: time) == .accept) }
+        // Too short a loss to forget anything.
+        _ = gate.check(.lost, previous: here, at: 0.09)
+        return (gate.check(.tracked(here * change), previous: here, at: 2), gate.notice(at: 2))
+    }
+
+    @Test func aPlaceFoundAgainHasToBeTheOneHeld() {
+        #expect(afterHeld(translation(0.015, 0, 0)) == (.accept, nil))
+        #expect(afterHeld(yaw(0.8 * .pi / 180)) == (.accept, nil))
+        #expect(afterHeld(translation(0.025, 0, 0)) == (.restart, nil))
+        #expect(afterHeld(yaw(1.2 * .pi / 180)) == (.restart, nil))
+    }
+
+    @Test func theStricterRuleEndsWithTheHeldSlices() {
+        var gate = TrackingGate()
+        _ = gate.check(.held, previous: nil, at: 0)
+        #expect(gate.check(.tracked(here), previous: here, at: 0.03) == .accept)
+        #expect(gate.check(.tracked(here * translation(0.1, 0, 0)), previous: here, at: 0.06) == .accept)
+    }
+
     @Test func theNoticeStaysLongEnoughToRead() {
         var gate = TrackingGate()
         #expect(gate.notice(at: 0) == nil)
-        _ = gate.check(pose: here * translation(1, 0, 0), previous: here, at: 5)
+        _ = gate.check(.tracked(here * translation(1, 0, 0)), previous: here, at: 5)
         #expect(gate.notice(at: 5) == .holdSteady && gate.notice(at: 6) == .holdSteady && gate.notice(at: 7) == nil)
         gate.compare(here * yaw(0.6), withOldest: here, at: 6)
         #expect(gate.notice(at: 6) == .holdSteady && gate.notice(at: 7) == .moveSlower && gate.notice(at: 8) == nil)
+    }
+
+    /// At 0.19 m/s the edges are doubled, see section 14 of DESIGN.md. At 0.1 they are not.
+    @Test(arguments: [(0.1, false), (0.19, true)]) func aDriftThatDoublesEdgesIsTooFast(metresPerSecond: Double, isTooFast: Bool) throws {
+        let path = CameraPath.drift(metresPerSecond: metresPerSecond, centredAt: 0)
+        let plan = try #require(MarchPlan(newestFirst: slices(at: timestamps(152, now: 5), pose: path.pose), speed: .finite(2)))
+        var gate = TrackingGate()
+        gate.compare(plan.rows[0].slice.pose, withOldest: plan.rows.last!.slice.pose, at: 5)
+        #expect(gate.notice(at: 5) == (isTooFast ? .moveSlower : nil))
     }
 
     /// The pan and drift the picture is made for must not be told to slow down.
@@ -105,7 +136,7 @@ extension GPUTests {
     @Suite(.serialized) @MainActor struct TrackingEngineTests {
         private static func moved(_ frame: CapturedFrame) -> CapturedFrame {
             CapturedFrame(
-                timestamp: frame.timestamp, pose: translation(1, 0, 0) * frame.pose, intrinsics: frame.intrinsics,
+                timestamp: frame.timestamp, pose: frame.pose.map { translation(1, 0, 0) * $0 }, intrinsics: frame.intrinsics,
                 luma: frame.luma, chroma: frame.chroma, planarDepth: frame.planarDepth, confidence: frame.confidence,
                 keepAlive: frame.keepAlive)
         }
@@ -137,6 +168,55 @@ extension GPUTests {
             #expect(run.engine.stats.trackingNormal)
             run.engine.firePulse()
             #expect(try #require(readouts.last).pulseReach != nil)
+        }
+
+        /// Slices from before were brighter or darker, and would show as a step in the picture.
+        @Test func theHistoryStartsAgainWhenTheExposureLocks() async throws {
+            let run = try EngineRun(scene: plainScene { _ in [backdrop(2, blue)] }) {
+                (0.49...0.51).contains($0.timestamp) ? .exposureLocked : .frame($0)
+            }
+            var spans: [Double] = []
+            run.engine.onReadout = { spans.append($0.span) }
+            try await run.play(frames(0...1))
+            #expect(run.engine.stats.exposureLocked)
+            #expect(spans.contains(0) && spans.max()! < 0.6)
+        }
+
+        private static func held(_ frame: CapturedFrame) -> CapturedFrame { placed(frame, nil) }
+
+        private static func placed(_ frame: CapturedFrame, _ pose: simd_double4x4?) -> CapturedFrame {
+            CapturedFrame(
+                timestamp: frame.timestamp, pose: pose, intrinsics: frame.intrinsics, luma: frame.luma, chroma: frame.chroma,
+                planarDepth: frame.planarDepth, confidence: frame.confidence, keepAlive: frame.keepAlive)
+        }
+
+        @Test func aStillPhoneFillsAndRecordsWithoutTracking() async throws {
+            let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
+            defer { try? FileManager.default.removeItem(at: url) }
+            let run = try EngineRun(scene: plainScene { _ in [backdrop(2, red)] }) { .frame(Self.held($0)) }
+            var readouts: [EngineReadout] = []
+            run.engine.onReadout = { readouts.append($0) }
+            let recorder = VideoRecorder(), size = CGSize(width: 1080, height: 1920)
+            try run.engine.beginRecording(into: await recorder.start(writing: url, size: size), size: size)
+            try await run.play(frames(0...3))
+            await run.engine.endRecording()
+            #expect(try #require(readouts.last).span > 2.8)
+            #expect(!readouts.contains { $0.notice != nil } && readouts.map(\.span) == readouts.map(\.span).sorted())
+            #expect(!run.engine.stats.trackingNormal)
+            #expect(try await recorder.finish().framesWritten > 60)
+        }
+
+        /// The first place ARKit finds is not the one assumed, and a place found again is, but for a little drift.
+        @Test(arguments: [(0.01, 0), (0.05, 1)]) func aPlaceFoundAfterwards(metresOff: Double, restarts: Int) async throws {
+            let run = try EngineRun(scene: plainScene { _ in [backdrop(1, blue)] }) { frame in
+                guard frame.timestamp > 0.5 else { return .frame(frame) }
+                return .frame(frame.timestamp < 1 ? Self.held(frame) : Self.placed(frame, frame.pose.map { translation(metresOff, 0, 0) * $0 }))
+            }
+            var readouts: [EngineReadout] = []
+            run.engine.onReadout = { readouts.append($0) }
+            try await run.play(frames(0...1.5))
+            #expect(zip(readouts, readouts.dropFirst()).count { $1.span < $0.span } == restarts)
+            #expect(!readouts.contains { $0.notice != nil })
         }
 
         @Test func stoppingTakesTheNoticeAway() async throws {

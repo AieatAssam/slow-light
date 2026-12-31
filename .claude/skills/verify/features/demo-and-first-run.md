@@ -14,6 +14,8 @@ A person without a LiDAR iPhone, or without camera access, sees the light delay 
 - Tap **Try the demo** on "This iPhone has no depth camera", "Slow Light needs the camera", "The camera stopped" or the first instructions.
 - Tap **Demo** in the control bar of the live view. **Camera** goes back.
 
+- "The camera stopped" also has **Try again**. Leaving the app and coming back tries once too.
+
 ## Driving it with drive.sh
 
 Preconditions: the build is current.

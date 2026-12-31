@@ -22,7 +22,7 @@ AppModel (reducers, settings) ──RenderSettings──▶ Engine ──EngineR
 | Tracking rule | `TrackingGate`, private to `Engine` | `EngineReadout.notice` |
 | App stage, pauses, recording state, speed, delay map | `AppModel` | read-only observation |
 | Active pulse | `Engine` | `readout.pulseReach` |
-| `ARSession`, exposure lock | `ARKitSource` | `SourceEvent` |
+| `ARSession`, motion sensors, exposure lock | `ARKitSource` | `SourceEvent` |
 | `AVAssetWriter` | `actor VideoRecorder` | `RecordingInlet`, result |
 
 Derived, never stored: filling, countdown, N, eps, colour quality (from thermal state), legend range.
@@ -30,8 +30,8 @@ Derived, never stored: filling, countdown, N, eps, colour quality (from thermal 
 ## 1. Modules
 
 ```
-App/        SlowLightApp, AppModel, AppReducer, RecordingReducer, LaunchOptions, SystemServices
-Capture/    FrameSource, CapturedFrame, FrameClock, FrameDecimator, ARKitSource, ExposureLock, SyntheticSource, SyntheticScene
+App/        SlowLightApp, AppModel, AppReducer, RecordingReducer, SystemServices
+Capture/    FrameSource, CapturedFrame, FrameClock, FrameDecimator, ARKitSource, ExposureLock, Stillness, SyntheticSource, SyntheticScene
 History/    HistoryRing, SliceRecord, TrackingGate
 Reference/  SpeedOfLight, Camera (conventions, NormalizedIntrinsics), MarchPlan, Marcher, DepthRepair
 Render/     ShaderTypes.h, Engine, Renderer, DisplayTransform, Synthetic.metal, Ingest.metal, March.metal,
@@ -138,17 +138,18 @@ Keeping raw low-confidence z stops a far wall, which is often low confidence, fr
 
 ```swift
 struct CapturedFrame {                  // not Sendable: never leaves the main actor
-    let timestamp: Double; let pose: simd_double4x4; let intrinsics: NormalizedIntrinsics
+    let timestamp: Double; let pose: simd_double4x4?; let intrinsics: NormalizedIntrinsics    // nil: place unknown, phone still
     let luma, chroma: any MTLTexture    // r8Unorm, rg8Unorm (BT.601 full range), any size
     let planarDepth, confidence: any MTLTexture     // r32Float, r8Uint, 256x192
     let keepAlive: [AnyObject]          // CVMetalTextures; empty for synthetic
 }
-enum SourceEvent { case frame(CapturedFrame), trackingLimited(at: Double), exposureLocked,      // limited comes in place of a frame
+enum SourceEvent { case frame(CapturedFrame), trackingLimited(at: Double), exposureLocked,      // limited comes in place of a frame, while moving
                         interrupted, interruptionEnded, failed(String) }
 
 @MainActor protocol FrameSource: AnyObject {
     func start(_ sink: @escaping @MainActor (SourceEvent) -> Void) throws
     func stop()
+    func keepExposure(_ isKept: Bool)           // while recording; only the camera does anything
 }
 @MainActor protocol FrameClock: AnyObject {         // LiveClock (CADisplayLink at 30), ScriptedClock (tests)
     func start(_ tick: @escaping @MainActor (Double) -> Void)
@@ -171,8 +172,18 @@ indirect enum CameraPath: Sendable { case still, pan(degreesPerSecond: Double, f
   `confidenceMap`, emits `CapturedFrame` and returns. No property or closure captures the `ARFrame`.
 - **Decimator:** a grid, not "at least 33 ms since the last one", so the average never exceeds 30 fps and c = 1 (151 slices) always fits.
   `if t < due - 0.25*p {reject}; due = (t - due > 0.25*p) ? t + p : due + p`, with `p = 1/30`.
-- **ExposureLock:** when tracking is normal and the device has not been adjusting exposure or white balance for 0.5 s, lock both and
-  emit `.exposureLocked`; the engine clears history once so no slice predates the lock. Repeated after each interruption.
+- **Still but lost:** a phone propped up before a plain wall is the main use, and ARKit then reports limited tracking for as long as it stands
+  there. So `ARKitSource` also asks CoreMotion, which needs no permission. `Stillness`: rotation under 0.02 rad/s and acceleration under 0.02 g for
+  0.5 s. It is fed all the time, or its half second would outlast the gate's patience at every short loss. Limited and still gives a frame
+  with `pose == nil`. After a bump, such as a tap on Record, 0.1 s is enough, or the bump would outlast that patience too. Only a full 0.5 s earns that, so a hand passes for a moment at most, right after a stand. Limited and moving gives `.trackingLimited`. The sensors cannot see a slow slide at constant speed.
+- **Relocalisation:** refused. History is cleared at an interruption, so the old coordinates are worth nothing, and ARKit would report limited
+  tracking while it looks for them.
+- **ExposureLock:** when the phone is tracked or still, and the device has not been adjusting exposure or white balance for 0.5 s, lock both and
+  emit `.exposureLocked`; the engine clears history once so no slice predates the lock. Repeated after each interruption, and when the phone
+  has been put down elsewhere: at rest (within 5 cm and 3 degrees of one pose for 2 s) over 0.5 m or 30 degrees from where it locked. An app
+  opened over a dark desk and then propped up would otherwise stay wrongly exposed. A pan never rests, unless it is slower than 1.5 degrees/s.
+  Where the place is unknown, any movement of 1 s or more that ARKit did not see counts as elsewhere. While a clip is recorded nothing is measured
+  again (`keepExposure`), because the clip would show the history clear and fill.
 - **Synthetic:** primitives (boxes, capsules) come in groups with a bounding sphere, so most rays skip most of the room. Without that the
   room took longer than a frame on a busy Mac and the engine dropped frames. They are ray traced by a kernel into planar depth, confidence, Y and CbCr, on the
   engine's queue, from a pool of 3 texture sets. Its camera is rolled as a portrait phone's sensor is: camera x = world down,
@@ -342,22 +353,31 @@ actor VideoRecorder {
     func start(writing: URL, size: CGSize, onFailure:) throws -> RecordingInlet    // H.264 .mov, no audio, one consumer loop
     func finish() async throws -> RecordingResult           // drains the stream, then finishWriting
 }
-struct PhotosSaver: Sendable { var save: @Sendable (URL) async throws -> Void }    // add-only permission inside
+struct PhotosSaver: Sendable { var save: @Sendable (URL) async throws -> Void; var isAllowed: @Sendable () -> Bool }    // save asks for add-only permission
 
 enum RecordingState: Equatable { case idle, starting, cancelling, recording(since: Date), finishing, saving(URL),
                                       unsaved(URL, UnsavedReason), saved, failed(String) }   // reason: photosDenied, photosFailed
 ```
-- The engine draws a second composite (1080x1920) into a buffer from a `CVPixelBufferPool` with an allocation threshold of 6.
+- The engine draws a second composite, 1920 high and as wide as the screen's shape makes it (884 on an iPhone 17), into a buffer from a `CVPixelBufferPool` with an allocation threshold of 6.
   The command buffer's completion handler yields it to a `.bufferingOldest(4)` stream.
 - **Nothing waits.** Pool at its threshold, stream full, or writer input not ready: that video frame is dropped and counted.
+- **Shape:** the height is fixed and the width follows the view, taken once when a recording starts. 9:16 is only for an engine without a view.
 - H.264, not HEVC. In the simulator the HEVC encoder took 14 to 42 of 60 frames and H.264 took all 60, so the format that ships is
   the one the tests cover, and it opens anywhere a clip is shared.
 - PTS is `timestamp - first timestamp`. Non-increasing timestamps are skipped, so dropped frames leave a longer frame, not a speed-up.
-- The video holds what the screen shows, including delay-map tint and pulse, without controls or legend.
+- The video holds what the screen shows, including delay-map tint and pulse, without controls or legend. A 9:16 video showed 0.75 of the
+  sensor's short side where the screen showed 0.61, so it held people who were not in the picture.
 - Denied Photos access keeps the file and offers Settings, the share sheet, keeping it for later or deleting it. iOS ends an app when its Photos access changes in
   Settings, so finished clips wait in Application Support (`ClipFolder`) and the next launch tries to save them again (`foundClip`),
-  one after another, oldest first. While more wait, the panel says how many, or the next panel would look like a dead button.
+  one after another, oldest first. So does a return from the background, with every clip that is neither in hand nor in the queue. A clip that
+  was refused is tried again on that return if Photos is allowed by then (in vain, it would only close an open share sheet), and one that Photos failed to save has a "Try again" button instead.
+  While more wait, the panel says how many, or the next panel would look like a dead button.
 - A recording with no frames is `failed`, not an empty file.
+- **Cut off:** the file is written in fragments of 1 s, so what the end of the app or a full disk leaves can be played up to there. Each
+  recording has its own file, "Unfinished" and its start time. The next launch lists those files before a recording can start, keeps the
+  playable ones as "Slow Light" and the time, and saves them like any clip. Only a file that AVFoundation says it cannot parse is deleted. One
+  that cannot be read at that moment waits for the next launch. A writer that fails goes the same way at once. It fails some
+  frames after an append that seemed to succeed, so `append` looks at its status too, and reports once. A name that is taken gets a number.
 - Backgrounding, interruption, `.critical` and leaving a source all send `stop`; the clip so far is saved under a background task.
   Clearing history during recording is not a stop; the video shows the refill.
 
@@ -375,7 +395,8 @@ enum AppEvent: Equatable { case launched(CameraAccess, firstRunSeen: Bool), came
     interrupted, interruptionEnded, enteredBackground, enteredForeground(CameraPermission), sourceFailed(String) }
 enum AppEffect: Equatable { case askCamera, run(SourceKind), stop, stopRecording, saveFirstRunSeen }
 func reduce(_ s: inout AppState, _ e: AppEvent) -> [AppEffect]
-enum RecordingEvent { case toggle, stop, started(at: Date), finished(URL), foundClip(URL), photosDenied, savedToPhotos, failed(String), keptForLater, dismissed }
+enum RecordingEvent { case toggle, stop, started(at: Date), finished(URL), foundClip(URL), photosDenied, savedToPhotos, failed(String),
+    retry, cameBackToApp, keptForLater, dismissed }
 enum RecordingEffect { case start, finish, save(URL), deleteFile(URL) }
 func reduce(_ s: inout RecordingState, _ e: RecordingEvent) -> [RecordingEffect]
 
@@ -401,13 +422,18 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
   An interruption gives `stopRecording` alone. Changing between camera and demo gives `[stopRecording, run]`.
 - `.critical` inserts `thermal`; it leaves only at `.fair` or cooler. `.serious` is not a state: it sets `colourScale = .half`.
 - Paused thermal says "Paused to let your phone cool down." Display order: thermal, interrupted, background.
-- Demo is a button on both blocked screens, on the first-run card and in the live controls. `choseDemo` never produces `askCamera`.
+- **A failed camera** has a "Try again" button, which sends `choseCamera`, and is tried once by itself at each return from the background.
+- Demo is a button on every blocked screen, on the first-run card and in the live controls. `choseDemo` never produces `askCamera`.
 - First run is a card over the live view, so history fills behind it. Demo does not mark it as seen. The card promises two seconds, so
   the speed goes back to 2 m/s whenever it comes up.
-- `SystemServices` (capability, permission, thermal, first-run flag) is a struct of closures. In DEBUG, `LaunchOptions` replaces them:
-  `-source demo -capability none|lidar -camera denied -cameraFeed drawn -thermal critical -photos denied -controls pinned -fresh YES`.
+- **Heat:** `AppModel` reads `thermalState` before it registers for the notification, because NSProcessInfo.h posts none otherwise.
+- `SystemServices` (capability, permission, the camera source, heat, idle timer, background task, VoiceOver announcements, first-run
+  flag, Photos) is a struct of closures,
+  and `AppModelTests` puts a `FakePhone` there. In DEBUG, launch arguments replace them:
+  `-source demo -capability none|lidar -camera denied -cameraFeed drawn -thermal critical -photos denied|failing -controls pinned|10 -fresh YES`.
   `-pan 10 -drift 0.1` moves the drawn room's camera to and fro. `-epsBase`, `-epsGain`, `-smoothedDepth YES` and `-stats YES` are for
   tuning on a phone, see DEVICE-CHECKS.md.
+  `-freeze 1` stops time in the drawn room after a second, so that an audit cannot outlast what it looks at.
   `-cameraFeed drawn` lets the drawn room stand in for camera pictures, so that the simulator can reach the live camera screens.
 - **Layout:** one bar: the slider, then a wide white Pulse button beside three small ones. The alternative, a round Pulse button in the
   middle like a shutter, looked like a record button, had no word on it and made the bar taller. The four bar buttons stop growing at the
@@ -420,6 +446,7 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
 - **Controls:** fade after 3 s and return on tap; they never fade while VoiceOver or Switch Control is on, while a recording runs or is saved, or during a drag.
   The slider maps x in 0...0.9 to `20^(x/0.9)` m/s, stays at 20 until 0.97, and is `Real` from there; VoiceOver steps through 1, 2, 3, 5, 10, 20, Real with spoken values. The canvas label is "Live view. Things 5 metres away
   appear 2.5 seconds late". The countdown is announced once at the start and once at the end.
+  `AppModel` announces what became of a clip and takes the words away after 3 s. The view cannot: SwiftUI drops the second of two changes in one frame.
 
 ## 13. Q6: motion rule
 
@@ -427,18 +454,23 @@ All four phases are built in one run, so the phase 1 rule "2 cm or 1 degree rest
 marcher is there from the start. What remains is the first-run advice and one pure gate.
 ```swift
 struct TrackingGate {
-    mutating func check(pose: simd_double4x4?, previous: simd_double4x4?, at time: Double) -> TrackingVerdict   // nil pose: limited
+    mutating func check(_ tracking: Tracking, previous: simd_double4x4?, at time: Double) -> TrackingVerdict
     mutating func compare(_ pose: simd_double4x4, withOldest oldest: simd_double4x4, at time: Double)
     func notice(at time: Double) -> EngineNotice?
 }
-enum TrackingVerdict: Equatable { case accept, skip, restart }      // skip and restart show .holdSteady
+enum Tracking { case tracked(simd_double4x4), held, lost }
+enum TrackingVerdict: Equatable { case accept, skip, restart }      // skip and restart show .holdSteady, but not a restart after held
 ```
-Limited tracking skips frames, and after 0.25 s clears history once. A jump over 0.3 m or 15 degrees from the newest slice
+**Held:** a frame without a pose, from a phone that lies still, takes the newest slice's pose, or the identity. When a tracked pose follows, it
+must lie within 2 cm and 1 degree of the held one, the spec's stillness tolerance, or the history starts again. No notice, because frames flow.
+
+Limited tracking of a moving phone skips frames, and after 0.25 s clears history once. A jump over 0.3 m or 15 degrees from the newest slice
 (relocalisation) also clears it, and that frame starts the new one. Clearing ends the pulse. A recording goes on, with one long frame
-where tracking was limited. While tracking is limited nothing is drawn, so the picture stands still under the notice.
+where tracking was lost. While it is lost nothing is drawn, so the picture stands still under the notice.
 A stop, a change of source and an interruption do draw: one dark picture, because what was on screen belongs to a session that is over.
-- `.moveSlower` is a hint only, when now differs from the oldest marched slice by over 30 degrees or 0.5 m. It was 25 degrees, which is
-  exactly what a slow pan of 10 degrees/s turns in the 2.5 s of c = 2, so the hint would have flickered in the case the app is made for.
+- `.moveSlower` is a hint only, when now differs from the oldest marched slice by over 30 degrees or 0.27 m. The limits lie just above what
+  the case the app is made for reaches in the 2.5 s of c = 2: 25 degrees at 10 degrees/s and 0.25 m at 0.1 m/s. The 0.5 m it was before let
+  a drift of 0.19 m/s double the edges without a word. See the sweep in section 14.
 - A notice stays for 1.5 s after its cause, long enough to read.
 - **Known limit:** a surface hidden from an older camera position cannot be recovered. It shows dark, and is not filled in.
   Panning leaves a dark band on the leading side: at c = 2, 10 degrees/s and a wall 3 m away, about a third of the picture. Slow panning is the use case.
@@ -508,6 +540,20 @@ The part without a match within 4 px has the same cause. A texel across an outli
 object's distance, so they are fetched with its parallax. The line of rug above the desk shows it: geometry predicts that it is 26 px out
 of place, and it is 26 to 27 in all four pictures. Over a plain background nobody sees this, over a pattern it is a thin wrong line.
 Only finer depth would cure it.
+
+**How fast a drift may be.** The same measure at c = 2 for a drift alone, worst of four moments. The gates hold up to 0.104 m/s, which is 0.26 m
+over the history. No notice limit from 0.27 m up keeps every drift below it inside the gates, so the limit is 0.27 m, the lowest that leaves
+0.1 m/s alone. At 0.26 m the notice came at 0.1 m/s in the running app, because a dropped frame makes the oldest slice older. There is no test
+of a drift just under the limit: near edges miss the gate there by 0.3 points.
+
+| Drift | Over the history | Away (0.5%) | Near (7%) | Near, within a texel (3%) |
+|---|---|---|---|---|
+| 0.104 m/s | 0.26 m | 0.39% | 6.6% | 2.1% |
+| 0.107 m/s | 0.27 m | 0.43% | 7.3% | 2.5% |
+| 0.12 m/s | 0.30 m | 0.53% | 8.1% | 2.6% |
+| 0.14 m/s | 0.35 m | 0.55% | 6.8% | 3.0% |
+| 0.19 m/s | 0.48 m | 0.84% | 8.4% | 3.8% |
+
 A surface beyond 5 m shifts by a few pixels under drift, because it is taken to be at 5 m.
 
 **UI tests (simulator, launch arguments):** unsupported → demo; denied → demo; first run once; countdown appears and ends; slider, pulse,

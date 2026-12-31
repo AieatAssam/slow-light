@@ -2,7 +2,7 @@
 
 Fill in the shared fields here once, then use [app-store/listing.md](app-store/listing.md) for the iPhone version page.
 
-The GitHub repository `AieatAssam/slow-light` does not exist yet. The support and privacy links only work once it exists, is public and has this folder on `main`.
+The support and privacy links lead to this folder on `main` of the public GitHub repository `AieatAssam/slow-light`.
 
 ## 1. Create the record
 **Apps → + → New App**
@@ -73,7 +73,7 @@ The code and the built app have been checked. The app's own code makes no networ
 - **Accessibility labels:** optional. The app passes Apple's automatic audit and supports VoiceOver, larger text, Reduce Motion and Increase Contrast. Test each on a device before you claim it.
 
 ## 7. Signing secrets and TestFlight
-The release workflow uses the same secret names as letter-game and cyber-race. Once the repository exists, add them under **Settings → Secrets and variables → Actions → Repository secrets**. There are no repository variables to set.
+The release workflow uses the same secret names as letter-game and cyber-race. Add them under **Settings → Secrets and variables → Actions → Repository secrets**. There are no repository variables to set.
 
 | Secret | What goes in it | Same value as letter-game? |
 |---|---|---|

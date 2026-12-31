@@ -54,29 +54,27 @@ import XCTest
         let screens: [(name: String, arguments: [String], title: String)] = [
             ("unsupported", ["-capability", "none"], "This iPhone has no depth camera"),
             ("camera-denied", ["-capability", "lidar", "-camera", "denied"], "Slow Light needs the camera"),
-            ("camera-failed", ["-capability", "lidar", "-camera", "granted", "-fresh", "YES"], "The camera stopped"),
+            ("camera-failed", ["-capability", "lidar", "-camera", "granted"], "The camera stopped"),
             ("first-run", drawnCamera, "Prop up your phone. Stand 4 metres away. Wave."),
             ("too-hot", ["-source", "demo", "-thermal", "critical"], "Paused to let your phone cool down"),
         ]
         for screen in screens {
-            let app = launch(screen.arguments)
+            // A clip that the test before this one left behind would bring up the question about Photos, over the app.
+            let app = launch(screen.arguments + ["-fresh", "YES"])
             XCTAssertTrue(app.staticTexts[screen.title].waitForExistence(timeout: 5), screen.name)
             try audit(app, screen.name)
         }
     }
 
+    /// An audit takes longer than either of them lasts, so time stands still meanwhile.
     func testTheFillingPictureAndThePulse() throws {
-        let app = launch(demo)
-        XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
-        // At 1 m/s the picture takes five seconds to fill again, which leaves time for an audit.
-        drag(app, from: 0.24, to: 0)
-        XCTAssertTrue(hasValue("1 metre per second", speed(app)))
-        XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
-        app.activate()
-        XCTAssertTrue(app.staticTexts["countdown"].waitForExistence(timeout: 3))
-        try audit(app, "filling")
-        XCTAssertTrue(app.staticTexts["countdown"].exists, "The audit outlasted the countdown")
+        let filling = launch(demo + ["-freeze", "1"])
+        XCTAssertTrue(filling.staticTexts["countdown"].waitForExistence(timeout: 5))
+        try audit(filling, "filling")
+        XCTAssertTrue(filling.staticTexts["countdown"].exists)
+
+        // The picture fills in 2.5 s. A pulse lasts 5 s, so none that starts after that can end before second 6.
+        let app = launch(demo + ["-freeze", "6"])
         XCTAssertTrue(app.staticTexts["countdown"].waitForNonExistence(timeout: 8))
         app.buttons["Pulse"].tap()
         try audit(app, "pulse")
