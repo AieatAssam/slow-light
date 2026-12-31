@@ -22,7 +22,12 @@ import XCTest
     func answerSystemQuestion(_ button: String) {
         let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 10))
-        alert.buttons[button].firstMatch.tap()
+        // A slow Mac loses a tap while the question is still coming up.
+        for _ in 0..<3 where alert.exists {
+            alert.buttons[button].firstMatch.tap()
+            if alert.waitForNonExistence(timeout: 5) { return }
+        }
+        XCTAssertFalse(alert.exists)
     }
 
     func hasValue(_ value: String, _ element: XCUIElement, timeout: Double = 3) -> Bool {
