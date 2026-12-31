@@ -1,0 +1,44 @@
+#!/bin/sh
+# App Store builds, from the project root:  sh tools/store_build.sh ios PROFILE
+# PROFILE is the App Store provisioning profile for the app. Leaves build/store/slowlight.ipa, signed
+# and ready for `xcrun altool --upload-package`. Uploads nothing itself.
+# The team and identities come from the keychain, so neither is written into the repo; on GitHub they are masked in the log.
+set -eu
+[ $# -eq 2 ] && [ "$1" = ios ] || { echo "usage: store_build.sh ios PROFILE"; exit 2; }
+kind=$1 profile=$2
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+out="$PWD/build/store"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+test -f "$profile" || { echo "No profile at $profile"; exit 1; }
+
+security cms -D -i "$profile" > "$tmp/profile.plist" 2>/dev/null || { echo "Not a provisioning profile: $profile"; exit 1; }
+field(){ plutil -extract "$1" raw "$tmp/profile.plist"; }
+team=$(field TeamIdentifier.0) name=$(field Name) uuid=$(field UUID)
+[ -z "${GITHUB_ACTIONS:-}" ] || echo "::add-mask::$team"
+# Identities by hash: their names hold the owner and the team.
+identity(){ security find-identity -v | awk -v n="\"$1:" 'index($0,n){print $2; exit}'; }
+app_id=$(identity "Apple Distribution")
+test -n "$app_id" || { echo "No Apple Distribution certificate in the keychain"; exit 1; }
+rm -rf "${out:?}/$kind" "$out/slowlight.ipa"
+mkdir -p "$out/$kind"
+
+bundle=$(field Entitlements.application-identifier); bundle=${bundle#*.}
+for d in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+	mkdir -p "$d"; cp "$profile" "$d/$uuid.mobileprovision"
+done
+xcodebuild -quiet -project SlowLight.xcodeproj -scheme SlowLight -configuration Release \
+	-destination 'generic/platform=iOS' -derivedDataPath "$out/ios/derived" -archivePath "$out/ios/slowlight.xcarchive" \
+	CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$app_id" PROVISIONING_PROFILE_SPECIFIER="$uuid" DEVELOPMENT_TEAM="$team" archive
+opt="$tmp/options.plist"
+plutil -create xml1 "$opt"
+plutil -insert method -string app-store-connect "$opt"
+plutil -insert signingStyle -string manual "$opt"
+plutil -insert signingCertificate -string "$app_id" "$opt"
+plutil -insert teamID -string "$team" "$opt"
+plutil -insert manageAppVersionAndBuildNumber -bool false "$opt"
+plutil -insert provisioningProfiles -dictionary "$opt"
+/usr/libexec/PlistBuddy -c "Add :provisioningProfiles:$bundle string $name" "$opt"
+xcodebuild -quiet -exportArchive -archivePath "$out/ios/slowlight.xcarchive" -exportOptionsPlist "$opt" -exportPath "$out/ios/ipa"
+mv "$out"/ios/ipa/*.ipa "$out/slowlight.ipa"
+echo "Built build/store/slowlight.ipa"
