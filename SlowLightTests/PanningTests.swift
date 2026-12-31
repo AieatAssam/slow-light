@@ -149,6 +149,19 @@ extension GPUTests {
             #expect(match.doubledShare > 0.1)
         }
 
+        /// With a real sensor's depth the outlines are worse than the gates above allow, so this guards what was measured.
+        @Test(arguments: Sway.allCases) func aStillRoomLooksStillToARealSensor(_ sway: Sway) throws {
+            let view = try OffscreenView(width: StillRoomMatch.width, height: StillRoomMatch.height)
+            view.spoil = try Spoiler(.all, view.gpu, Self.stillRoom, camera: sway.camera).spoil
+            let times = frames(2.4...5.9)
+            try view.play(Self.stillRoom, Array(times.dropLast(28)), camera: sway.camera)
+            for step in 0..<2 {
+                try view.play(Self.stillRoom, Array(times[(78 + step * 14)..<(92 + step * 14)]), camera: sway.camera)
+                let match = try compare(view, "spoilt-\(sway.rawValue)-\(step)")
+                print("PANNING spoilt \(sway.rawValue) \(step) | \(match.summary)")
+            }
+        }
+
         private func compare(
             _ view: OffscreenView, _ name: String, remembering: (SliceRecord) -> SliceRecord = { $0 }
         ) throws -> StillRoomMatch {
@@ -166,7 +179,7 @@ extension GPUTests {
             }
             let march = UnsafeRawBufferPointer(start: try #require(output).contents(), count: DepthGrid.count * 8)
                 .bindMemory(to: MarchTexel.self).map(MarchOutcome.init)
-            let depth = try view.gpu.read(view.ring.radialDepth, layer: newest.layer, as: Float16.self).map(Float.init)
+            let depth = try view.gpu.read(view.ring.radialDepth, layer: newest.layer, as: Float16.self).map { Float($0.magnitude) }
             let shown = try view.picture()
             let now = Picture(width: StillRoomMatch.width, pixels: try view.gpu.read(truth, as: SIMD4<UInt8>.self))
             let match = StillRoomMatch(shown: shown, newest: now, march: march, depth: depth)

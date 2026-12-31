@@ -67,6 +67,8 @@ struct Picture {
     var pulseStart: Double?
     /// Gaussian, in metres.
     var depthNoise: Float = 0
+    /// Makes the drawn room's frame as bad as a real sensor's.
+    var spoil: (@MainActor (CapturedFrame) throws -> CapturedFrame)?
     private var random = Generator(state: 5)
 
     init(width: Int = 360, height: Int = 480, speed: SpeedOfLight = .finite(2)) throws {
@@ -91,6 +93,7 @@ struct Picture {
             }
             do {
                 if depthNoise > 0 { frame = try noisy(frame) }
+                if let spoil { frame = try spoil(frame) }
                 let slice = ring.push(
                     timestamp: frame.timestamp, pose: frame.pose!, intrinsics: frame.intrinsics, colourScale: colourScale)
                 let plan = LayeredPlan(newestFirst: ring.newestFirst, speed: speed, effects: effects)
