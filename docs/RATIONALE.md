@@ -106,3 +106,14 @@ concurrent ingest, and shows nothing new, since the image changes only when a sl
 - *Slice index alone (the spec's rule):* kept, but blind to ghosts, because a missing swept branch moves the index by only one. So kind and distance are compared too.
 - *One overall percentage:* a still room hides errors in the few moving pixels, so they are counted alone, with a negative control.
 - *Image comparison:* cannot say which stage failed. Used only for composite.
+
+## Arena synthesis
+
+Three designs were drafted from one brief and agreed on the main shape: frame-driven, one shared plan, one reprojecting marcher, sensor
+space until the last pass. C is the base because it had already checked its simulator and Swift 6 assumptions by running them.
+
+- **From B:** the parallax rule (a surface in front of the ray point counts as swept only if it lies on our ray and the slice before saw
+  empty space there), parity gated separately on swept pixels, and never writing the phase 1 motion rule. Where the notes above say
+  "last known slice", this rule replaces it.
+- **From A:** nothing was taken. Its engine actor keeps `nextDrawable` off the main thread and is the fallback if a phone shows hitches.
+- **Cross-judge:** skipped. Both configured judges are the lead's own model family.

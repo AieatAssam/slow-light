@@ -19,7 +19,7 @@ AppModel (reducers, settings) ──RenderSettings──▶ Engine ──EngineR
 |---|---|---|
 | Slices, textures, ring head | `HistoryRing`, private to `Engine` | `MarchPlan` value |
 | In-flight slots, ARKit buffer lifetime | `Engine` | nothing |
-| Motion / tracking rule | `MotionGate`, private to `Engine` | `EngineReadout.notice` |
+| Tracking rule | `TrackingGate`, private to `Engine` | `EngineReadout.notice` |
 | App stage, pauses, recording state, speed, delay map | `AppModel` | read-only observation |
 | Active pulse | `Engine` | `readout.pulseActive` |
 | `ARSession`, exposure lock | `ARKitSource` | `SourceEvent` |
@@ -32,7 +32,7 @@ Derived, never stored: filling, countdown, N, eps, colour quality (from thermal 
 ```
 App/        SlowLightApp, AppModel, AppReducer, RecordingReducer, LaunchOptions, SystemServices
 Capture/    FrameSource, CapturedFrame, FrameClock, FrameDecimator, ARKitSource, ExposureLock, SyntheticSource, SyntheticScene
-History/    HistoryRing, SliceRecord, MotionGate
+History/    HistoryRing, SliceRecord, TrackingGate
 Reference/  SpeedOfLight, Camera (conventions, NormalizedIntrinsics), MarchPlan, Marcher, DepthRepair
 Render/     ShaderTypes.h, Engine, Renderer, DisplayTransform, Synthetic.metal, Ingest.metal, March.metal,
             Composite.metal, Pulse.metal (inline function used by Composite), Shared.metal.h
@@ -72,14 +72,13 @@ struct MarchPlan: Sendable {
     let speed: Double
     let rows: [Row]                            // ends at N, or at the oldest slice while filling
     let reachesLimit: Bool                     // false while filling
-    init?(newestFirst: [SliceRecord], speed: SpeedOfLight, motion: MotionModel)   // nil for .real or no slices
+    init?(newestFirst: [SliceRecord], speed: SpeedOfLight)   // nil for .real or no slices
 }
-enum MotionModel: Sendable { case propped /* identity transforms */, handheld }
-
 enum MarchOutcome: Equatable, Sendable { case hit(Int), swept(Int), horizon(Int), noData }
 struct MarchSample: Sendable { let outcome: MarchOutcome; let distance: Double }  // along the current ray
 
-enum Probe: Sendable { case unknown, sample(pointDistance: Double, depth: Double) }
+/// `offRay`: how far the seen surface lies from the current ray. Zero when the camera has not moved.
+enum Probe: Sendable { case unknown, sample(pointDistance: Double, depth: Double, offRay: Double) }
 
 enum Marcher {
     static func march(_ plan: MarchPlan, probe: (Int) -> Probe) -> MarchSample            // the only loop
@@ -94,27 +93,31 @@ because real timestamps have no single `dt`. The extra slice matters only at the
 
 **March (the algorithm is the design).** Static and handheld use this one loop; only the probe differs.
 ```
-last = none
+open = false; seen = none                                 // open: slice k-1 saw empty space at our ray point
 for k in rows:
-    (rho, D) = probe(k)  or  continue if unknown          // rho: ray point's distance from slice k's camera
-    if D >= dmax:                                         // open: not a surface
-        if reach >= dmax - 1e-6: return horizon(k), distance dmax
-        last = k; continue
-    if D <= rho + 1e-6:
-        if rho - D > eps:                                 // surface is in front of the point
-            if last: return swept(last), distance = depth at last
-            continue                                      // entered the frame already behind something: unknown
+    probe(k) unknown:  open = false; continue             // if this was the last row at the limit: noData
+    (rho, D, off) = probe(k)                              // rho: ray point's distance from slice k's camera
+    if D >= dmax or D > rho + 1e-6:                       // empty here. A clamped 5 m sample is never a surface
+        open = true; seen = D
+    else if rho - D <= eps:
         return hit(k), distance = reach - (rho - D)
-    if reach >= dmax - 1e-6: return horizon(k), distance dmax
-    last = k
+    else if open and off <= max(0.02, 1.5 depth texels at D):
+        return swept(k - 1), distance = min(seen, dmax)   // it swept across our ray between k and k-1
+    else:
+        open = false                                      // hidden from the old viewpoint: unknown, not motion
+    if reach >= dmax - 1e-6: return open ? (horizon(k), dmax) : noData
 return noData
 ```
+`off = distance(camera k, now-ray) * (1 - D / rho)`: how far the blocker is from our ray.
+**Parallax is not motion.** A blocker seen only from the old viewpoint is not on our ray. Calling it swept would draw the doubled
+edges phase 3 forbids. 2 cm is the spec's own stillness tolerance and is tunable on a device.
+
 **Reprojecting probe.** Row 0 is the current camera and its point is at the lens, so it reads the pixel's own texel with `rho = 0`
 (the "behind" rule below would wrongly discard it). For other rows, `p = sliceFromNow * (dir * reach)`; unknown if `p.z > -0.01`; project to uv; unknown outside 0..<1;
 nearest depth texel; unknown if the texel is -1; else `(length(p), texel)`. Never filter depth. For identity poses, `rho = reach` and
-a texel centre maps to itself, so it reproduces the static marcher. `swept(last)` is `k-1` whenever slice k-1 is known.
+a texel centre maps to itself, and `off` is 0, so it reproduces the static marcher.
 
-Checked with a throwaway prototype: all 8 section 2 rows pass, and 20,000 random depth histories per speed equal the spec
+The loop without the `off` rule was checked with a throwaway prototype: all 8 section 2 rows pass, and 20,000 random depth histories per speed equal the spec
 pseudocode at c = 1, 2, 3, 11, 20 (at c = 7, only the one-slice horizon difference above). With a constant arbitrary pose and random depth,
 the reprojecting probe gave the static outcome on all 49,152 pixels.
 
@@ -192,10 +195,10 @@ tracking orders an overwrite after earlier frames' reads. c = 1 uses 151 slices,
 ```swift
 struct RenderSettings: Equatable, Sendable { var speed: SpeedOfLight; var delayMap: Bool; var reduceMotion: Bool; var colourScale: ColourScale }
 struct EngineReadout: Equatable, Sendable { var span: Double; var notice: EngineNotice?; var pulseActive: Bool }
-enum EngineNotice: Sendable { case propMeUp, trackingLimited }
+enum EngineNotice: Sendable { case holdSteady, moveSlower }
 
 @MainActor final class Engine {
-    init(queue: any MTLCommandQueue, motion: MotionModel) throws   // AppModel makes one queue, for the engine and SyntheticSource
+    init(queue: any MTLCommandQueue) throws   // AppModel makes one queue, for the engine and SyntheticSource
     var settings: RenderSettings
     var onReadout: (@MainActor (EngineReadout) -> Void)?       // called only when the value rounded to 0.1 s changes
     var onSourceEvent: (@MainActor (SourceEvent) -> Void)?     // interruption and failure only
@@ -213,7 +216,7 @@ enum EngineNotice: Sendable { case propMeUp, trackingLimited }
 }
 ```
 
-**One frame:** take a free slot (3 exist; none free: drop the frame, which real timestamps tolerate) → motion gate → `ring.push` →
+**One frame:** take a free slot (3 exist; none free: drop the frame, which real timestamps tolerate) → tracking gate → `ring.push` →
 ingest → `MarchPlan` → march → composite to drawable → if recording, composite to pixel buffer → commit.
 
 **Ownership rules**
@@ -380,18 +383,15 @@ launching ─ no LiDAR ─▶ blocked(unsupported) ─ choseDemo ─▶ live(dem
 
 ## 13. Q6: motion rule
 
+All four phases are built in one run, so the phase 1 rule "2 cm or 1 degree restarts history" is never written: the reprojecting
+marcher is there from the start. What remains is the first-run advice and one pure gate.
 ```swift
-struct MotionGate {                                   // pure; owned by Engine
-    init(model: MotionModel)
-    mutating func check(pose: simd_double4x4, timestamp: Double, trackingNormal: Bool) -> MotionVerdict
-}
-enum MotionVerdict: Equatable { case accept, skip(EngineNotice), restart(EngineNotice) }
+struct TrackingGate { mutating func check(pose: simd_double4x4, timestamp: Double, trackingNormal: Bool) -> TrackingVerdict }
+enum TrackingVerdict: Equatable { case accept, skip, restart }      // skip and restart show .holdSteady
 ```
-- **Phases 1 and 2 (`propped`):** more than 2 cm or 1 degree from the first slice's pose restarts history and shows "Prop me up".
-- **After phase 3 (`handheld`):** the 2 cm / 1 degree rule and `MotionModel.propped` are deleted from the app. What remains is advice in
-  the first-run card, and one gate: limited tracking skips frames, and after 0.25 s restarts history with "Hold steady, finding my place"; a pose
-  jump over 0.3 m or 15 degrees between slices (relocalisation) also restarts. The static case stays as a unit test with identity poses.
-- **Known limit:** a surface hidden from an older camera position cannot be recovered. It shows as swept or dark. If a ray leaves the frame and re-enters behind something, the swept age can be too small.
+Limited tracking skips frames, and after 0.25 s restarts history. A jump over 0.3 m or 15 degrees between slices (relocalisation)
+also restarts. `.moveSlower` is a hint only, when now differs from the oldest marched slice by over 25 degrees or 0.5 m.
+- **Known limit:** a surface hidden from an older camera position cannot be recovered. It shows dark, and is not filled in.
   Panning leaves a dark band on the leading side: at c = 2, 10 degrees/s and a wall 3 m away, about a third of the picture. Slow panning is the use case.
 
 ## 14. Q7: tests
@@ -401,7 +401,9 @@ enum MotionVerdict: Equatable { case accept, skip(EngineNotice), restart(EngineN
 - Unknown slices skipped; first resolvable sample already behind a surface; filling gives `noData`; dropped burst does not sweep a static wall.
 - Identity poses: static probe and reprojecting probe give identical outcomes at every pixel. Moving camera over a flat wall: distance is
   within 2 cm of the analytic value (the prototype's worst was 1.1 cm), and row 0 is never skipped.
-- Decimator (60 fps jittered, 30 fps, gaps; 152 slices always span at least 5 s), motion gate, display transform corners, slider mapping.
+- A parallax blocker in a static scene never gives `swept`; a mover under millimetre pose jitter still does; stepping back from a
+  clamped wall gives no false hit.
+- Decimator (60 fps jittered, 30 fps, gaps; 152 slices always span at least 5 s), tracking gate, display transform corners, slider mapping.
 - Both reducers as event tables, including overlapping pauses, demo never emitting `askCamera`, denied Photos, and stop while starting.
 
 **GPU parity (`MarchParityTests`), in the simulator, no skips: a missing Metal device fails the test**
@@ -412,7 +414,8 @@ enum MotionVerdict: Equatable { case accept, skip(EngineNotice), restart(EngineN
    by one slice, that rule cannot see the ghost bug, so outcome kind and distance (within `c*gap + 0.02` m) are also compared.
 4. **Moving mask:** depth varies by more than 0.1 m across the marched rows. For moving cameras: any slice probed along the ray
    lands on a moving primitive, computed on the CPU from `primitives(at:)`. Assert at least 500 pixels. Report index, kind and distance
-   agreement for the whole image and for moving pixels separately; each must be >= 99%.
+   agreement for the whole image, for moving pixels and for pixels the CPU calls swept, separately; each must be >= 99%.
+   Each speed must total at least 200 swept pixels over its cases.
 5. **Negative control:** a test-only marcher without the swept branch must disagree in kind and distance on the pixels the real one calls swept
    (count asserted above zero). `|dk|` is not used here.
 
@@ -441,9 +444,9 @@ delay map and legend; record → saved; critical pause. Screenshots attached.
 
 ## 15. Phase order
 
-| Phase | Adds | Left unchanged |
-|---|---|---|
-| 1 | Reference, ring, synthetic, ingest, march, composite, ARKit, state machine core; `MotionModel.propped`, c = 2 | |
-| 2 | Slider, pulse, delay map, exposure lock, recording, first run, thermal | Buffers, march |
-| 3 | Switch to `.handheld`, new gate rules, delete propped code | Shaders: they reproject from day one |
-| 4 | Labels, Reduce Motion, demo polish, privacy manifest (no tracking, no collected data, UserDefaults reason CA92.1), icon, store text | Core |
+| Phase | Adds |
+|---|---|
+| 1 | Reference (reprojecting CPU marcher), ring, synthetic source, ingest, march, composite, ARKit, state machine core, c = 2 |
+| 2 | Slider, pulse, delay map, exposure lock, recording, first run, thermal |
+| 3 | Tracking gate, moving-camera parity rows, pan and drift evidence |
+| 4 | Labels, Reduce Motion, demo polish, privacy manifest (no tracking, no collected data, UserDefaults reason CA92.1), icon, store text |
