@@ -26,7 +26,7 @@ enum RecordingEvent: Equatable, Sendable {
     case photosDenied
     case savedToPhotos
     case failed(String)
-    /// The clip stays in the app until the next launch.
+    /// The clip stays in the app, which offers it again at the next launch.
     case keptForLater
     case dismissed
 }

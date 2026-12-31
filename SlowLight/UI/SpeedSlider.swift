@@ -22,7 +22,7 @@ struct SpeedSlider: View {
                 .tint(.white)
                 .frame(minHeight: 44)
         }
-        // SwiftUI cuts such a drag short by writing the end of the scale, sometimes twice, and may never say that it is over.
+        // When the app is left during a drag, SwiftUI writes the end of the scale, and may never say that the drag is over.
         .onChange(of: scenePhase) { if scenePhase != .active { hold(nil) } }
         .onDisappear { hold(nil) }
         .accessibilityElement(children: .ignore)
