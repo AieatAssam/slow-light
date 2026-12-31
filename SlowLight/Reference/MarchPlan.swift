@@ -25,29 +25,38 @@ struct MarchPlan: Sendable {
 
     let speed: Double
     let rows: [Row]
+    /// Rows beyond the last one the march needs, to measure how things moved before it.
+    let older: [Row]
+    var history: [Row] { rows + older }
     /// False while the history is still filling.
     let reachesLimit: Bool
 
-    init?(newestFirst: [SliceRecord], speed: SpeedOfLight, tolerance: HitTolerance = HitTolerance()) {
+    init?(
+        newestFirst: [SliceRecord], speed: SpeedOfLight, tolerance: HitTolerance = HitTolerance(), extraHistory: Double = 0
+    ) {
         guard case .finite(let c) = speed, let now = newestFirst.first else { return nil }
-        var rows: [Row] = []
+        var rows: [Row] = [], older: [Row] = []
         var previous = now.timestamp
-        var reachesLimit = false
+        var end = Double.infinity
         for slice in newestFirst {
             let age = now.timestamp - slice.timestamp
+            if age > end { break }
             let reach = c * age
-            rows.append(Row(
+            let row = Row(
                 age: age, reach: reach, eps: tolerance.gain * c * (previous - slice.timestamp) + tolerance.base,
                 sliceFromNow: rows.isEmpty ? matrix_identity_double4x4 : slice.pose.inverse * now.pose,
-                slice: slice))
+                slice: slice)
             previous = slice.timestamp
-            if reach >= Self.dmax - Self.reachTolerance {
-                reachesLimit = true
-                break
+            if end.isFinite {
+                older.append(row)
+            } else {
+                rows.append(row)
+                if reach >= Self.dmax - Self.reachTolerance { end = age + extraHistory }
             }
         }
         self.speed = c
         self.rows = rows
-        self.reachesLimit = reachesLimit
+        self.older = older
+        reachesLimit = end.isFinite
     }
 }

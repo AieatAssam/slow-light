@@ -5,6 +5,8 @@ struct LightEffects: OptionSet, Hashable, Sendable {
     static let redShift = LightEffects(rawValue: 1)
     static let headlight = LightEffects(rawValue: 2)
     static let splitColours = LightEffects(rawValue: 4)
+
+    var needRecession: Bool { !isDisjoint(with: [.redShift, .headlight]) }
 }
 
 /// One march for all light, or one for each colour when they travel at different speeds.
@@ -24,7 +26,10 @@ extension LayeredPlan {
     ) {
         guard case .finite(let c) = speed else { return nil }
         let speeds = effects.contains(.splitColours) ? Self.colourSpeeds.map { c * $0 } : [c]
-        let layers = speeds.compactMap { MarchPlan(newestFirst: newestFirst, speed: .finite($0), tolerance: tolerance) }
+        let extraHistory = effects.needRecession ? Recession.extraHistory : 0
+        let layers = speeds.compactMap {
+            MarchPlan(newestFirst: newestFirst, speed: .finite($0), tolerance: tolerance, extraHistory: extraHistory)
+        }
         guard layers.count == speeds.count else { return nil }
         self.init(layers: layers, effects: effects)
     }

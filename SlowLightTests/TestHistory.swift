@@ -31,7 +31,7 @@ func yaw(_ radians: Double) -> simd_double4x4 {
 func depthImages(
     _ plan: MarchPlan, world: (SIMD3<Double>, SIMD3<Double>, Double) -> Double
 ) -> DepthImages {
-    DepthImages(width: DepthGrid.width, height: DepthGrid.height, slices: plan.rows.map { row in
+    DepthImages(width: DepthGrid.width, height: DepthGrid.height, slices: plan.history.map { row in
         let slice = row.slice
         return (0..<DepthGrid.count).map { index in
             let ray = slice.pose.rotate(slice.intrinsics.ray(DepthGrid.uv(index)))

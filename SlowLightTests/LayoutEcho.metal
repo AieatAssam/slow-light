@@ -17,6 +17,7 @@ kernel void layout_echo(constant SliceRow *rows [[buffer(0)]],
     for (uint c = 0; c < 4; c++) { for (uint r = 0; r < 4; r++) { out[n++] = row.sliceFromNow.columns[c][r]; } }
     for (uint i = 0; i < 4; i++) { out[n++] = row.intrinsics[i]; }
     out[n++] = row.age; out[n++] = row.reach; out[n++] = row.eps; out[n++] = row.colourScale; out[n++] = row.layer;
+    out[n++] = row.earlier; out[n++] = row.earliest;
 
     constant FrameUniforms &frame = frames[1];
     for (uint i = 0; i < 4; i++) { out[n++] = frame.nowIntrinsics[i]; }

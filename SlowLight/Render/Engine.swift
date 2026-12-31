@@ -194,7 +194,7 @@ struct EngineStats: Equatable, Sendable {
         if let plan = LayeredPlan(
             newestFirst: ring.newestFirst, speed: settings.speed, effects: settings.effects, tolerance: settings.tolerance) {
             if let oldest = plan.layers[0].rows.last { gate.compare(pose, withOldest: oldest.slice.pose, at: now) }
-            _ = try renderer.encodeMarch(plan, ring: ring, slot: slot, commands)
+            try renderer.encodeMarch(plan, ring: ring, slot: slot, commands)
             moment = .delayed(plan)
         } else {
             moment = .newest(slice)

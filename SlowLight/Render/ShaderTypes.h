@@ -37,7 +37,8 @@ typedef struct {
     simd_float4 intrinsics;  // fu fv cu cv
     float age, reach, eps, colourScale;
     uint32_t layer;
-    uint32_t pad[3];
+    uint32_t earlier, earliest;  // rows to measure recession against, 0: none
+    uint32_t pad;
 } SliceRow;
 
 typedef struct {

@@ -16,17 +16,18 @@ extension GPUTests {
 
             let row = SliceRow(
                 sliceFromNow: simd_float4x4(SIMD4(1, 2, 3, 4), SIMD4(5, 6, 7, 8), SIMD4(9, 10, 11, 12), SIMD4(13, 14, 15, 16)),
-                intrinsics: SIMD4(17, 18, 19, 20), age: 21, reach: 22, eps: 23, colourScale: 24, layer: 25, pad: (0, 0, 0))
+                intrinsics: SIMD4(17, 18, 19, 20), age: 21, reach: 22, eps: 23, colourScale: 24, layer: 25,
+                earlier: 26, earliest: 27, pad: 0)
             let frame = FrameUniforms(
-                nowIntrinsics: SIMD4(26, 27, 28, 29), sensorFromView: SIMD4(30, 31, 32, 33), sensorOffset: SIMD2(34, 35),
-                rowCount: 36, flags: 37, dmax: 38, speed: 39, pulseAge: 40, pulseWidth: 41, legendSeconds: 42,
-                firstRow: 43, layerCount: 44, pad: 0)
+                nowIntrinsics: SIMD4(28, 29, 30, 31), sensorFromView: SIMD4(32, 33, 34, 35), sensorOffset: SIMD2(36, 37),
+                rowCount: 38, flags: 39, dmax: 40, speed: 41, pulseAge: 42, pulseWidth: 43, legendSeconds: 44,
+                firstRow: 45, layerCount: 46, pad: 0)
             let ingest = IngestUniforms(
-                intrinsics: SIMD4(45, 46, 47, 48), dmax: 49, layer: 50, colourWidth: 51, colourHeight: 52)
-            let texel = MarchTexel(k: 53, outcome: 54, distance: 55)
+                intrinsics: SIMD4(47, 48, 49, 50), dmax: 51, layer: 52, colourWidth: 53, colourHeight: 54)
+            let texel = MarchTexel(k: 55, outcome: 56, distance: 57)
             let primitive = ScenePrimitive(
-                a: SIMD4(56, 57, 58, 59), b: SIMD4(60, 61, 62, 63), colour: SIMD4(64, 65, 66, 67),
-                shape: 68, surface: 69, pad: (0, 0))
+                a: SIMD4(58, 59, 60, 61), b: SIMD4(62, 63, 64, 65), colour: SIMD4(66, 67, 68, 69),
+                shape: 70, surface: 71, pad: (0, 0))
 
             let gpu = try GPU()
             let device = gpu.queue.device
@@ -36,7 +37,7 @@ extension GPUTests {
                 let buffer = [value, value].withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count) }
                 return try #require(buffer)
             }
-            let output = try #require(device.makeBuffer(length: 69 * 4, options: .storageModeShared))
+            let output = try #require(device.makeBuffer(length: 71 * 4, options: .storageModeShared))
             let inputs = [try pair(row), try pair(frame), try pair(ingest), try pair(texel), try pair(primitive), output]
             // Zeroing the first element makes a shader that reads the wrong stride return zeros.
             for input in inputs.dropLast() { memset(input.contents(), 0, input.length / 2) }
@@ -46,8 +47,8 @@ extension GPUTests {
                 encoder.dispatch(echo, width: 1, height: 1)
                 encoder.endEncoding()
             }
-            let echoed = Array(UnsafeRawBufferPointer(start: output.contents(), count: 69 * 4).bindMemory(to: Float.self))
-            #expect(echoed == (1...69).map(Float.init))
+            let echoed = Array(UnsafeRawBufferPointer(start: output.contents(), count: 71 * 4).bindMemory(to: Float.self))
+            #expect(echoed == (1...71).map(Float.init))
         }
     }
 

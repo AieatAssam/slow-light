@@ -20,9 +20,14 @@ struct CompositeStyle: Equatable, Sendable {
 
 @MainActor final class Renderer {
     static let framesInFlight = 3
-    /// Buffers of `layerCount` layers each, the first at the set speed.
-    private struct Slot {
-        let rows, march: any MTLBuffer
+    /// What one frame's march needs and finds, for `layerCount` layers each, the first at the set speed. The findings are
+    /// valid once the frame's commands complete and until the slot is used again.
+    struct Slot {
+        fileprivate let rows: any MTLBuffer
+        /// `DepthGrid.count` `MarchTexel`s a layer.
+        let march: any MTLBuffer
+        /// `DepthGrid.count` floats a layer, in metres per second. Written only for effects that need it.
+        let recession: any MTLBuffer
     }
 
     private static let layerCount = LayeredPlan.colourSpeeds.count
@@ -30,10 +35,11 @@ struct CompositeStyle: Equatable, Sendable {
     private static let rowsPerLayer = 160
     private static let rowsLength = rowsPerLayer * MemoryLayout<SliceRow>.stride
     private static let marchLength = DepthGrid.count * MemoryLayout<MarchTexel>.stride
+    private static let recessionLength = DepthGrid.count * MemoryLayout<Float>.stride
 
     static let targetFormat = MTLPixelFormat.bgra8Unorm
 
-    private let ingestColour, ingestDepth, march: any MTLComputePipelineState
+    private let ingestColour, ingestDepth, march, recession: any MTLComputePipelineState
     private let composite: any MTLRenderPipelineState
     private let slots: [Slot]
 
@@ -42,6 +48,7 @@ struct CompositeStyle: Equatable, Sendable {
         ingestColour = try device.makeComputePipeline("ingest_colour", in: library)
         ingestDepth = try device.makeComputePipeline("ingest_depth", in: library)
         march = try device.makeComputePipeline("march", in: library)
+        recession = try device.makeComputePipeline("recession", in: library)
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.vertexFunction = library.makeFunction(name: "composite_vertex")
         descriptor.fragmentFunction = library.makeFunction(name: "composite_fragment")
@@ -49,9 +56,11 @@ struct CompositeStyle: Equatable, Sendable {
         composite = try device.makeRenderPipelineState(descriptor: descriptor)
         slots = try (0..<Self.framesInFlight).map { _ in
             guard let rows = device.makeBuffer(length: Self.layerCount * Self.rowsLength, options: .storageModeShared),
-                  let march = device.makeBuffer(length: Self.layerCount * Self.marchLength, options: .storageModeShared)
+                  let march = device.makeBuffer(length: Self.layerCount * Self.marchLength, options: .storageModeShared),
+                  let recession = device.makeBuffer(
+                    length: Self.layerCount * Self.recessionLength, options: .storageModeShared)
             else { throw RenderError.outOfResources }
-            return Slot(rows: rows, march: march)
+            return Slot(rows: rows, march: march, recession: recession)
         }
     }
 
@@ -72,24 +81,32 @@ struct CompositeStyle: Equatable, Sendable {
         encoder.endEncoding()
     }
 
-    /// Returns `DepthGrid.count` `MarchTexel`s for each layer, valid once `commands` completes and until the slot is used again.
+    @discardableResult
     func encodeMarch(
         _ plan: LayeredPlan, ring: HistoryRing, slot: Int, _ commands: any MTLCommandBuffer
-    ) throws -> any MTLBuffer {
+    ) throws -> Slot {
         let slot = slots[slot]
         guard let encoder = commands.makeComputeCommandEncoder() else { throw RenderError.outOfResources }
         encoder.setTexture(ring.radialDepth, index: 0)
         for (index, layer) in plan.layers.enumerated() {
             let rows = slot.rows.contents().assumingMemoryBound(to: SliceRow.self) + index * Self.rowsPerLayer
-            for (k, row) in layer.rows.enumerated() { rows[k] = SliceRow(row) }
+            for (k, row) in layer.history.enumerated() { rows[k] = SliceRow(row) }
             var uniforms = FrameUniforms(layer)
             encoder.setBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
             encoder.setBuffer(slot.rows, offset: index * Self.rowsLength, index: 1)
             encoder.setBuffer(slot.march, offset: index * Self.marchLength, index: 2)
             encoder.dispatch(march, width: DepthGrid.width, height: DepthGrid.height)
+            guard plan.effects.needRecession else { continue }
+            for k in layer.rows.indices {
+                guard let (near, far) = Recession.earlier(than: k, in: layer.history) else { break }
+                rows[k].earlier = UInt32(near)
+                rows[k].earliest = UInt32(far)
+            }
+            encoder.setBuffer(slot.recession, offset: index * Self.recessionLength, index: 3)
+            encoder.dispatch(recession, width: DepthGrid.width, height: DepthGrid.height)
         }
         encoder.endEncoding()
-        return slot.march
+        return slot
     }
 
     /// A delayed `moment` must have been marched in `slot`.
@@ -157,13 +174,15 @@ extension SliceRow {
     init(newest slice: SliceRecord) {
         self.init(
             sliceFromNow: matrix_identity_float4x4, intrinsics: SIMD4<Float>(slice.intrinsics), age: 0, reach: 0, eps: 0,
-            colourScale: slice.colourScale.rawValue, layer: UInt32(slice.layer), pad: (0, 0, 0))
+            colourScale: slice.colourScale.rawValue, layer: UInt32(slice.layer),
+            earlier: 0, earliest: 0, pad: 0)
     }
 
     init(_ row: MarchPlan.Row) {
         self.init(
             sliceFromNow: simd_float4x4(row.sliceFromNow), intrinsics: SIMD4<Float>(row.slice.intrinsics),
             age: Float(row.age), reach: Float(row.reach), eps: Float(row.eps),
-            colourScale: row.slice.colourScale.rawValue, layer: UInt32(row.slice.layer), pad: (0, 0, 0))
+            colourScale: row.slice.colourScale.rawValue, layer: UInt32(row.slice.layer),
+            earlier: 0, earliest: 0, pad: 0)
     }
 }

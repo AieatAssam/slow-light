@@ -93,7 +93,7 @@ struct Picture {
                 style.pulseAge = pulseStart.map { frame.timestamp - $0 }
                 try gpu.run {
                     try renderer.encodeIngest(frame, into: slice, ring: ring, $0)
-                    if let plan { _ = try renderer.encodeMarch(plan, ring: ring, slot: 0, $0) }
+                    if let plan { try renderer.encodeMarch(plan, ring: ring, slot: 0, $0) }
                     let moment = plan.map(Moment.delayed) ?? .newest(slice)
                     try renderer.encodeComposite(moment, style, ring: ring, slot: 0, to: target, $0)
                 }

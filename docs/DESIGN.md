@@ -33,8 +33,9 @@ Derived, never stored: filling, countdown, N, eps, colour quality (from thermal 
 App/        SlowLightApp, AppModel, AppReducer, RecordingReducer, SystemServices
 Capture/    FrameSource, CapturedFrame, FrameClock, FrameDecimator, ARKitSource, ExposureLock, Stillness, SyntheticSource, SyntheticScene
 History/    HistoryRing, SliceRecord, TrackingGate
-Reference/  SpeedOfLight, LightEffects (and LayeredPlan), Camera (conventions, NormalizedIntrinsics), MarchPlan, Marcher, DepthRepair
-Render/     ShaderTypes.h, Engine, Renderer, DisplayTransform, Synthetic.metal, Ingest.metal, March.metal,
+Reference/  SpeedOfLight, LightEffects (and LayeredPlan), Camera (conventions, NormalizedIntrinsics), MarchPlan, Marcher, DepthRepair,
+            Recession
+Render/     ShaderTypes.h, Engine, Renderer, DisplayTransform, Synthetic.metal, Ingest.metal, March.metal, Recession.metal,
             Composite.metal (delay, delay map tint and pulse), VideoOutput, Shared.metal.h
 Record/     VideoRecorder, PhotosSaver, ClipFolder
 UI/         RootView, LiveView (MTKView), ControlsView, SpeedSlider, DelayLegend, DemoCaption, FirstRunCard, BlockedView, PauseView,
@@ -258,7 +259,7 @@ ingest → `MarchPlan` → march → composite to drawable → if recording, com
 typedef struct { simd_float4x4 sliceFromNow;      // 0
                  simd_float4 intrinsics;          // 64  fu fv cu cv
                  float age, reach, eps, colourScale; // 80
-                 uint32_t layer; uint32_t pad[3]; } SliceRow;            // 96, stride 112
+                 uint32_t layer, earlier, earliest, pad; } SliceRow;            // 96, stride 112
 typedef struct { simd_float4 nowIntrinsics;       // 0
                  simd_float4 sensorFromView;      // 16  2x2, column major
                  simd_float2 sensorOffset;        // 32
@@ -269,7 +270,8 @@ typedef struct { simd_float4 intrinsics; float dmax; uint32_t layer, colourWidth
 typedef struct { uint16_t k; uint16_t outcome; float distance; } MarchTexel;   // 8; outcome 0 noData 1 hit 2 swept 3 horizon
 ```
 Per slot, two shared `MTLBuffer`s with room for three layers each: `SliceRow[160]` (over the 4 KB `setBytes` limit; 160, so that a layer
-starts on a multiple of 256 bytes) and `MarchTexel[256*192]` (384 KB). Without split colours only the first layer is written and read. The march result is a buffer, not a texture, so tests read it directly.
+starts on a multiple of 256 bytes) and `MarchTexel[256*192]` (384 KB). A third holds the recession, a float a texel. Without split colours only the first layer is written and
+read, and without red shift and headlight the recession is not. The march result is a buffer, not a texture, so tests read it directly.
 The two composites differ in view transform, so each passes its own `FrameUniforms`, one for each layer, with `setFragmentBytes`.
 
 | Entry point | Kind | Inputs → output |
@@ -278,6 +280,7 @@ The two composites differ in view transform, so each passes its own `FrameUnifor
 | `ingest_colour` | kernel | source Y, CbCr, linear sampler → ring layer at the slice's scale |
 | `ingest_depth` | kernel | planar, confidence → repaired radial depth layer |
 | `march` | kernel | rows, radialDepth → `MarchTexel` buffer |
+| `recession` | kernel | rows, march buffer, radialDepth → metres per second, a float a texel; only for effects that need it |
 | `composite_vertex`, `composite_fragment` | render | march buffer, rows, ring → screen or video |
 | `layout_echo` | kernel, test target only | structs → each field as float |
 
@@ -342,6 +345,20 @@ turns them on.
   Each has its own `MarchPlan`, rows and march, and the pixel is `(red.r, green.g, blue.b)`. So the picture fills with red first, a mover has
   coloured fringes, the flash is a rainbow, and what stands still keeps its colour. The delay map tints by the set speed alone, and what only
   faster light has brought stays dark there.
+
+- **Recession:** red shift and headlight need the speed at which what a pixel shows moved away when its light left. `Recession` is the reference
+  and the `recession` kernel matches it. The seen point `p` is looked up in the first slices at least 0.09 s and 0.19 s older than the one seen.
+  With `behind(j) = |p from camera j| - depth there`, each gives `v = (behind(older) - behind(seen)) / dt`, and the mean counts when the two
+  agree within 0.3 m/s and it is under 4 m/s. A step from one thing to another gives two different speeds and is dropped. Poses are used, so
+  the phone's own movement drops out. The mean of the 3x3 texels on the same surface is taken if over three quarters of them have a speed.
+  Then speeds under 0.12 m/s become 0, rising smoothly to all of it at 0.24 m/s: in that order, or noise would get through.
+  - Depth is read between the four nearest texels, unlike in the march, and against the same reading in the slice that is seen. The floor
+    changes by 6 cm from one texel to the next at 4 m, which a drifting phone would otherwise turn into 0.3 m/s.
+  - Things near the end of the march are compared with slices beyond it, so `MarchPlan.older` holds up to 0.25 s more, only for these effects.
+    `rows` still ends at N, and the march and the composite use nothing else. Which rows to compare is worked out on the CPU, into `SliceRow`.
+    At 1 m/s the ring has only one slice to spare, so nothing beyond about 4.8 m has a speed there.
+  - Swept, horizon, unknown and clamped depth have no speed, and neither has a ring one texel wide around everything.
+  - It is the speed of the surface along the ray. A slanted or round surface that slides sideways has some of it too.
 
 ## 10. Q3: orientation
 
@@ -523,6 +540,10 @@ A stop, a change of source and an interruption do draw: one dark picture, becaus
 | camera | still; pan 10 degrees/s; drift 0.1 m/s |
 
 That is 54 combinations. Each scripted run is reused for all three speeds, so only 18 histories are rendered. At c = 20, 1 s is already full.
+
+The recession is compared in the same runs, on the shader's own march: within 0.02 m/s on at least 99% of all texels, and of those with a speed.
+`RecessionTests` has worlds with known speeds, moving phones and noise. The demo room frozen at t = 5 and seen by the moving phones of
+`PanningTests` has a speed at 55 of 49,152 texels while panning, 10 while drifting and 0 at rest, mostly at creases in the figure.
 
 **Other GPU tests**
 - `layout_echo`: every struct field written in Swift comes back from the shader; `MemoryLayout` strides are 112, 80, 32, 8.
