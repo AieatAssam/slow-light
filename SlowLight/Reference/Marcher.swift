@@ -21,19 +21,22 @@ struct MarchSample: Equatable, Sendable {
 
 enum Probe: Sendable {
     case unknown
-    /// `offRay` is how far the seen surface lies from the current ray, zero when the camera has not moved.
-    case sample(pointDistance: Double, depth: Double, offRay: Double)
+    /// `offRay` is how far the seen surface lies from the current ray, zero when the camera has not moved. Not clear: so close
+    /// to a nearer outline that the depth or the colour there may belong to the nearer thing.
+    case sample(pointDistance: Double, depth: Double, offRay: Double, isClear: Bool = true)
 }
 
-/// Radial depth per slice, in the order of the plan's rows. `dmax` means open, -1 means unknown.
+/// Radial depth per slice, in the order of the plan's rows. `dmax` means open and 0 unknown. Below 0 it is the same depth, but
+/// not clear: see `DepthRepair.besideOutlines`.
 struct DepthImages: Sendable {
     let width, height: Int
     let slices: [[Float]]
 
-    /// The nearest texel, never filtered. Nil outside the picture.
-    func value(_ k: Int, at uv: SIMD2<Double>) -> Double? {
+    /// The nearest texel, never filtered. Nil outside the picture and where unknown.
+    func value(_ k: Int, at uv: SIMD2<Double>) -> (depth: Double, isClear: Bool)? {
         guard uv.x >= 0, uv.x < 1, uv.y >= 0, uv.y < 1 else { return nil }
-        return Double(slices[k][Int(uv.y * Double(height)) * width + Int(uv.x * Double(width))])
+        let stored = Double(slices[k][Int(uv.y * Double(height)) * width + Int(uv.x * Double(width))])
+        return stored == 0 ? nil : (abs(stored), stored > 0)
     }
 }
 
@@ -49,33 +52,54 @@ enum Marcher {
 
     /// `sees` tells whether slice k had a clear view of a surface that far along the current ray. When the camera is still
     /// it always did. When it has moved, an outline that stood within a texel of the surface may have covered it.
+    ///
+    /// Samples that are not clear count only where the clear ones find nothing. Beside something that moves, a slice from
+    /// a moment later or earlier has a clear view. Beside something that stands still none has, and none is needed.
     static func march(
         _ plan: MarchPlan, sees: (Int, Double) -> Bool = { _, _ in true }, probe: (Int) -> Probe
     ) -> MarchSample {
-        var openDepth: Double?
+        let clear = march(plan, onlyClear: true, sees: sees, probe: probe)
+        return clear == .noData ? march(plan, onlyClear: false, sees: sees, probe: probe) : clear
+    }
+
+    private static func march(
+        _ plan: MarchPlan, onlyClear: Bool, sees: (Int, Double) -> Bool, probe: (Int) -> Probe
+    ) -> MarchSample {
+        /// The last slice that saw nothing as near as the ray had come, and what it saw behind.
+        var open: (k: Int, depth: Double)?
         for (k, row) in plan.rows.enumerated() {
-            guard case .sample(let rho, let depth, let offRay) = probe(k) else {
-                openDepth = nil
+            guard case .sample(let rho, let depth, let offRay, let isClear) = probe(k) else {
+                open = nil
                 continue
             }
-            if depth >= MarchPlan.dmax || depth > rho + MarchPlan.reachTolerance {
-                openDepth = depth
+            if onlyClear, !isClear {
+                // The view before stays good: what comes next may show that something crossed it.
+            } else if depth >= MarchPlan.dmax || depth > rho + MarchPlan.reachTolerance {
+                open = (k, depth)
             } else {
                 let texel = depth / (row.slice.intrinsics.fu * Double(DepthGrid.width))
                 let distance = row.reach - (rho - depth)
-                if rho - depth <= row.eps {
-                    let isAhead = openDepth.map { isOneSurface($0, depth) } ?? false
+                let isAhead = open.map { isOneSurface($0.depth, depth) } ?? false
+                // The slice before, clear or not, did not see this there. So it left before its light could be on the ray,
+                // unless it did so between the two slices.
+                let tolerance = open == nil || isAhead ? row.eps : row.reach - plan.rows[k - 1].reach
+                if rho - depth <= tolerance {
                     if isAhead || offRay <= hitTexels * texel, sees(k, distance) {
                         return MarchSample(outcome: .hit(k), distance: distance)
                     }
-                } else if let seen = openDepth.map({ min($0, MarchPlan.dmax) }),
-                          offRay <= max(sweptMinimumTolerance, sweptTexels * texel), sees(k - 1, seen) {
-                    return MarchSample(outcome: .swept(k - 1), distance: seen)
+                } else if let open, offRay <= max(sweptMinimumTolerance, sweptTexels * texel) {
+                    let seen = min(open.depth, MarchPlan.dmax)
+                    if sees(open.k, seen) {
+                        // The same thing before and after a stretch without a clear view: nothing crossed it.
+                        return MarchSample(outcome: isAhead && open.k < k - 1 ? .hit(open.k) : .swept(open.k), distance: seen)
+                    }
                 }
-                openDepth = nil
+                open = nil
             }
             if row.reach >= MarchPlan.dmax - MarchPlan.reachTolerance {
-                return openDepth == nil ? .noData : MarchSample(outcome: .horizon(k), distance: MarchPlan.dmax)
+                // The ray may have passed what an earlier slice saw nearer than that, without a clear view of it.
+                guard let open, open.k == k || open.depth >= MarchPlan.dmax else { return .noData }
+                return MarchSample(outcome: .horizon(open.k), distance: MarchPlan.dmax)
             }
         }
         return .noData
@@ -93,14 +117,14 @@ enum Marcher {
                 let point = row.sliceFromNow.translation + row.sliceFromNow.rotate(ray) * distance
                 return point.z < 0 ? (row.slice.intrinsics.project(point), simd_length(point)) : nil
             }
-            guard let here = place(distance), let seen = depth.value(k, at: here.uv), seen > 0,
+            guard let here = place(distance), let seen = depth.value(k, at: here.uv)?.depth,
                   isOneSurface(seen, min(here.rho, MarchPlan.dmax)) else { return false }
             // Things nearer have moved this way against the surface since then, all of them along one line.
             guard let nearer = place(distance / 2) else { return true }
             let shift = (nearer.uv - here.uv) * size
             guard simd_length(shift) > leastShift,
-                  let beside = depth.value(k, at: here.uv - simd_normalize(shift) / size),
-                  beside > 0, beside < seen, !isOneSurface(beside, seen), let outline = place(beside)
+                  let beside = depth.value(k, at: here.uv - simd_normalize(shift) / size)?.depth,
+                  beside < seen, !isOneSurface(beside, seen), let outline = place(beside)
             else { return true }
             return simd_length((outline.uv - here.uv) * size) <= leastShift
         }
@@ -121,8 +145,8 @@ enum Marcher {
     private static func sample(
         _ images: DepthImages, _ k: Int, at uv: SIMD2<Double>, pointDistance: Double, cameraToRay: Double
     ) -> Probe {
-        guard let depth = images.value(k, at: uv), depth > 0 else { return .unknown }
+        guard let (depth, isClear) = images.value(k, at: uv) else { return .unknown }
         let offRay = pointDistance > 0 ? cameraToRay * (1 - depth / pointDistance) : 0
-        return .sample(pointDistance: pointDistance, depth: depth, offRay: offRay)
+        return .sample(pointDistance: pointDistance, depth: depth, offRay: offRay, isClear: isClear)
     }
 }

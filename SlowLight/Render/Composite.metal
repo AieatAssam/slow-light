@@ -48,32 +48,10 @@ struct History {
         return rgbFromYCC(float3(y, c));
     }
 
+    /// Negative beside a nearer outline.
     float depth(uint k, float2 uv) const {
         uint2 size = uint2(radialDepth.get_width(), radialDepth.get_height());
         return radialDepth.read(min(uint2(uv * float2(size)), size - 1), rows[k].layer).r;
-    }
-
-    /// Whether something nearer than `distance` is close enough to `uv` to stain its colour.
-    bool isStained(uint k, float2 uv, float distance) const {
-        int2 size = int2(radialDepth.get_width(), radialDepth.get_height());
-        int2 middle = int2(uv * float2(size));
-        for (int y = -1; y <= 1; y++) {
-            for (int x = -1; x <= 1; x++) {
-                float d = radialDepth.read(uint2(clamp(middle + int2(x, y), int2(0), size - 1)), rows[k].layer).r;
-                if (d > 0 && d < distance - rows[k].eps) { return true; }
-            }
-        }
-        return false;
-    }
-
-    /// A swept pixel shows the slice before the mover crossed it, when the mover's edge may already touch this pixel.
-    uint sliceToShow(MarchTexel texel, float3 ray) const {
-        if (texel.outcome != OutcomeSwept) { return texel.k; }
-        for (uint back = 0; back < 3 && back <= texel.k; back++) {
-            uint k = texel.k - back;
-            if (!isStained(k, uvInSlice(k, ray, texel.distance), texel.distance)) { return k; }
-        }
-        return texel.k;
     }
 };
 
@@ -117,9 +95,13 @@ static bool blendAlongSurface(thread const Candidate (&candidates)[4], uint near
     float newer = history.rows[j - 1].age, older = history.rows[j].age;
     float2 uvNewer = history.uvInSlice(j - 1, ray, distance), uvOlder = history.uvInSlice(j, ray, distance);
     float depthNewer = history.depth(j - 1, uvNewer), depthOlder = history.depth(j, uvOlder);
-    if (depthNewer <= 0 || depthOlder <= 0 || abs(depthNewer - depthOlder) >= history.rows[j].eps) {
-        uint k = candidates[nearest].texel.k;
-        seen = { history.colour(k, history.uvInSlice(k, ray, distance)), distance, recession };
+    uint k = candidates[nearest].texel.k;
+    float2 uvFound = history.uvInSlice(k, ray, distance);
+    // The march went to another slice for a clear view.
+    bool wasAvoided = history.depth(k, uvFound) > 0 && (depthNewer < 0 || depthOlder < 0);
+    if (wasAvoided || depthNewer == unknownDepth || depthOlder == unknownDepth
+        || abs(abs(depthNewer) - abs(depthOlder)) >= history.rows[j].eps) {
+        seen = { history.colour(k, uvFound), distance, recession };
         return true;
     }
     float fraction = saturate((age - newer) / (older - newer));
@@ -208,7 +190,7 @@ static Appearance appearance(float2 uv, float3 ray, thread const Layer &layer) {
         for (uint i = 0; i < 4; i++) {
             Candidate c = candidates[i];
             if (c.texel.outcome == OutcomeNoData) { continue; }
-            uint k = history.sliceToShow(c.texel, ray);
+            uint k = c.texel.k;
             float3 here = history.colour(k, history.uvInSlice(k, ray, c.texel.distance));
             float3 there = history.colour(k, history.uvInSlice(k, cameraRay(c.uv, layer.frame.nowIntrinsics), c.texel.distance));
             float score = c.weight * exp(-length_squared(here - there) / guideSharpness);

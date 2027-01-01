@@ -43,6 +43,17 @@ import Testing
         #expect(abs(dim[centre] - 3) < 1e-3)
     }
 
+    @Test func onlyWhatIsBehindAnOutlineIsMarked() {
+        // The left half is nearer. Beyond the outline, the wall slopes as one surface.
+        let depth = (0..<width * height).map { index -> Float in
+            index % width < 100 ? 1 : 3 + Float(index % width) * 0.001
+        }
+        let stored = DepthRepair.besideOutlines(depth, width: width, height: height)
+        for index in stored.indices {
+            #expect(stored[index] == ((100..<100 + DepthRepair.outlineReach).contains(index % width) ? -depth[index] : depth[index]))
+        }
+    }
+
     @Test func nothingIsStoredBeyondFiveMetres() {
         #expect(repair { planar, _ in for i in planar.indices { planar[i] = 9 } }.allSatisfy { $0 == 5 })
     }

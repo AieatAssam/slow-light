@@ -98,7 +98,7 @@ extension MarchOutcome {
 /// The marcher with its swept branch missing, which draws a ghost where an object used to be.
 func ghostMarch(_ plan: MarchPlan, _ index: Int, _ depth: DepthImages) -> MarchSample {
     for (k, row) in plan.rows.enumerated() {
-        let d = Double(depth.slices[k][index])
+        let d = Double(depth.slices[k][index].magnitude)
         if d > 0, d < MarchPlan.dmax, d <= row.reach { return MarchSample(outcome: .hit(k), distance: d) }
     }
     return .noData
@@ -110,6 +110,7 @@ extension GPUTests {
         private static var casesRun = 0
         private static var sweptPixels: [Double: Int] = [:]
         private static var recedingPixels = 0
+        private static var controlPixels = 0
         private static var shared: (gpu: GPU, ring: HistoryRing, renderer: Renderer)?
 
         func fixture() throws -> (gpu: GPU, ring: HistoryRing, renderer: Renderer) {
@@ -161,7 +162,7 @@ extension GPUTests {
 
                 let moving: [Bool] = history.motion == .still
                     ? parallelMap(DepthGrid.count) { index in
-                        let seen = depth.slices.prefix(plan.rows.count).lazy.map { $0[index] }.filter { $0 > 0 }
+                        let seen = depth.slices.prefix(plan.rows.count).lazy.map { $0[index].magnitude }.filter { $0 > 0 }
                         guard let low = seen.min(), let high = seen.max() else { return false }
                         return high - low > 0.1
                     }
@@ -180,7 +181,13 @@ extension GPUTests {
 
                 if history.motion == .still, swept.pixels > 0 {
                     let ghosts = parallelMap(DepthGrid.count) { ghostMarch(plan, $0, depth) }
-                    let control = Agreement(shader, ghosts, plan: plan) { truth[$0].outcome.name == "swept" }
+                    // Beside an outline the ray may pass the wall unseen before the mover comes, and both then show the wall.
+                    let control = Agreement(shader, ghosts, plan: plan) { index in
+                        guard case .swept(let k) = truth[index].outcome else { return false }
+                        return depth.slices.prefix(k + 2).allSatisfy { $0[index] > 0 }
+                    }
+                    Self.controlPixels += control.pixels
+                    guard control.pixels > 0 else { continue }
                     #expect(control.kind == 0)
                     // Not zero: at c = 20 a dropped frame allows metres of tolerance, which hides a few ghosts.
                     #expect(control.share(control.distance) < 0.05)
@@ -191,6 +198,7 @@ extension GPUTests {
             if Self.casesRun == HistoryCase.all.count {
                 for speed in Self.speeds { #expect(Self.sweptPixels[speed, default: 0] >= 200, "c \(speed)") }
                 #expect(Self.recedingPixels >= 1000)
+                #expect(Self.controlPixels >= 500)
             }
         }
 

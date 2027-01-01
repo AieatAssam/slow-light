@@ -1,7 +1,33 @@
-/// The reference for the `ingest_depth` kernel.
+/// The reference for the `ingest_depth` and `ingest_outlines` kernels.
 enum DepthRepair {
-    static let unknown: Float = -1
+    static let unknown: Float = 0
     static let minimumGoodNeighbours = 3
+    /// Texels. A real sensor smears an outline over one to three, and lays it up to half a texel beside the colour.
+    static let outlineReach = 3
+
+    /// What the history keeps.
+    static func stored(
+        planar: [Float], confidence: [UInt8], width: Int, height: Int, intrinsics: NormalizedIntrinsics
+    ) -> [Float] {
+        besideOutlines(
+            radial(planar: planar, confidence: confidence, width: width, height: height, intrinsics: intrinsics),
+            width: width, height: height)
+    }
+
+    /// Turns the depth negative where something nearer has its outline within reach. There the depth can be a mixture, and
+    /// the colour can be the nearer thing's. The nearer thing itself is left alone, or a finger would have no clear texel.
+    static func besideOutlines(_ radial: [Float], width: Int, height: Int) -> [Float] {
+        radial.indices.map { index in
+            let x = index % width, y = index / width, here = radial[index]
+            for ny in max(0, y - outlineReach)...min(height - 1, y + outlineReach) {
+                for nx in max(0, x - outlineReach)...min(width - 1, x + outlineReach) {
+                    let there = radial[ny * width + nx]
+                    if there > 0, there < here, !Marcher.isOneSurface(Double(there), Double(here)) { return -here }
+                }
+            }
+            return here
+        }
+    }
 
     /// `confidence` uses ARKit's levels, where 0 is low.
     static func radial(

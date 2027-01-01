@@ -50,7 +50,8 @@ UI/         RootView, LiveView (MTKView), ControlsView, SpeedSlider, EffectsPane
 - Camera space is ARKit's: +x image right, +y image up, looks along -z. Image v points down.
 - Intrinsics are normalised (`fu = fx/width`, `cu = cx/width`), so one value serves depth, full colour and half colour.
 - Unit ray for uv: `normalize((u-cu)/fu, -(v-cv)/fv, -1)`. Radial depth is `z * length((u-cu)/fu, (v-cv)/fv, 1)`.
-- `dmax = 5`, exactly representable in half float. Stored depth is in `(0, 5]`; 5 means **open: nothing before 5 m**; `-1` means **unknown**.
+- `dmax = 5`, exactly representable in half float. Stored depth is in `(0, 5]`; 5 means **open: nothing before 5 m**; `0` means **unknown**.
+  **Below 0** it is the same depth without a clear view: something nearer has its outline within 3 texels (section 3, "Outlines").
 - Times are seconds in Double on the source's clock (ARKit's `frame.timestamp`, or the injected clock). Ages become Float only on upload.
 
 ## 3. Core types (`Reference/`)
@@ -96,19 +97,23 @@ because real timestamps have no single `dt`. The extra slice matters only at the
 
 **March (the algorithm is the design).** Static and handheld use this one loop; only the probe differs.
 ```
-open = false; seen = none                                 // open: slice k-1 saw empty space at our ray point
+// Done twice at most: first with clear samples only, then, if that finds nothing, with all.
+open = none; seen = none                                  // open: the last slice that saw empty space at our ray point
 for k in rows:
-    probe(k) unknown:  open = false; continue             // if this was the last row at the limit: noData
+    probe(k) not clear, first time: open stays; go to the limit test
+    probe(k) unknown:  open = none; continue             // if this was the last row at the limit: noData
     (rho, D, off) = probe(k)                              // rho: ray point's distance from slice k's camera
     if D >= dmax or D > rho + 1e-6:                       // empty here. A clamped 5 m sample is never a surface
-        open = true; seen = D
-    else if rho - D <= eps and (seen is the same surface or off <= 1 depth texel at D) and sees(k, reach - (rho - D)):
+        open = k; seen = D
+    late = (open and seen is another surface) ? reach - reach[k-1] : eps
+    else if rho - D <= late and (seen is the same surface or off <= 1 depth texel at D) and sees(k, reach - (rho - D)):
         return hit(k), distance = reach - (rho - D)
-    else if rho - D > eps and open and off <= max(0.02, 1.5 depth texels at D) and sees(k - 1, min(seen, dmax)):
-        return swept(k - 1), distance = min(seen, dmax)   // it swept across our ray between k and k-1
+    else if rho - D > late and open and off <= max(0.02, 1.5 depth texels at D) and sees(open, min(seen, dmax)):
+        return swept(open), distance = min(seen, dmax)    // it swept across our ray since then
+                                                          // hit(open) if both are one surface with a stretch not clear between
     else:
-        open = false                                      // hidden from the old viewpoint: unknown, not motion
-    if reach >= dmax - 1e-6: return open ? (horizon(k), dmax) : noData
+        open = none                                      // hidden from the old viewpoint: unknown, not motion
+    if reach >= dmax - 1e-6: return open and (open = k or seen >= dmax) ? (horizon(open), dmax) : noData
 return noData
 ```
 `off = distance(camera k, now-ray) * (1 - D / rho)`: how far the blocker is from our ray.
@@ -122,9 +127,22 @@ asks that its depth there agrees (`isOneSurface`: within 0.05 + 0.04 d), and tha
 side parallax moved it from, by more than half a texel. Depth knows an outline only to a texel, so background that close to it may
 have been covered. What fails is unknown, and dark. Without movement `sees` is always true, so section 2 of the spec is untouched.
 
+**Outlines.** The background a few texels beside something nearer cannot be trusted. A real sensor smears the outline into depths
+where nothing is, or lays it beside the colour, and even with perfect depth the colour of a pixel there is partly the nearer thing's.
+Behind something that moves, the swept rule shows just those slices, one after another, so each left a copy of the outline on the
+wall. `DepthRepair.besideOutlines` marks every texel that has something nearer, on another surface, within 3 texels. The march
+passes over the marked ones, and a slice from a moment before or after, which had a clear view, fills in. That is real picture and not
+invented, but of another moment: some frames off as a rule, and more where the view stays blocked for long. Beside something that stands still no slice has a clear view, so the march is done again with
+all samples, and the still room is as before. The nearer thing itself is never marked, or a finger would disappear.
+Only depth decides. Confidence does not, because the front camera has none.
+
+**A surface that was not there a slice ago gets no tolerance.** `eps` is for noise in the depth of one surface. It also let things
+through that had left up to `eps/c` too early, 0.1 s at 2 m/s, which drew a trail behind whatever moves. Where the slice before saw
+something else at that place, the thing must have left between the two slices.
+
 **Reprojecting probe.** Row 0 is the current camera and its point is at the lens, so it reads the pixel's own texel with `rho = 0`
 (the "behind" rule below would wrongly discard it). For other rows, `p = sliceFromNow * (dir * reach)`; unknown if `p.z > -0.01`; project to uv; unknown outside 0..<1;
-nearest depth texel; unknown if the texel is -1; else `(length(p), texel)`. Never filter depth. For identity poses, `rho = reach` and
+nearest depth texel; unknown if the texel is 0; else `(length(p), texel)`. Never filter depth. For identity poses, `rho = reach` and
 a texel centre maps to itself, and `off` is 0, so it reproduces the static marcher.
 
 The loop without the `off` rule was checked with a throwaway prototype: all 8 section 2 rows pass, and 20,000 random depth histories per speed equal the spec
@@ -133,7 +151,7 @@ the reprojecting probe gave the static outcome on all 49,152 pixels.
 
 **Repair.** `DepthRepair.radial(planar:confidence:intrinsics:) -> [Float]` is the Double reference for `ingest_depth`:
 good = finite, > 0, confidence above low. A bad texel takes the median planar z of the good texels in its 5x5 window (at least 3),
-then its own ray length. With fewer than 3 it keeps its raw z if finite and positive, otherwise it is unknown (-1).
+then its own ray length. With fewer than 3 it keeps its raw z if finite and positive, otherwise it is unknown (0).
 Keeping raw low-confidence z stops a far wall, which is often low confidence, from turning black. Clamp to dmax last.
 
 ## 4. Capture
@@ -300,7 +318,8 @@ The two composites differ in view transform, so each passes its own `FrameUnifor
 |---|---|---|
 | `synthetic_colour`, `synthetic_depth` | kernel | primitives → Y and CbCr; planar depth and confidence |
 | `ingest_colour` | kernel | source Y, CbCr, linear sampler → ring layer at the slice's scale |
-| `ingest_depth` | kernel | planar, confidence → repaired radial depth layer |
+| `ingest_depth` | kernel | planar, confidence → repaired radial depth |
+| `ingest_outlines` | kernel | repaired radial depth → ring layer, negative beside a nearer outline |
 | `march` | kernel | rows, radialDepth → `MarchTexel` buffer |
 | `recession_mean`, `recession` | kernel | rows, march buffer, radialDepth → metres per second, a float a texel; only for effects that need it |
 | `composite_vertex`, `composite_fragment` | render | march buffer, rows, ring → screen or video |
@@ -333,7 +352,7 @@ if continuous and none swept:
     D   = bilinear(distance)                     // distance is interpolated, never k
     a   = D / c;  find j near the candidates' k with age[j-1] <= a <= age[j]
     uvA, uvB = reproject(ray*D) into j-1 and j
-    if stored depth at uvA and uvB differ by less than eps[j]:  colour = mix(slice j-1, slice j, fraction of a)
+    if stored depth at uvA and uvB differ by less than eps[j], and both views are clear or the found one is not:  colour = mix(slice j-1, slice j, fraction of a)
     else colour = slice of the nearest candidate
 else:
     for each resolved candidate i: here = slice k_i colour at this pixel's ray and distance_i
@@ -342,9 +361,8 @@ else:
     colour = `here` of the best candidate           // one winner, no mixing
 colour *= smoothstep(0, 0.5, sum of bilinear weights of resolved candidates)   // soft fade to dark
 ```
-- A **swept** candidate shows slice k-1, where the mover's edge may already touch this pixel and leave specks of its colour. When a depth
-  texel within one of the pixel in that slice is nearer than the candidate by over eps, use the slice before crossing it more clearly:
-  k-2, then k-3. The march result is not changed.
+- When the march went to another slice because these had no clear view, the crossfade is left out and the found slice is shown.
+  Otherwise the outline that the march avoided would come back here.
 - The guide is each candidate's **own past slice**, not the current image, because the edges on screen belong to past slices.
 - Source uv is computed here, per output pixel, from ray, distance and slice pose. This replaces the spec's stored source uv: a
   depth-resolution uv would make colour blocky.
@@ -622,7 +640,7 @@ A stop, a change of source and an interruption do draw: one dark picture, becaus
    agreement for the whole image, for moving pixels and for pixels the CPU calls swept, separately; each must be >= 99%.
    Each speed must total at least 200 swept pixels over its cases.
 5. **Negative control:** a test-only marcher without the swept branch must disagree in kind and distance on the pixels the real one calls swept
-   (count asserted above zero): kind never agrees, distance on under 5%. `|dk|` is not used here. Distance alone cannot reach 0% at c = 20,
+   where every view up to there was clear (at least 500 in all): kind never agrees, distance on under 5%. `|dk|` is not used here. Distance alone cannot reach 0% at c = 20,
    because a dropped frame there makes `c*gap` larger than some ghosts are far from the truth. Still camera only.
 
 | Axis | Values |
@@ -651,6 +669,31 @@ The recession is compared in the same runs, on the shader's own march: within 0.
   also through the engine with a turning phone. Recorder: 60 frames give a playable upright file with increasing PTS;
   a blocked consumer drops frames while the display path still completes.
 
+**Something that moves, seen by a real sensor (`GhostingTests`)**. The drawn room's depth is exact and lies right on the colour, so it hid
+most of the ghosting that a LiDAR shows. `SensorFlaws` spoils it, one fault at a time, by what a recording from an M1 iPad Pro shows,
+rounded up to whole texels and in the worst direction. The truth is worked out from where the mover was, not by the marcher. A ghost pixel is wrong and more than one depth texel from
+the mover. Sums of three pictures of 720x960 at c = 2, a person 0.8 m away who walks at 1 m/s, before a wall at 1.8 m:
+
+| Fault | Ghost, before | Ghost, now | Mover lost, before | Mover lost, now |
+|---|---|---|---|---|
+| none | 16,689 | 5,218 | 6,473 | 6,239 |
+| outline smeared over 1 texel | 39,176 | 1,902 | 4,026 | 11,527 |
+| over 2 texels | 66,197 | 2,497 | 6,219 | 20,386 |
+| depth 1 texel beside the colour, along the motion | 9,490 | 3,901 | 10,372 | 10,226 |
+| 1 texel, against it | 41,079 | 5,054 | 7,274 | 8,172 |
+| depth 1 frame late | 5,389 | 4,975 | 82,704 | 81,999 |
+| low confidence beside outlines | 16,631 | 1,989 | 6,742 | 6,998 |
+| noise | 17,501 | 5,275 | 6,644 | 6,488 |
+| colour gathered over 1/60 s | 41,098 | 5,831 | 9,756 | 9,519 |
+| all but the late depth | 105,501 | 1,913 | 8,929 | 10,095 |
+
+No pixel went dark. The price is the smeared outline: a mixture in front of the wall is now passed over, so the mover gets thinner by it.
+A comb about one or two depth texels wide stays on the outline of what moves slowly, as on the ball of the demo room, with the fix as
+without it. At c = 20 light passes metres in a frame, and an undisturbed mover still leaves 22,411 pixels, of 24,109.
+The slices are not made equally bright. The iPad goes on adapting its tones after the exposure is locked, by up to 29 of 255 levels in a
+second when somebody comes close, and older parts of the picture then differ from newer ones. At a zoom of 2, 3 texels are 1.5 of the sensor's, about as the rows with 2 texels. `DumpReplayTests` replays a recording
+from a folder outside the repository and tells the two apart.
+
 **Moving phone, still room (`PanningTests`)**, at c = 2, pan 10 degrees/s, drift 0.1 m/s and both, four moments each, 720x960.
 The delayed picture is compared with the newest frame wherever the march resolved. A pixel matches when each channel lies within the
 range of the newest frame's 3x3 pixels, give or take 15/255. "Near" is within 3 px of a depth edge. Worst of the four moments:
@@ -658,9 +701,9 @@ range of the newest frame's 3x3 pixels, give or take 15/255. "Near" is within 3 
 | Movement | Away, no match | Near, no match | Near, no match within a depth texel (4 px) | Dark, whole sensor | Dark, 9:19.5 screen |
 |---|---|---|---|---|---|
 | still | 0 | 0 | 0 | 0.3% | 0.4% |
-| pan | 0.01% | 0.05% | 0.04% | 34% | 26% |
-| drift | 0.36% | 5.9% | 2.2% | 9% | 5% |
-| both | 0.36% | 6.6% | 2.5% | 32% | 22% |
+| pan | 0.01% | 0.07% | 0.04% | 34% | 26% |
+| drift | 0.35% | 5.8% | 1.6% | 9% | 5% |
+| both | 0.32% | 6.1% | 2.6% | 32% | 22% |
 | gate | 0.5% | 7% | 3% | | |
 | before `sees`, drift and both | 0.92% | 14.6% | 3.8% | 31% | |
 | control: movement forgotten | 29 to 66% | 58 to 78% | 28 to 53% | | |
@@ -673,7 +716,7 @@ object's distance, so they are fetched with its parallax. The line of rug above 
 of place, and it is 26 to 27 in all four pictures. Over a plain background nobody sees this, over a pattern it is a thin wrong line.
 Only finer depth would cure it.
 
-**How fast a drift may be.** The same measure at c = 2 for a drift alone, worst of four moments. The gates hold up to 0.104 m/s, which is 0.26 m
+**How fast a drift may be.** Measured before outlines were marked, and not again. The same measure at c = 2 for a drift alone, worst of four moments. The gates hold up to 0.104 m/s, which is 0.26 m
 over the history. No notice limit from 0.27 m up keeps every drift below it inside the gates, so the limit is 0.27 m, the lowest that leaves
 0.1 m/s alone. At 0.26 m the notice came at 0.1 m/s in the running app, because a dropped frame makes the oldest slice older. There is no test
 of a drift just under the limit: near edges miss the gate there by 0.3 points.

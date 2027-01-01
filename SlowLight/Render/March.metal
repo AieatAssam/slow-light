@@ -14,7 +14,7 @@ struct Depths {
 
     float at(float2 uv, uint layer) const {
         if (any(uv < 0) || any(uv >= 1)) { return unknownDepth; }
-        return radial.read(min(uint2(uv * float2(size())), size() - 1), layer).r;
+        return abs(radial.read(min(uint2(uv * float2(size())), size() - 1), layer).r);
     }
 
     bool see(constant SliceRow &row, float3 ray, float distance, float dmax) const {
@@ -36,63 +36,79 @@ struct Depths {
     }
 };
 
+struct Marcher {
+    constant FrameUniforms &frame;
+    constant SliceRow *rows;
+    Depths depths;
+
+    MarchTexel march(uint2 at, float3 ray, bool onlyClear, thread bool &skipped) const {
+        const MarchTexel nothing = { 0, OutcomeNoData, 0 };
+        uint2 size = depths.size();
+        bool open = false;
+        uint openAt = 0;
+        float seen = 0;
+
+        for (uint k = 0; k < frame.rowCount; k++) {
+            constant SliceRow &row = rows[k];
+            uint2 texel = at;
+            float rho = 0, cameraToRay = 0;
+            if (k > 0) {
+                float3 origin = row.sliceFromNow.columns[3].xyz;
+                float3 direction = (row.sliceFromNow * float4(ray, 0)).xyz;
+                float3 point = origin + direction * row.reach;
+                if (point.z > -nearestProjectable) { open = false; continue; }
+                float2 uv = project(point, row.intrinsics);
+                if (any(uv < 0) || any(uv >= 1)) { open = false; continue; }
+                texel = min(uint2(uv * float2(size)), size - 1);
+                rho = length(point);
+                cameraToRay = length(origin - dot(origin, direction) * direction);
+            }
+            float stored = depths.radial.read(texel, row.layer).r, depth = abs(stored);
+            if (stored == unknownDepth) { open = false; continue; }
+
+            if (onlyClear && stored < 0) {
+                skipped = true;
+            } else if (depth >= frame.dmax || depth > rho + reachTolerance) {
+                open = true;
+                openAt = k;
+                seen = depth;
+            } else {
+                float distance = row.reach - (rho - depth);
+                float background = min(seen, frame.dmax);
+                float offRay = rho > 0 ? cameraToRay * (1 - depth / rho) : 0;
+                float texelWidth = depth / (row.intrinsics.x * size.x);
+                bool isAhead = open && isOneSurface(seen, depth);
+                float tolerance = open && !isAhead ? row.reach - rows[k - 1].reach : row.eps;
+                if (rho - depth <= tolerance) {
+                    if ((isAhead || offRay <= hitTexels * texelWidth) && depths.see(row, ray, distance, frame.dmax)) {
+                        return { ushort(k), OutcomeHit, distance };
+                    }
+                } else if (open && offRay <= max(sweptMinimumTolerance, sweptTexels * texelWidth)
+                           && depths.see(rows[openAt], ray, background, frame.dmax)) {
+                    return { ushort(openAt), ushort(isAhead && openAt < k - 1 ? OutcomeHit : OutcomeSwept), background };
+                }
+                open = false;
+            }
+            if (row.reach >= frame.dmax - reachTolerance) {
+                return open && (openAt == k || seen >= frame.dmax) ? MarchTexel{ ushort(openAt), OutcomeHorizon, frame.dmax } : nothing;
+            }
+        }
+        return nothing;
+    }
+};
+
 /// See Marcher.swift, which this must match.
 kernel void march(constant FrameUniforms &frame [[buffer(0)]],
                   constant SliceRow *rows [[buffer(1)]],
                   device MarchTexel *result [[buffer(2)]],
                   texture2d_array<float, access::read> radialDepth [[texture(0)]],
                   uint2 at [[thread_position_in_grid]]) {
-    Depths depths = { radialDepth };
-    uint2 size = depths.size();
+    Marcher marcher = { frame, rows, { radialDepth } };
+    uint2 size = marcher.depths.size();
     if (any(at >= size)) { return; }
     float3 ray = cameraRay((float2(at) + 0.5) / float2(size), frame.nowIntrinsics);
-    MarchTexel found = { 0, OutcomeNoData, 0 };
-    bool open = false;
-    float seen = 0;
-
-    for (uint k = 0; k < frame.rowCount; k++) {
-        constant SliceRow &row = rows[k];
-        uint2 texel = at;
-        float rho = 0, cameraToRay = 0;
-        if (k > 0) {
-            float3 origin = row.sliceFromNow.columns[3].xyz;
-            float3 direction = (row.sliceFromNow * float4(ray, 0)).xyz;
-            float3 point = origin + direction * row.reach;
-            if (point.z > -nearestProjectable) { open = false; continue; }
-            float2 uv = project(point, row.intrinsics);
-            if (any(uv < 0) || any(uv >= 1)) { open = false; continue; }
-            texel = min(uint2(uv * float2(size)), size - 1);
-            rho = length(point);
-            cameraToRay = length(origin - dot(origin, direction) * direction);
-        }
-        float depth = radialDepth.read(texel, row.layer).r;
-        if (depth <= 0) { open = false; continue; }
-
-        if (depth >= frame.dmax || depth > rho + reachTolerance) {
-            open = true;
-            seen = depth;
-        } else {
-            float distance = row.reach - (rho - depth);
-            float background = min(seen, frame.dmax);
-            float offRay = rho > 0 ? cameraToRay * (1 - depth / rho) : 0;
-            float texelWidth = depth / (row.intrinsics.x * size.x);
-            if (rho - depth <= row.eps) {
-                bool isAhead = open && isOneSurface(seen, depth);
-                if ((isAhead || offRay <= hitTexels * texelWidth) && depths.see(row, ray, distance, frame.dmax)) {
-                    found = { ushort(k), OutcomeHit, distance };
-                    break;
-                }
-            } else if (open && offRay <= max(sweptMinimumTolerance, sweptTexels * texelWidth)
-                       && depths.see(rows[k - 1], ray, background, frame.dmax)) {
-                found = { ushort(k - 1), OutcomeSwept, background };
-                break;
-            }
-            open = false;
-        }
-        if (row.reach >= frame.dmax - reachTolerance) {
-            if (open) { found = { ushort(k), OutcomeHorizon, frame.dmax }; }
-            break;
-        }
-    }
+    bool skipped = false;
+    MarchTexel found = marcher.march(at, ray, true, skipped);
+    if (found.outcome == OutcomeNoData && skipped) { found = marcher.march(at, ray, false, skipped); }
     result[at.y * size.x + at.x] = found;
 }

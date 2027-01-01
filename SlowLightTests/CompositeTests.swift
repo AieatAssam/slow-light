@@ -67,6 +67,8 @@ struct Picture {
     var pulseStart: Double?
     /// Gaussian, in metres.
     var depthNoise: Float = 0
+    /// Makes the drawn room's frame as bad as a real sensor's.
+    var spoil: (@MainActor (CapturedFrame) throws -> CapturedFrame)?
     private var random = Generator(state: 5)
 
     init(width: Int = 360, height: Int = 480, speed: SpeedOfLight = .finite(2)) throws {
@@ -91,6 +93,7 @@ struct Picture {
             }
             do {
                 if depthNoise > 0 { frame = try noisy(frame) }
+                if let spoil { frame = try spoil(frame) }
                 let slice = ring.push(
                     timestamp: frame.timestamp, pose: frame.pose!, intrinsics: frame.intrinsics, colourScale: colourScale)
                 let plan = LayeredPlan(newestFirst: ring.newestFirst, speed: speed, effects: effects)
@@ -193,8 +196,8 @@ extension GPUTests {
             let view = try OffscreenView(width: 720, height: 960)
             try view.play(scene, frames((now - 3)...now))
             let picture = try view.picture()
-            // Seen where it was half a second ago, with a trail as long as the hit tolerance of 0.2 m of light.
-            let trail = (end - 0.6 * speed - half - 0.02)...(end - 0.5 * speed + half + 0.02)
+            // Seen where it was half a second ago, with no more of a trail than one frame.
+            let trail = (end - 0.534 * speed - half - 0.02)...(end - 0.5 * speed + half + 0.02)
             var specks = 0, seen = 0
             for index in picture.pixels.indices where picture.rgb(index).x > 0.3 {
                 let x = Double(index % 720) / 720 - 0.5
