@@ -319,6 +319,7 @@ The two composites differ in view transform, so each passes its own `FrameUnifor
 | `synthetic_colour`, `synthetic_depth` | kernel | primitives → Y and CbCr; planar depth and confidence |
 | `ingest_colour` | kernel | source Y, CbCr, linear sampler → ring layer at the slice's scale |
 | `ingest_depth` | kernel | planar, confidence → repaired radial depth |
+| `ingest_doubt`, `ingest_movers`, `ingest_grow`, `ingest_settle` | kernels | repaired depth, confidence, up to 6 earlier slices → depth with the missed parts of movers |
 | `ingest_outlines` | kernel | repaired radial depth → ring layer, negative beside a nearer outline |
 | `march` | kernel | rows, radialDepth → `MarchTexel` buffer |
 | `recession_mean`, `recession` | kernel | rows, march buffer, radialDepth → metres per second, a float a texel; only for effects that need it |
@@ -700,7 +701,19 @@ something that moves another slice stands in for the one that was due, and it le
 `asBrightAsDue` compares the two slices at up to 12 places around, on the same surface where both saw it, and scales the colour by the
 ratio. In the drawn room with 20% of change that patch falls from 37,195 pixels to 0, of a hand of 34,128. It asks only around the place, so
 it needs no estimate for the whole slice, which fails when a person fills the picture. Fewer than 4 places leave the colour alone. The
-wall itself still shows the changes, but all of it at once. At a zoom of 2, 3 texels are 1.5 of the sensor's, about as the rows with 2 texels. `DumpReplayTests` replays a recording
+wall itself still shows the changes, but all of it at once. At a zoom of 2, 3 texels are 1.5 of the sensor's, about as the rows with 2 texels. 
+
+The depth camera misses whole fingers of a waving hand. In a recording from the iPad they had the wall's depth, or one between the two with low
+or medium confidence, in most frames while the hand moved, and the history painted them on the wall. `ingest_doubt` compares each new slice with up to 6
+from 0.15 to 2.4 s before. Where the colour is not that of the furthest thing they saw, and the depth is the old one or not
+sure, a part of a mover may be missing. `ingest_grow` spreads the depth of the mover beside it into that place, up to 80 texels far, and only from where the
+depth camera is sure. Depth that is neither the old one nor sure, and gets none, turns negative as beside an outline. In the recording the texels of the
+hand's 57 frames that have the wall's depth and another colour fall from 11,236 to 3,384, and in the worst frame from 1,629 to 115. In
+the drawn room, with a part of the hand missing in two frames of three, the ghost falls from 101,968 pixels to 5,406, of a hand of 114,261. What has no
+sure depth at all, such as a small ball that flies fast, is not helped. A screen or a lamp that changes right beside a mover can take
+the mover's depth for a moment. Fast fingers can still show twice, because each pixel takes whole frames and depth varies by a frame's worth.
+
+`DumpReplayTests` replays a recording
 from a folder outside the repository and tells the two apart.
 
 **Moving phone, still room (`PanningTests`)**, at c = 2, pan 10 degrees/s, drift 0.1 m/s and both, four moments each, 720x960.

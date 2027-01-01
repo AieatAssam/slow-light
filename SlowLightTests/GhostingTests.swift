@@ -194,6 +194,13 @@ extension GPUTests {
             #expect(try measure(.person, flaws).share < 0.025)
         }
 
+        /// A waving hand must not leave on the wall the fingers that the depth camera missed.
+        @Test func aMissedPartOfAMoverIsNotPaintedOnTheWall() throws {
+            let found = try measure(.hand, SensorFlaws(testDescription: "misses", misses: true))
+            #expect(found.share < 0.1)
+            #expect(Double(found.lost) / Double(found.mover) < 0.1)
+        }
+
         /// The wall behind the hand must be as bright as the wall around it. The truth is the same wall, with the same changes of
         /// brightness and nobody before it.
         @Test func aMoverLeavesNoPatchOfAnotherBrightness() throws {

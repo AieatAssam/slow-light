@@ -60,7 +60,16 @@ typedef struct {
     float dmax;
     uint32_t layer, colourWidth, colourHeight;
     float zoom;
+    uint32_t referenceCount;  // slices that tell what was there before
 } IngestUniforms;
+
+/// What the colour says about a depth, see ingest_doubt.
+typedef enum {
+    DoubtMover = 1,      // something that came since, and the depth camera is sure of it
+    DoubtPossible = 2,   // may be a part of a mover beside it
+    DoubtMissed = 4,     // is one, as far as colour tells
+    DoubtFalseDepth = 8, // the depth is neither what was here before nor sure
+} Doubt;
 
 typedef struct {
     uint16_t k;

@@ -129,12 +129,12 @@ extension GPUTests {
                 let slice = ring.push(timestamp: frame.timestamp, pose: pose, intrinsics: frame.intrinsics, colourScale: .full)
                 try gpu.run { try renderer.encodeIngest(frame, into: slice, ring: ring, $0) }
                 let plan = try #require(MarchPlan(newestFirst: ring.newestFirst, speed: .finite(light)))
-                guard index % 8 == 0, ring.span * light > 3 else { continue }
+                guard index % 4 == 0, index >= 120, ring.span * light > 3 else { continue }
                 let layered = LayeredPlan(layers: [plan], effects: [])
                 var output: Renderer.Slot?
                 try gpu.run {
                     output = try renderer.encodeMarch(layered, ring: ring, slot: 0, $0)
-                    try renderer.encodeComposite(.delayed(layered), ring: ring, slot: 0, to: shown, $0)
+                    try renderer.encodeComposite(.delayed(layered), CompositeStyle(standsIn: true), ring: ring, slot: 0, to: shown, $0)
                     try renderer.encodeComposite(.newest(slice), ring: ring, slot: 1, to: now, $0)
                 }
                 let march = UnsafeRawBufferPointer(start: try #require(output).march.contents(), count: DepthGrid.count * 8)
