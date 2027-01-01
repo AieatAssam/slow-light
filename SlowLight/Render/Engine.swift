@@ -100,6 +100,9 @@ struct EngineStats: Equatable, Sendable {
     /// Where in the view a flash was asked for. The next march to finish tells what is there.
     private var touch: CGPoint?
     private var isFrozen = false
+    /// The room is dark until its light arrives, but only once. Later, neither a history that starts again nor a turn of
+    /// the phone may black out the picture.
+    private var hasOpened = false
     /// One was asked for while every slot was busy.
     private var owesRepaint = false
 
@@ -154,6 +157,7 @@ struct EngineStats: Equatable, Sendable {
             if !waitingForPhoto.isEmpty { repaint() }
         } else {
             startAgain()
+            hasOpened = true
         }
     }
 
@@ -252,6 +256,7 @@ struct EngineStats: Equatable, Sendable {
     /// The gate's judgement goes with the history it is about.
     private func startAgain() {
         isFrozen = false
+        hasOpened = false
         owesRepaint = false
         failPhotos()
         gate = TrackingGate()
@@ -295,7 +300,12 @@ struct EngineStats: Equatable, Sendable {
             guard !isFrozen else { return }
             now = time
             let previous = ring.newestFirst.first?.pose
-            if gate.check(.lost, previous: previous, at: time) == .restart { forget() } else { publish() }
+            if gate.check(.lost, previous: previous, at: time) == .restart {
+                hasOpened = true
+                forget()
+            } else {
+                publish()
+            }
         case .exposureLocked:
             stats.exposureLocked = true
             if !isFrozen { forget() }
@@ -324,7 +334,10 @@ struct EngineStats: Equatable, Sendable {
         stats.ingested += 1
         stats.colourScale = settings.colourScale
         let previous = ring.newestFirst.first?.pose
-        if gate.check(frame.pose.map(Tracking.tracked) ?? .held, previous: previous, at: now) == .restart { forget() }
+        if gate.check(frame.pose.map(Tracking.tracked) ?? .held, previous: previous, at: now) == .restart {
+            hasOpened = true
+            forget()
+        }
         let pose = frame.pose ?? previous ?? matrix_identity_double4x4
         let slice = ring.push(
             timestamp: frame.timestamp, pose: pose, intrinsics: frame.intrinsics, colourScale: settings.colourScale)
@@ -362,10 +375,11 @@ struct EngineStats: Equatable, Sendable {
             try renderer.encodeMarch(plan, ring: ring, slot: slot, commands)
             moment = .delayed(plan)
             marched = slice
+            if plan.layers[0].reachesLimit { hasOpened = true }
         } else {
             moment = .newest(slice)
         }
-        var style = CompositeStyle(delayMap: settings.delayMap, reduceMotion: settings.reduceMotion)
+        var style = CompositeStyle(delayMap: settings.delayMap, reduceMotion: settings.reduceMotion, standsIn: hasOpened)
         if let (age, origin) = pulse(seenFrom: slice) {
             style.pulseAge = age
             style.pulseOrigin = origin

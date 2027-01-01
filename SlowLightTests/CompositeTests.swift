@@ -140,6 +140,35 @@ func frames(_ range: ClosedRange<Double>) -> [Double] {
 
 extension GPUTests {
     @Suite(.serialized) @MainActor struct CompositeTests {
+        /// Red until 0.4 s and green after, on a wall 3 m away whose light needs 1.5 s.
+        @Test func theOldestMomentStandsInUntilLightArrives() throws {
+            func pictures(standsIn: Bool) throws -> [Picture] {
+                let view = try OffscreenView()
+                view.style.standsIn = standsIn
+                var all: [Picture] = []
+                try view.play(plainScene { [backdrop(3, $0 < 0.4 ? red : green)] }, frames(0...3)) { all.append($1) }
+                return all
+            }
+            let dark = try pictures(standsIn: false), filled = try pictures(standsIn: true)
+            #expect(dark[30][0.5, 0.5].x < 0.05)
+            #expect(filled[30][0.5, 0.5].x > 0.6 && filled[30][0.5, 0.5].y < 0.2, "the oldest, not the newest")
+            for picture in filled.dropFirst() { #expect(max(picture[0.5, 0.5].x, picture[0.5, 0.5].y) > 0.5) }
+            #expect(dark.last!.pixels == filled.last!.pixels, "a full history needs none")
+        }
+
+        /// Fast enough that hardly anything in view was in view when its light left. The drawn room has little that is this dark.
+        @Test func aQuickTurnDoesNotBlackOutThePicture() throws {
+            func blackShare(standsIn: Bool) throws -> Double {
+                let view = try OffscreenView()
+                view.style.standsIn = standsIn
+                try view.play(.room, frames(0...3), camera: .pan(degreesPerSecond: 40, facingForwardAt: 3))
+                let picture = try view.picture()
+                return Double(picture.pixels.filter { max($0.x, $0.y, $0.z) < 4 }.count) / Double(picture.pixels.count)
+            }
+            #expect(try blackShare(standsIn: false) > 0.5)
+            #expect(try blackShare(standsIn: true) < 0.05)
+        }
+
         @Test func aWaveIsSeenLateInProportionToItsDistance() throws {
             let scene = plainScene { time in
                 let arrived = time >= 3 - 1e-6

@@ -12,7 +12,7 @@ import XCTest
         keepScreenshot("hold-steady")
         jumping.terminate()
         let hasty = launchDemo("-pan", "25")
-        XCTAssertTrue(hasty.staticTexts["Move more slowly for a fuller picture"].waitForExistence(timeout: 10))
+        XCTAssertTrue(hasty.staticTexts["Move more slowly to see the delay"].waitForExistence(timeout: 10))
         keepScreenshot("move-slower")
     }
 
@@ -22,7 +22,7 @@ import XCTest
         for moment in 1...4 {
             Thread.sleep(forTimeInterval: 1)
             keepScreenshot("slow-pan-\(moment)")
-            XCTAssertFalse(app.staticTexts["Move more slowly for a fuller picture"].exists)
+            XCTAssertFalse(app.staticTexts["Move more slowly to see the delay"].exists)
         }
         let stats = app.staticTexts["stats"].label
         for part in ["fps", "dropped", "MB", "heat", "tracking normal", "exposure free"] {

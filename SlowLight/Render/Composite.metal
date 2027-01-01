@@ -156,9 +156,33 @@ static float3 shiftLight(float3 colour, float recession, constant FrameUniforms 
 struct Appearance {
     float3 colour;
     float distance;
-    /// How much of the pixel light has reached, 0 to 1. Without any, the colour and the distance are 0.
+    /// How bright to show it, 0 to 1: how much of the pixel light has reached. Without any, the colour and the distance are 0.
     float resolved;
 };
+
+/// Where light is missing, the oldest moment that saw what is there now stands in, and the newest if none did. `found` is
+/// what the march has for the rest of the pixel.
+static Appearance withStandIn(Appearance found, float2 uv, float3 ray, thread const Layer &layer) {
+    constant FrameUniforms &frame = layer.frame;
+    if (!(frame.flags & FrameFlagStandIn) || found.resolved >= 1) { return found; }
+    thread const History &history = layer.history;
+    float distance = abs(history.depth(0, uv));
+    if (distance == unknownDepth) { distance = frame.dmax; }
+    float3 there = ray * distance;
+    // Eight steps through the history find a moment nearly as old as the oldest, at a cost that a phone can bear.
+    uint k = 0;
+    for (uint step = 8; step > 0; step--) {
+        uint older = (frame.rowCount - 1) * step / 8;
+        constant SliceRow &row = history.rows[older];
+        float3 point = (row.sliceFromNow * float4(there, 1)).xyz;
+        float2 seenAt = project(point, row.intrinsics);
+        if (point.z >= 0 || any(seenAt < 0) || any(seenAt > 1)) { continue; }
+        float seen = abs(history.depth(older, seenAt));
+        if (seen == unknownDepth || abs(seen - length(point)) < max(0.2, 0.1 * distance)) { k = older; break; }
+    }
+    float3 colour = saturate(history.colour(k, history.uvInSlice(k, ray, distance)));
+    return { mix(colour, found.colour, found.resolved), found.resolved > 0.5 ? found.distance : distance, 1 };
+}
 
 static Appearance appearance(float2 uv, float3 ray, thread const Layer &layer) {
     thread const History &history = layer.history;
@@ -181,7 +205,7 @@ static Appearance appearance(float2 uv, float3 ray, thread const Layer &layer) {
         if (candidates[i].texel.outcome != OutcomeNoData) { resolved += candidates[i].weight; }
         if (candidates[i].weight > candidates[nearest].weight) { nearest = i; }
     }
-    if (resolved <= 0) { return { 0, 0, 0 }; }
+    if (resolved <= 0) { return withStandIn({ 0, 0, 0 }, uv, ray, layer); }
 
     Seen seen = { 0, 0, 0 };
     if (!blendAlongSurface(candidates, nearest, ray, layer, seen)) {
@@ -197,7 +221,8 @@ static Appearance appearance(float2 uv, float3 ray, thread const Layer &layer) {
             if (score > best) { best = score; seen = { here, c.texel.distance, c.recession }; }
         }
     }
-    return { shiftLight(saturate(seen.colour), seen.recession, layer.frame), seen.distance, resolved };
+    float3 colour = shiftLight(saturate(seen.colour), seen.recession, layer.frame);
+    return withStandIn({ colour, seen.distance, smoothstep(0.0, 0.5, resolved) }, uv, ray, layer);
 }
 
 fragment float4 composite_fragment(ViewVertex in [[stage_in]],
@@ -241,5 +266,5 @@ fragment float4 composite_fragment(ViewVertex in [[stage_in]],
         resolved = seen.resolved;
     }
     colour = lightByPulse(colour, light, frame);
-    return float4(saturate(colour) * smoothstep(0.0, 0.5, resolved), 1);
+    return float4(saturate(colour) * resolved, 1);
 }

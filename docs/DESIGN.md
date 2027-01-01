@@ -336,7 +336,12 @@ The delay map's palette is one inline function in `ShaderTypes.h`, used by the s
 ## 8. Q1: the filling state
 
 - **Per pixel:** the plan stops at the oldest slice. A ray that has not met anything by then is `noData` and is drawn dark. So the picture
-  fills outwards: near things first, the 5 m wall last. The oldest slice is never shown as a stand-in, because that would be a wrong answer.
+  fills outwards: near things first, the 5 m wall last.
+- **Only the opening is dark.** Once the picture has been full, or the history has started again for lost tracking, a jump or the end of a
+  freeze, a stand-in is shown wherever light is missing (`withStandIn`): the oldest of eight moments, spread over the history, that saw the
+  surface which the newest slice has there, or else the newest slice. It used to be dark, because a stand-in is too new. On an iPad in the
+  hand that looked like the screen failing: each new start blacked it out, and so did a turn of 25 degrees/s. A new session and an
+  interruption open in the dark again.
 - **Countdown:** `remaining = max(0, dmax/c - span)`, a pure function of `readout.span` and the speed. Shown to 0.1 s as "Light from 5 m
   arrives in 1.4 s". Lowering c can bring it back, raising c can end it at once. `Real` never fills.
 - Handheld "unknown everywhere" gives the same `noData` and darkness, but no countdown once `remaining` is 0.
@@ -359,7 +364,7 @@ else:
                                    there = slice k_i colour at the candidate texel's own ray
         score = bilinearWeight_i * exp(-|here - there|^2 / 0.01)
     colour = `here` of the best candidate           // one winner, no mixing
-colour *= smoothstep(0, 0.5, sum of bilinear weights of resolved candidates)   // soft fade to dark
+colour *= smoothstep(0, 0.5, sum of bilinear weights of resolved candidates)   // soft fade to dark, or to the stand-in
 ```
 - When the march went to another slice because these had no clear view, the crossfade is left out and the found slice is shown.
   Otherwise the outline that the march avoided would come back here.
@@ -375,7 +380,7 @@ colour *= smoothstep(0, 0.5, sum of bilinear weights of resolved candidates)   /
   stop cancels it. The button is disabled at `Real`. Reduce Motion: 2.5 times as wide, a dim tint with no brightness spike.
   A touch can fire it from any place. The next march to finish says how far away what is seen there was, and that frame's pose makes it a
   place in the room, which stays put when the phone moves. Until then the touch waits, a frame or two. Where no light has arrived nothing
-  happens, nor in the dark band on the leading side of a pan. Such a flash ends `|S|/c` later and has no reach, because what it lights lies on an ellipsoid and not at one distance.
+  happens, nor in the band on the leading side of a pan. Such a flash ends `|S|/c` later and has no reach, because what it lights lies on an ellipsoid and not at one distance.
   While one from the phone runs a line says how far away the flash lights things, because near the phone there is often nothing in view.
 
 ### Freeze
@@ -384,7 +389,7 @@ colour *= smoothstep(0, 0.5, sum of bilinear weights of resolved candidates)   /
 change nothing. The held moment is marched and painted again whenever the settings change, so it can be seen at another speed of light or
 with other effects. When every slot is busy one repaint is owed and made at the next release, so the last of many changes is always drawn.
 - A repaint is not filmed. No notice shows. A flash stands where it was, or where it would be at the new speed, and none can be fired.
-- The history can be too short for a slower light. The far part is then dark, as while the picture fills, and the line says why.
+- The history can be too short for a slower light. The oldest slice stands in for the far part, and the line says why.
 - Going on clears the history, because a gap would make eps huge. A stop, a new source and an interruption end the freeze as well.
 - In the app: **Freeze** is off while the picture fills and from the press on **Record** until the last frame is written. While frozen a line
   says that the moment is held and can still be changed, `screen` is `running` and never `filling`, because no more light comes, and **Pulse**
@@ -614,8 +619,8 @@ A stop, a change of source and an interruption do draw: one dark picture, becaus
   the case the app is made for reaches in the 2.5 s of c = 2: 25 degrees at 10 degrees/s and 0.25 m at 0.1 m/s. The 0.5 m it was before let
   a drift of 0.19 m/s double the edges without a word. See the sweep in section 14.
 - A notice stays for 1.5 s after its cause, long enough to read.
-- **Known limit:** a surface hidden from an older camera position cannot be recovered. It shows dark, and is not filled in.
-  Panning leaves a dark band on the leading side: at c = 2, 10 degrees/s and a wall 3 m away, about a third of the picture. Slow panning is the use case.
+- **Known limit:** a surface hidden from an older camera position cannot be recovered. A newer moment stands in for it.
+  Panning leaves such a band on the leading side: at c = 2, 10 degrees/s and a wall 3 m away, about a third of the picture. Slow panning is the use case.
 
 ## 14. Q7: tests
 
