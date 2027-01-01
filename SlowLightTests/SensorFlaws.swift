@@ -22,6 +22,11 @@ struct SensorFlaws: Sendable, CustomTestStringConvertible {
     var noise: Float = 0
     /// Seconds over which the colour is gathered.
     var exposure = 0.0
+    /// How far the brightness goes up and down, though the exposure is locked.
+    var adapting = 0.0
+    /// Whether two frames in three miss a part of what is nearest, as they do the fingers of a waving hand: one gives it the depth
+    /// of what is behind, and one something between the two with low confidence.
+    var misses = false
 
     static let none = SensorFlaws(testDescription: "none")
     static let all = SensorFlaws(
@@ -48,6 +53,7 @@ struct SensorFlaws: Sendable, CustomTestStringConvertible {
     private let gpu: GPU
     private let late: Drawn, blurred: [Drawn]
     private var random = Generator(state: 17)
+    private var frames = 0
 
     /// The scene at another moment, seen from where the camera is now.
     @MainActor private final class Drawn {
@@ -84,6 +90,7 @@ struct SensorFlaws: Sendable, CustomTestStringConvertible {
             planar = moved(planar)
             confidence = moved(confidence)
         }
+        if flaws.misses { miss(&planar, &confidence) }
         if flaws.blur > 0 { planar = smeared(planar) }
         if flaws.rim > 0 { rimmed(&planar, &confidence) }
         if flaws.noise > 0 { for i in planar.indices { planar[i] += flaws.noise * planar[i] * planar[i] * gaussian(&random) } }
@@ -92,6 +99,10 @@ struct SensorFlaws: Sendable, CustomTestStringConvertible {
             let drawn = try blurred.map { try $0.at(frame.timestamp) }
             luma = try gpu.texture(.r8Unorm, width: 960, height: 720, try mean(drawn.map(\.luma)))
             chroma = try gpu.texture(.rg8Unorm, width: 480, height: 360, try mean(drawn.map(\.chroma)))
+        }
+        if flaws.adapting > 0 {
+            let gain = 1 - flaws.adapting * (0.5 + 0.5 * sin(frame.timestamp * 2 * .pi / 1.6))
+            luma = try gpu.texture(.r8Unorm, width: 960, height: 720, try gpu.read(luma, as: UInt8.self).map { UInt8(Double($0) * gain) })
         }
         return CapturedFrame(
             timestamp: frame.timestamp, pose: frame.pose, intrinsics: frame.intrinsics, luma: luma, chroma: chroma,
@@ -119,6 +130,19 @@ struct SensorFlaws: Sendable, CustomTestStringConvertible {
         }
         let smooth = pass(pass(near, 1, 0), 0, 1)
         return planar.indices.map { planar[$0] > 0 ? smooth[$0] : planar[$0] }
+    }
+
+    private func miss(_ planar: inout [Float], _ confidence: inout [UInt8]) {
+        frames += 1
+        guard frames % 3 > 0, let nearest = planar.filter({ $0 > 0 }).min(), let furthest = planar.max(), furthest - nearest > 0.5
+        else { return }
+        let near = planar.indices.filter { planar[$0] > 0 && planar[$0] < nearest + 0.3 }
+        let columns = near.map { $0 % DepthGrid.width }
+        guard let first = columns.min(), let last = columns.max() else { return }
+        for i in near where i % DepthGrid.width > first + (last - first) * 6 / 10 {
+            planar[i] = frames % 3 == 1 ? furthest : nearest + (furthest - nearest) * 0.7
+            confidence[i] = frames % 3 == 1 ? 2 : 0
+        }
     }
 
     private func rimmed(_ planar: inout [Float], _ confidence: inout [UInt8]) {

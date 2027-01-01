@@ -147,6 +147,7 @@ struct SystemServices: Sendable {
                 try SyntheticSource(queue: queue, clock: LiveClock(lastsFor: lastsFor), scene: .room, camera: path)
             }
         }
+        if number("dump") == nil { try? FileManager.default.removeItem(at: DumpingSource.folder) }
         if let seconds = number("dump") {
             services.makeCamera = { [makeCamera = services.makeCamera] queue, camera, smoothedDepth in
                 DumpingSource(try makeCamera(queue, camera, smoothedDepth), seconds: seconds)

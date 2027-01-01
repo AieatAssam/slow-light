@@ -46,18 +46,28 @@ struct CompositeStyle: Equatable, Sendable {
     /// Of the finished picture, on the screen and in a photo. A clip says ITU-R 709, which has the same primaries.
     nonisolated static let colourSpace = CGColorSpace(name: CGColorSpace.sRGB)!
 
-    private let ingestColour, ingestDepth, ingestOutlines, march, recessionMean, recession: any MTLComputePipelineState
+    private let ingestColour, ingestDepth, ingestDoubt, ingestMovers, ingestGrow, ingestSettle, ingestOutlines: any MTLComputePipelineState
+    private let march, recessionMean, recession: any MTLComputePipelineState
     private let composite: any MTLRenderPipelineState
     private let slots: [Slot]
     /// Between the two recession kernels. The queue takes the layers and slots one after another.
     private let means: any MTLBuffer
-    /// Between the two depth kernels.
-    private let repaired: any MTLTexture
+    /// Between the depth kernels.
+    private let repaired, doubt: any MTLTexture
+    private let grown: [any MTLTexture]
+    /// Two texels each, so that a palm's depth gets to the tips of its fingers. Even, to end in the first of `grown`.
+    private static let growths = 40
+    /// Seconds. Before each frame, when to look for what its colours covered.
+    private static let referenceAges = [0.15, 0.3, 0.6, 1, 1.6, 2.4]
 
     init(device: any MTLDevice) throws {
         let library = try device.makeAppLibrary()
         ingestColour = try device.makeComputePipeline("ingest_colour", in: library)
         ingestDepth = try device.makeComputePipeline("ingest_depth", in: library)
+        ingestDoubt = try device.makeComputePipeline("ingest_doubt", in: library)
+        ingestMovers = try device.makeComputePipeline("ingest_movers", in: library)
+        ingestGrow = try device.makeComputePipeline("ingest_grow", in: library)
+        ingestSettle = try device.makeComputePipeline("ingest_settle", in: library)
         ingestOutlines = try device.makeComputePipeline("ingest_outlines", in: library)
         march = try device.makeComputePipeline("march", in: library)
         recessionMean = try device.makeComputePipeline("recession_mean", in: library)
@@ -67,6 +77,8 @@ struct CompositeStyle: Equatable, Sendable {
         }
         self.means = means
         repaired = try device.makeTexture(.r32Float, width: DepthGrid.width, height: DepthGrid.height)
+        doubt = try device.makeTexture(.r8Uint, width: DepthGrid.width, height: DepthGrid.height)
+        grown = try (0..<2).map { _ in try device.makeTexture(.r32Float, width: DepthGrid.width, height: DepthGrid.height) }
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.vertexFunction = library.makeFunction(name: "composite_vertex")
         descriptor.fragmentFunction = library.makeFunction(name: "composite_fragment")
@@ -87,18 +99,49 @@ struct CompositeStyle: Equatable, Sendable {
     ) throws {
         let scale = slice.colourScale == .full ? 1 : 2
         let width = ring.colourWidth / scale, height = ring.colourHeight / scale
+        let references = Self.references(of: slice, in: ring)
         var uniforms = IngestUniforms(
             intrinsics: SIMD4<Float>(frame.intrinsics), dmax: Float(MarchPlan.dmax), layer: UInt32(slice.layer),
-            colourWidth: UInt32(width), colourHeight: UInt32(height), zoom: Float(frame.zoom))
+            colourWidth: UInt32(width), colourHeight: UInt32(height), zoom: Float(frame.zoom),
+            referenceCount: UInt32(references.count))
         guard let encoder = commands.makeComputeCommandEncoder() else { throw RenderError.outOfResources }
         encoder.setBytes(&uniforms, length: MemoryLayout<IngestUniforms>.stride, index: 0)
         encoder.setTextures([frame.luma, frame.chroma, ring.luma, ring.chroma], range: 0..<4)
         encoder.dispatch(ingestColour, width: width, height: height)
         encoder.setTextures([frame.planarDepth, frame.confidence, repaired], range: 0..<3)
         encoder.dispatch(ingestDepth, width: DepthGrid.width, height: DepthGrid.height)
-        encoder.setTextures([repaired, ring.radialDepth], range: 0..<2)
+        if !references.isEmpty { settleMissedDepth(frame, references, ring, encoder) }
+        encoder.setTextures([references.isEmpty ? repaired : grown[1], ring.radialDepth], range: 0..<2)
         encoder.dispatch(ingestOutlines, width: DepthGrid.width, height: DepthGrid.height)
         encoder.endEncoding()
+    }
+
+    /// Takes `repaired` to `grown[1]`.
+    private func settleMissedDepth(
+        _ frame: CapturedFrame, _ references: [SliceRow], _ ring: HistoryRing, _ encoder: any MTLComputeCommandEncoder
+    ) {
+        func run(_ kernel: any MTLComputePipelineState, _ textures: [any MTLTexture]) {
+            encoder.setTextures(textures, range: 0..<textures.count)
+            encoder.dispatch(kernel, width: DepthGrid.width, height: DepthGrid.height)
+        }
+        encoder.setBytes(references, length: references.count * MemoryLayout<SliceRow>.stride, index: 1)
+        run(ingestDoubt, [repaired, frame.confidence, ring.luma, ring.chroma, ring.radialDepth, doubt])
+        run(ingestMovers, [repaired, doubt, grown[0]])
+        for step in 0..<Self.growths { run(ingestGrow, [repaired, doubt, grown[step % 2], grown[1 - step % 2]]) }
+        run(ingestSettle, [repaired, doubt, grown[0], grown[1]])
+    }
+
+    private static func references(of slice: SliceRecord, in ring: HistoryRing) -> [SliceRow] {
+        var found: [SliceRecord] = []
+        for age in referenceAges {
+            guard let earlier = ring.newestFirst.first(where: { slice.timestamp - $0.timestamp >= age }) else { break }
+            if earlier.layer != slice.layer, earlier.layer != found.last?.layer { found.append(earlier) }
+        }
+        return found.map { earlier in
+            var row = SliceRow(newest: earlier)
+            row.sliceFromNow = simd_float4x4(earlier.pose.inverse * slice.pose)
+            return row
+        }
     }
 
     @discardableResult

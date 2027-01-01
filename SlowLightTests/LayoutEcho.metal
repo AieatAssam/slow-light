@@ -31,6 +31,7 @@ kernel void layout_echo(constant SliceRow *rows [[buffer(0)]],
     constant IngestUniforms &ingest = ingests[1];
     for (uint i = 0; i < 4; i++) { out[n++] = ingest.intrinsics[i]; }
     out[n++] = ingest.dmax; out[n++] = ingest.layer; out[n++] = ingest.colourWidth; out[n++] = ingest.colourHeight; out[n++] = ingest.zoom;
+    out[n++] = ingest.referenceCount;
 
     out[n++] = texels[1].k; out[n++] = texels[1].outcome; out[n++] = texels[1].distance;
 

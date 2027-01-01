@@ -5,6 +5,8 @@ constant float guideSharpness = 0.01;
 constant float2 shiftRange = float2(0.77, 1.3);
 constant float2 headlightRange = float2(0.35, 2.5);
 constant float shiftStrength = 35;
+/// Of the picture's width.
+constant float ringRadii[3] = { 0.05, 0.11, 0.22 };
 
 struct Seen {
     float3 colour;
@@ -48,6 +50,11 @@ struct History {
         return rgbFromYCC(float3(y, c));
     }
 
+    float light(uint k, float2 uv) const {
+        constexpr sampler linear(filter::linear, address::clamp_to_edge);
+        return luma.sample(linear, uv * rows[k].colourScale, rows[k].layer).r;
+    }
+
     /// Negative beside a nearer outline.
     float depth(uint k, float2 uv) const {
         uint2 size = uint2(radialDepth.get_width(), radialDepth.get_height());
@@ -72,8 +79,38 @@ struct Candidate {
     float recession;
 };
 
+/// Rows older than `k` until light from `distance` has had time to arrive.
+static uint rowOfArrival(uint k, float distance, thread const Layer &layer) {
+    while (k + 1 < layer.frame.rowCount && layer.history.rows[k].age * layer.frame.speed < distance) { k++; }
+    return k;
+}
+
+/// What slice k saw instead of the slice that was due, as bright as that one would have shown it. The camera goes on adapting
+/// after its exposure is locked, and a hand would leave a patch of its own shape. The same surface around the place, where
+/// both slices saw it, tells how the brightness has changed.
+static float3 asBrightAsDue(float3 colour, uint k, float2 uv, float distance, thread const Layer &layer) {
+    thread const History &history = layer.history;
+    uint due = rowOfArrival(k, distance, layer);
+    if (due < k + 2) { return colour; }
+    float shown = 0, wanted = 0;
+    uint count = 0;
+    for (uint i = 0; i < 12; i++) {
+        float angle = (float(i % 4) + float(i / 4) / 3) * M_PI_F / 2;
+        float2 beside = uv + ringRadii[i / 4] * float2(cos(angle), sin(angle)) * float2(1, 4.0 / 3);
+        if (any(beside < 0) || any(beside > 1)) { continue; }
+        float3 ray = cameraRay(beside, layer.frame.nowIntrinsics);
+        float2 inShown = history.uvInSlice(k, ray, distance), inDue = history.uvInSlice(due, ray, distance);
+        // Negative depth, beside an outline, is not of this surface for sure.
+        if (!isOneSurface(history.depth(k, inShown), distance) || !isOneSurface(history.depth(due, inDue), distance)) { continue; }
+        shown += history.light(k, inShown);
+        wanted += history.light(due, inDue);
+        count++;
+    }
+    return count >= 4 && shown > 0 ? colour * clamp(wanted / shown, 0.7, 1.4) : colour;
+}
+
 /// One smooth surface: interpolate the distance, never the slice index, and fade between the two slices around it.
-static bool blendAlongSurface(thread const Candidate (&candidates)[4], uint nearest, float3 ray,
+static bool blendAlongSurface(thread const Candidate (&candidates)[4], uint nearest, float2 uv, float3 ray,
                               thread const Layer &layer, thread Seen &seen) {
     constant FrameUniforms &frame = layer.frame;
     thread const History &history = layer.history;
@@ -101,7 +138,7 @@ static bool blendAlongSurface(thread const Candidate (&candidates)[4], uint near
     bool wasAvoided = history.depth(k, uvFound) > 0 && (depthNewer < 0 || depthOlder < 0);
     if (wasAvoided || depthNewer == unknownDepth || depthOlder == unknownDepth
         || abs(abs(depthNewer) - abs(depthOlder)) >= history.rows[j].eps) {
-        seen = { history.colour(k, uvFound), distance, recession };
+        seen = { asBrightAsDue(history.colour(k, uvFound), k, uv, distance, layer), distance, recession };
         return true;
     }
     float fraction = saturate((age - newer) / (older - newer));
@@ -208,9 +245,10 @@ static Appearance appearance(float2 uv, float3 ray, thread const Layer &layer) {
     if (resolved <= 0) { return withStandIn({ 0, 0, 0 }, uv, ray, layer); }
 
     Seen seen = { 0, 0, 0 };
-    if (!blendAlongSurface(candidates, nearest, ray, layer, seen)) {
+    if (!blendAlongSurface(candidates, nearest, uv, ray, layer, seen)) {
         // An edge: one candidate wins, judged by whether its own past slice looks the same here as at its texel.
         float best = -1;
+        uint slice = 0;
         for (uint i = 0; i < 4; i++) {
             Candidate c = candidates[i];
             if (c.texel.outcome == OutcomeNoData) { continue; }
@@ -218,8 +256,9 @@ static Appearance appearance(float2 uv, float3 ray, thread const Layer &layer) {
             float3 here = history.colour(k, history.uvInSlice(k, ray, c.texel.distance));
             float3 there = history.colour(k, history.uvInSlice(k, cameraRay(c.uv, layer.frame.nowIntrinsics), c.texel.distance));
             float score = c.weight * exp(-length_squared(here - there) / guideSharpness);
-            if (score > best) { best = score; seen = { here, c.texel.distance, c.recession }; }
+            if (score > best) { best = score; slice = k; seen = { here, c.texel.distance, c.recession }; }
         }
+        seen.colour = asBrightAsDue(seen.colour, slice, uv, seen.distance, layer);
     }
     float3 colour = shiftLight(saturate(seen.colour), seen.recession, layer.frame);
     return withStandIn({ colour, seen.distance, smoothstep(0.0, 0.5, resolved) }, uv, ray, layer);

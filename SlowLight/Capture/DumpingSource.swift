@@ -5,7 +5,8 @@ import os
 import simd
 import UIKit
 
-/// Keeps what the camera delivered, so that tests on a Mac can play it again. Only with `-dump <seconds>`.
+/// Keeps what the camera delivered, so that tests on a Mac can play it again. Only with `-dump <seconds>`, and the
+/// next start without it deletes them.
 ///
 /// `Documents/dump/frames.json` lists the frames. `Documents/dump/<n>.bin` holds luma (960 x 720 bytes), chroma (480 x 360
 /// pairs of bytes), depth (256 x 192 floats, metres from the camera plane) and confidence (256 x 192 bytes).
@@ -19,7 +20,7 @@ import UIKit
         let exposureLocked: Bool
     }
 
-    static let folder = URL.documentsDirectory.appending(path: "dump")
+    nonisolated static let folder = URL.documentsDirectory.appending(path: "dump")
 
     private let source: any FrameSource
     private let seconds: Double

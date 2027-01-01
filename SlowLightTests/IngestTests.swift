@@ -23,11 +23,11 @@ extension GPUTests {
                 rowCount: 38, flags: 39, dmax: 40, speed: 41, pulseAge: 42, pulseWidth: 43, legendSeconds: 44,
                 firstRow: 45, layerCount: 46, pulseOrigin: SIMD3(47, 48, 49))
             let ingest = IngestUniforms(
-                intrinsics: SIMD4(50, 51, 52, 53), dmax: 54, layer: 55, colourWidth: 56, colourHeight: 57, zoom: 58)
-            let texel = MarchTexel(k: 59, outcome: 60, distance: 61)
+                intrinsics: SIMD4(50, 51, 52, 53), dmax: 54, layer: 55, colourWidth: 56, colourHeight: 57, zoom: 58, referenceCount: 59)
+            let texel = MarchTexel(k: 60, outcome: 61, distance: 62)
             let primitive = ScenePrimitive(
-                a: SIMD4(62, 63, 64, 65), b: SIMD4(66, 67, 68, 69), colour: SIMD4(70, 71, 72, 73),
-                shape: 74, surface: 75, pad: (0, 0))
+                a: SIMD4(63, 64, 65, 66), b: SIMD4(67, 68, 69, 70), colour: SIMD4(71, 72, 73, 74),
+                shape: 75, surface: 76, pad: (0, 0))
 
             let gpu = try GPU()
             let device = gpu.queue.device
@@ -37,7 +37,7 @@ extension GPUTests {
                 let buffer = [value, value].withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count) }
                 return try #require(buffer)
             }
-            let output = try #require(device.makeBuffer(length: 75 * 4, options: .storageModeShared))
+            let output = try #require(device.makeBuffer(length: 76 * 4, options: .storageModeShared))
             let inputs = [try pair(row), try pair(frame), try pair(ingest), try pair(texel), try pair(primitive), output]
             // Zeroing the first element makes a shader that reads the wrong stride return zeros.
             for input in inputs.dropLast() { memset(input.contents(), 0, input.length / 2) }
@@ -47,8 +47,8 @@ extension GPUTests {
                 encoder.dispatch(echo, width: 1, height: 1)
                 encoder.endEncoding()
             }
-            let echoed = Array(UnsafeRawBufferPointer(start: output.contents(), count: 75 * 4).bindMemory(to: Float.self))
-            #expect(echoed == (1...75).map(Float.init))
+            let echoed = Array(UnsafeRawBufferPointer(start: output.contents(), count: 76 * 4).bindMemory(to: Float.self))
+            #expect(echoed == (1...76).map(Float.init))
         }
     }
 
